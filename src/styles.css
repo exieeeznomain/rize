@@ -10277,6 +10277,13 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   display: none !important;
 }
 
+.hide,
+#profile-overlay .hide,
+#profile-v1.hide,
+#profile-v2.hide {
+  display: none !important;
+}
+
 #profile-overlay {
   --s: #0c0c0e;
   --sl: #121215;
@@ -10302,6 +10309,8 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   stroke-linecap: round;
   stroke-linejoin: round;
   flex: none;
+  width: 20px;
+  height: 20px;
 }
 
 #profile-overlay .hero {
@@ -10503,20 +10512,20 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
 
 #profile-overlay .cols {
   display: grid;
-  grid-template-columns: 1fr 420px;
-  gap: 36px;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 32px;
   padding: 20px 48px 48px;
   max-width: 1400px;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 720px) {
   #profile-overlay .cols {
     grid-template-columns: 1fr;
     gap: 24px;
-    padding: 16px 24px 32px;
+    padding: 16px 20px 32px;
   }
   #profile-overlay .hero {
-    padding: 24px 24px 16px;
+    padding: 24px 20px 16px;
   }
 }
 
@@ -10937,6 +10946,14 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   flex: none;
 }
 
+#profile-overlay .li .lead svg {
+  width: 20px !important;
+  height: 20px !important;
+  max-width: 20px !important;
+  max-height: 20px !important;
+  flex: none !important;
+}
+
 #profile-overlay .li .t {
   flex: 1;
   min-width: 0;
@@ -10950,6 +10967,16 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
 
 #profile-overlay .li span.s {
   font-size: 13px;
+  color: var(--onv);
+}
+
+#profile-overlay .li > svg:last-child {
+  width: 18px !important;
+  height: 18px !important;
+  max-width: 18px !important;
+  max-height: 18px !important;
+  flex: none !important;
+  margin-left: auto;
   color: var(--onv);
 }
 
@@ -11183,7 +11210,7 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   transform: none;
 }
 
-@media(max-width: 900px) {
+@media(max-width: 720px) {
   #profile-overlay .cols,
   #profile-overlay .ed {
     grid-template-columns: 1fr !important;

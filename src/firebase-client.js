@@ -1859,7 +1859,9 @@
     const v2 = document.getElementById('profile-v2');
     if (v1 && v2) {
       v1.classList.add('hide');
+      v1.style.setProperty('display', 'none', 'important');
       v2.classList.remove('hide');
+      v2.style.setProperty('display', 'block', 'important');
     }
     const scrollBody = document.getElementById('profile-scroll-body');
     if (scrollBody) {
@@ -1879,7 +1881,9 @@
     const v2 = document.getElementById('profile-v2');
     if (v1 && v2) {
       v1.classList.remove('hide');
+      v1.style.setProperty('display', 'block', 'important');
       v2.classList.add('hide');
+      v2.style.setProperty('display', 'none', 'important');
     }
   }
 
