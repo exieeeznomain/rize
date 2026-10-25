@@ -15,6 +15,7 @@ const {
   SEARCH_MAX_LIMIT,
   findYtDlp,
   scImportPlaylist,
+  transliterateCyrillic,
   YT_UA,
 } = require('./utils.js');
 
@@ -131,7 +132,12 @@ async function handleMusicRoutes(req, res, u) {
       });
     } catch (e) {
       console.warn('[spotify-import] Error:', e.message);
-      sendJson(res, 400, { success: false, code: 'spotify_error', error: e.message || 'Ошибка импорта Spotify' });
+      const is404 = e.is404 || e.message?.includes('404') || e.message?.includes('не найден') || e.message?.includes('not found') || e.message?.includes('неполная');
+      const isPriv = e.isPrivate || e.message?.includes('403') || e.message?.includes('приватный') || e.message?.includes('private');
+      const isRate = e.isRateLimit || e.message?.includes('429') || e.message?.includes('rate');
+      const code = is404 ? 'spotify_not_found' : isPriv ? 'spotify_forbidden' : isRate ? 'spotify_rate_limited' : 'spotify_error';
+      const status = is404 ? 404 : isPriv ? 403 : isRate ? 429 : 400;
+      sendJson(res, status, { success: false, code, error: e.message || 'Ошибка импорта Spotify' });
     }
     return true;
   }
@@ -219,22 +225,102 @@ async function handleMusicRoutes(req, res, u) {
 
 async function getDeezerArtistData(name) {
   try {
-    const searchRes = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=5`, {
-      headers: { 'User-Agent': 'Votify/1.1' },
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!searchRes.ok) return null;
-    const searchJson = await searchRes.json();
-    if (!searchJson || !Array.isArray(searchJson.data) || !searchJson.data.length) return null;
+    const cleanName = String(name || '')
+      .replace(/\s*-\s*Topic\b/gi, '')
+      .replace(/\s*-\s*Тема\b/gi, '')
+      .replace(/\b(VEVO|Official|Records|Music|Channel)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim() || String(name || '').trim();
 
-    const best = searchJson.data.find(a => a.name.toLowerCase() === name.toLowerCase()) || searchJson.data[0];
+    if (!cleanName) return null;
+
+    const translit = typeof transliterateCyrillic === 'function' ? transliterateCyrillic(cleanName) : '';
+    const searchQueries = [cleanName];
+    if (translit && translit.toLowerCase() !== cleanName.toLowerCase()) {
+      searchQueries.push(translit);
+    }
+
+    let dataList = [];
+
+    for (const q of searchQueries) {
+      const searchRes = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(q)}&limit=10`, {
+        headers: { 'User-Agent': 'Votify/1.1' },
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => null);
+
+      if (searchRes && searchRes.ok) {
+        const searchJson = await searchRes.json().catch(() => null);
+        if (Array.isArray(searchJson?.data) && searchJson.data.length > 0) {
+          dataList.push(...searchJson.data);
+        }
+      }
+      if (dataList.length > 0) break;
+    }
+
+    // Fallback: general query if artist search yields nothing
+    if (!dataList.length) {
+      for (const q of searchQueries) {
+        const fallbackRes = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=10`, {
+          headers: { 'User-Agent': 'Votify/1.1' },
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => null);
+        if (fallbackRes && fallbackRes.ok) {
+          const fallbackJson = await fallbackRes.json().catch(() => null);
+          if (Array.isArray(fallbackJson?.data) && fallbackJson.data.length > 0) {
+            const matchingTrack = fallbackJson.data.find(t => t.artist?.id);
+            if (matchingTrack && matchingTrack.artist) {
+              dataList.push(matchingTrack.artist);
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (!dataList.length) return null;
+
+    const targetNames = [
+      cleanName.toLowerCase(),
+      ...(translit ? [translit.toLowerCase()] : [])
+    ].filter(Boolean);
+
+    let best = null;
+    let bestScore = 0;
+
+    for (const a of dataList) {
+      const aName = String(a.name || '').toLowerCase();
+      let score = 0;
+      for (const target of targetNames) {
+        if (aName === target) {
+          score = Math.max(score, 100);
+        } else if (aName.startsWith(target) || target.startsWith(aName)) {
+          score = Math.max(score, 80);
+        } else {
+          const aTokens = aName.split(/\s+/).filter(t => t.length >= 2);
+          const tTokens = target.split(/\s+/).filter(t => t.length >= 2);
+          const common = aTokens.filter(t => tTokens.includes(t));
+          if (common.length > 0) {
+            score = Math.max(score, 50 + common.length * 10);
+          } else if (aName.includes(target) || target.includes(aName)) {
+            score = Math.max(score, 30);
+          }
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = a;
+      }
+    }
+
+    // Reject unrelated artists (e.g. do not accept Andrei Gubin when searching Onda Andar)
+    if (!best || bestScore < 30) return null;
     const artistId = best.id;
 
     const [artistRes, topRes, albumsRes, relatedRes] = await Promise.allSettled([
-      fetch(`https://api.deezer.com/artist/${artistId}`, { headers: { 'User-Agent': 'Votify/1.1' }, signal: AbortSignal.timeout(6000) }).then(r => r.json()),
-      fetch(`https://api.deezer.com/artist/${artistId}/top?limit=40`, { headers: { 'User-Agent': 'Votify/1.1' }, signal: AbortSignal.timeout(6000) }).then(r => r.json()),
-      fetch(`https://api.deezer.com/artist/${artistId}/albums?limit=60`, { headers: { 'User-Agent': 'Votify/1.1' }, signal: AbortSignal.timeout(6000) }).then(r => r.json()),
-      fetch(`https://api.deezer.com/artist/${artistId}/related?limit=16`, { headers: { 'User-Agent': 'Votify/1.1' }, signal: AbortSignal.timeout(6000) }).then(r => r.json()),
+      fetch(`https://api.deezer.com/artist/${artistId}`, { headers: { 'User-Agent': 'Votify/1.1' }, signal: AbortSignal.timeout(8000) }).then(r => r.json()),
+      fetch(`https://api.deezer.com/artist/${artistId}/top?limit=40`, { headers: { 'User-Agent': 'Votify/1.1' }, signal: AbortSignal.timeout(8000) }).then(r => r.json()),
+      fetch(`https://api.deezer.com/artist/${artistId}/albums?limit=60`, { headers: { 'User-Agent': 'Votify/1.1' }, signal: AbortSignal.timeout(8000) }).then(r => r.json()),
+      fetch(`https://api.deezer.com/artist/${artistId}/related?limit=16`, { headers: { 'User-Agent': 'Votify/1.1' }, signal: AbortSignal.timeout(8000) }).then(r => r.json()),
     ]);
 
     const artistDetails = artistRes.status === 'fulfilled' && artistRes.value && !artistRes.value.error ? artistRes.value : best;
@@ -312,14 +398,21 @@ async function getDeezerArtistData(name) {
 
   // --- ARTIST ---
   if (u.pathname === '/api/artist') {
-    const name = u.searchParams.get('name')?.trim();
-    if (!name) {
+    const rawName = u.searchParams.get('name')?.trim();
+    if (!rawName) {
       sendJson(res, 400, { error: 'Artist name required' });
       return true;
     }
+    const cleanName = rawName
+      .replace(/\s*-\s*Topic\b/gi, '')
+      .replace(/\s*-\s*Тема\b/gi, '')
+      .replace(/\b(VEVO|Official|Records|Music|Channel)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim() || rawName;
+
     const limit = Math.min(Math.max(Number(u.searchParams.get('limit')) || 50, 1), 100);
 
-    const deezerData = await getDeezerArtistData(name);
+    const deezerData = await getDeezerArtistData(cleanName);
     if (deezerData && deezerData.tracks && deezerData.tracks.length > 0) {
       sendJson(res, 200, {
         success: true,
@@ -342,13 +435,13 @@ async function getDeezerArtistData(name) {
       return true;
     }
 
-    const tracks = await searchTracksByArtist(name, limit);
+    const tracks = await searchTracksByArtist(cleanName, limit);
     sendJson(res, 200, {
       success: true,
-      artist: name,
+      artist: cleanName,
       tracks: tracks || [],
       artistData: {
-        name,
+        name: cleanName,
         avatar: (tracks[0] && (tracks[0].cover || tracks[0].thumbnail)) || '',
         isVerified: false,
         tracks: tracks || [],
@@ -490,13 +583,28 @@ async function getDeezerArtistData(name) {
     if (demo.isDemoId(id)) {
       if (demo.serveDemoAudio(id, res)) return true;
     }
+    if (id.startsWith('dz_')) {
+      const q = u.searchParams.get('q') || u.searchParams.get('title') || '';
+      if (q) {
+        try {
+          const ytTracks = await searchTracks(q, 1);
+          if (ytTracks.length > 0 && ytTracks[0].id) {
+            const streamUrl = await fetchStreamUrl(ytTracks[0].id);
+            if (streamUrl) {
+              proxyStream(streamUrl, req, res, 0, upstreamTimeoutMs, ytTracks[0].id);
+              return true;
+            }
+          }
+        } catch (_) {}
+      }
+    }
     try {
       const streamUrl = await fetchStreamUrl(id);
       if (!streamUrl) {
         sendJson(res, 502, { error: 'No stream available' });
         return true;
       }
-      proxyStream(streamUrl, req, res, 0, upstreamTimeoutMs);
+      proxyStream(streamUrl, req, res, 0, upstreamTimeoutMs, id);
       return true;
     } catch (e) {
       console.error('Stream setup error:', e.message);
@@ -506,7 +614,7 @@ async function getDeezerArtistData(name) {
   }
 
   // Helper function for redirects & stream proxying
-  function proxyStream(url, req, res, depth = 0, upstreamTimeoutMs = 30000) {
+  function proxyStream(url, req, res, depth = 0, upstreamTimeoutMs = 30000, originalId = null) {
     if (depth > 5) {
       if (!res.headersSent) sendJson(res, 502, { error: 'Too many redirects' });
       return;
@@ -516,26 +624,47 @@ async function getDeezerArtistData(name) {
       const transport = remote.protocol === 'https:' ? https : http;
       const agent = remote.protocol === 'https:' ? proxyHttpsAgent : proxyHttpAgent;
 
+      const isGoogleVideo = remote.hostname.includes('googlevideo.com');
       const headers = {
         'User-Agent': YT_UA,
         Accept: '*/*',
         'Accept-Encoding': 'identity',
-        'Accept-Language': 'en-US,en;q=0.9',
-        Referer: 'https://www.youtube.com/',
-        Origin: 'https://www.youtube.com',
-        'Sec-Fetch-Dest': 'audio',
-        'Sec-Fetch-Mode': 'cors',
-        'Sec-Fetch-Site': 'cross-site',
       };
+      if (!isGoogleVideo) {
+        headers['Referer'] = 'https://www.youtube.com/';
+        headers['Origin'] = 'https://www.youtube.com';
+      }
       if (req.headers.range) headers.Range = req.headers.range;
 
       const upstream = transport.request(remote, { method: 'GET', headers, agent }, upRes => {
         const sc = upRes.statusCode || 500;
         if ([301, 302, 303, 307, 308].includes(sc) && upRes.headers.location) {
           upRes.resume();
-          proxyStream(upRes.headers.location, req, res, depth + 1, upstreamTimeoutMs);
+          proxyStream(upRes.headers.location, req, res, depth + 1, upstreamTimeoutMs, originalId);
           return;
         }
+        if (sc === 403 || sc === 429) {
+          upRes.resume();
+          console.warn(`[stream proxy] Upstream returned ${sc}, clearing cache for id:`, originalId);
+          if (originalId) {
+            try { streamCache.delete(originalId); } catch (_) {}
+          }
+          if (depth === 0 && originalId) {
+            fetchStreamUrl(originalId, true).then(freshUrl => {
+              if (freshUrl && freshUrl !== url) {
+                proxyStream(freshUrl, req, res, depth + 1, upstreamTimeoutMs, null);
+              } else if (!res.headersSent) {
+                sendJson(res, 502, { error: `Upstream error ${sc}` });
+              }
+            }).catch(() => {
+              if (!res.headersSent) sendJson(res, 502, { error: `Upstream error ${sc}` });
+            });
+            return;
+          }
+          if (!res.headersSent) sendJson(res, 502, { error: `Upstream error ${sc}` });
+          return;
+        }
+
         const rh = {
           'Content-Type': upRes.headers['content-type'] || 'audio/webm',
           'Cache-Control': 'no-store',
@@ -1065,8 +1194,16 @@ async function getDeezerArtistData(name) {
 
   // --- PLAYLIST EXTRACTION & STREAMING RESOLUTION HELPERS ---
   async function extractTracksFromUrl(url) {
-    const rawUrl = String(url || '').trim();
+    let rawUrl = String(url || '').trim();
     if (!rawUrl) throw new Error('URL не указан');
+
+    // Follow redirects for short links (spotify.link, spoti.fi)
+    if (rawUrl.includes('spotify.link') || rawUrl.includes('spoti.fi')) {
+      try {
+        const headRes = await fetch(rawUrl, { method: 'HEAD', redirect: 'follow' });
+        if (headRes && headRes.url) rawUrl = headRes.url;
+      } catch (_) {}
+    }
 
     // 1. SPOTIFY (Playlist / Album / Track / Artist / User Profile)
     if (rawUrl.includes('spotify.com') || rawUrl.startsWith('spotify:')) {
@@ -1083,6 +1220,11 @@ async function getDeezerArtistData(name) {
       if (playlistId || albumId) {
         const targetType = playlistId ? 'playlist' : 'album';
         const targetId = playlistId || albumId;
+        if (targetId && targetId.length < 15) {
+          const err = new Error('Некорректная или неполная ссылка Spotify');
+          err.is404 = true;
+          throw err;
+        }
         const embedUrl = `https://open.spotify.com/embed/${targetType}/${targetId}`;
 
         // Attempt oEmbed to instantly grab accurate playlist title & cover
@@ -1098,12 +1240,31 @@ async function getDeezerArtistData(name) {
         try {
           const html = await httpGet(embedUrl, 12000);
           const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
-          if (titleMatch && titleMatch[1] && (!playlistName || playlistName === 'Spotify импорт')) {
-            playlistName = titleMatch[1].replace(/ \| Spotify$/i, '').replace(/^Spotify - /i, '').trim();
+          if (titleMatch && titleMatch[1]) {
+            if (titleMatch[1].toLowerCase().includes('page not found')) {
+              const err = new Error('Spotify плейлист не найден. Проверьте ссылку и убедитесь, что плейлист публичный');
+              err.is404 = true;
+              throw err;
+            }
+            if (!playlistName || playlistName === 'Spotify импорт') {
+              playlistName = titleMatch[1].replace(/ \| Spotify$/i, '').replace(/^Spotify - /i, '').trim();
+            }
           }
           const jsonMatch = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
           if (jsonMatch) {
             const nextData = JSON.parse(jsonMatch[1]);
+            const status = nextData?.props?.pageProps?.status;
+            const pageTitle = nextData?.props?.pageProps?.title;
+            if (status === 404 || pageTitle === 'Page not found') {
+              const err = new Error('Spotify плейлист не найден. Проверьте ссылку и убедитесь, что плейлист публичный');
+              err.is404 = true;
+              throw err;
+            }
+            if (status === 403) {
+              const err = new Error('Spotify плейлист приватный или доступ ограничен');
+              err.isPrivate = true;
+              throw err;
+            }
             const entity = nextData?.props?.pageProps?.state?.data?.entity || nextData?.props?.pageProps?.state?.data?.playlist || {};
             if (entity.name || entity.title) playlistName = entity.name || entity.title;
             if (entity.coverArt?.sources?.[0]?.url) playlistCover = entity.coverArt.sources[0].url;
@@ -1376,21 +1537,35 @@ async function getDeezerArtistData(name) {
     // 4. YOUTUBE & YOUTUBE MUSIC (Default / yt-dlp)
     try {
       const localYtdlpPath = process.env.YT_DLP_PATH || findYtDlp();
-      const proc = spawn(
-        localYtdlpPath,
-        [
-          '--no-check-certificates',
-          '--no-warnings',
-          '--quiet',
+      let ytdlUrl = rawUrl;
+      if (ytdlUrl.includes('music.youtube.com')) {
+        ytdlUrl = ytdlUrl.replace('music.youtube.com', 'www.youtube.com');
+      }
+      const isPlaylist = ytdlUrl.includes('list=') || ytdlUrl.includes('/playlist');
+      const ytdlArgs = [
+        '--no-check-certificates',
+        '--no-warnings',
+        '--quiet',
+        '--extractor-args',
+        'youtube:player_client=web,default',
+      ];
+      if (isPlaylist) {
+        ytdlArgs.push(
           '--flat-playlist',
           '--print',
           '%(playlist_title)s\t%(id)s\t%(title)s\t%(duration)s\t%(thumbnail)s\t%(uploader)s',
           '--playlist-end',
-          '200',
-          rawUrl,
-        ],
-        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }
-      );
+          '200'
+        );
+      } else {
+        ytdlArgs.push(
+          '--print',
+          '%(playlist_title)s\t%(id)s\t%(title)s\t%(duration)s\t%(thumbnail)s\t%(uploader)s'
+        );
+      }
+      ytdlArgs.push(ytdlUrl);
+
+      const proc = spawn(localYtdlpPath, ytdlArgs, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       const result = await new Promise((resolve, reject) => {
         let out = '';
         proc.stdout.on('data', d => { out += d; });

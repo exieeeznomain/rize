@@ -66,4 +66,23 @@ test('Artist Screen, Deezer Real Plays, Galaxy Blue Dots & Home Blocks Verificat
     assert.match(indexHtml, /id="home-artists-section"[\s\S]*?Артисты/, 'Home screen must contain "Артисты" section');
     assert.match(indexHtml, /id="home-releases-section"[\s\S]*?Релизы/, 'Home screen must contain "Релизы" section');
   });
+
+  await t.test('5. Transparent unified style & accurate plays (no fake 250000, suffix sanitization)', () => {
+    const stylesCss = fs.readFileSync(path.join(rootDir, 'src/styles.css'), 'utf8');
+
+    // 1. Transparent theme check
+    assert.match(stylesCss, /#view-artist\s*\{[\s\S]*?background:\s*transparent\s*!important;/, '#view-artist must have transparent background');
+    assert.match(stylesCss, /\.artist-hero-wrap\s*\{[\s\S]*?background:\s*transparent\s*!important;/, '.artist-hero-wrap in styles.css must have transparent background');
+    assert.match(themeCss, /#artist-screen\s*\{[\s\S]*?background:\s*transparent\s*!important;/, '#artist-screen in dotify-23-theme.css must have transparent background');
+
+    // 2. formatPlays no fake 250000
+    assert.ok(!mainJs.includes('250000'), 'src/main.js must not contain fake 250000 plays fallback');
+    const appJs = fs.readFileSync(path.join(rootDir, 'src/app.js'), 'utf8');
+    assert.ok(!appJs.includes('250000'), 'src/app.js must not contain fake 250000 plays fallback');
+
+    // 3. Artist name sanitization for - Topic / - Тема / etc.
+    assert.match(routesMusicJs, /replace\(\/\\s\*\-\\s\*Topic\\b\/gi/, 'routes/music.js must strip - Topic from artist queries');
+    assert.match(mainJs, /replace\(\/\\s\*\-\\s\*Topic\\b\/gi/, 'src/main.js must strip - Topic from artist queries');
+    assert.match(appJs, /replace\(\/\\s\*\-\\s\*Topic\\b\/gi/, 'src/app.js must strip - Topic from artist queries');
+  });
 });

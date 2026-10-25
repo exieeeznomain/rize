@@ -89,6 +89,11 @@
           : '',
       showcaseTitle: String(profile.showcaseTitle || '').trim().slice(0, 60),
       showcaseText: String(profile.showcaseText || '').trim().slice(0, 300),
+      status: String(profile.status || '').trim().slice(0, 100),
+      tg: String(profile.tg || '').trim().slice(0, 100),
+      ds: String(profile.ds || '').trim().slice(0, 100),
+      site: String(profile.site || '').trim().slice(0, 200),
+      color: String(profile.color !== undefined ? profile.color : '').trim().slice(0, 30),
       ...(favTrackRaw !== undefined ? { favTrack: favTrackRaw } : {}),
     };
   }
@@ -736,6 +741,11 @@
       showcaseImage: profile.showcaseImage !== undefined ? profile.showcaseImage : (existing.showcaseImage || ''),
       showcaseTitle: profile.showcaseTitle !== undefined ? profile.showcaseTitle : (existing.showcaseTitle || ''),
       showcaseText: profile.showcaseText !== undefined ? profile.showcaseText : (existing.showcaseText || ''),
+      status: profile.status !== undefined ? profile.status : (existing.status || ''),
+      tg: profile.tg !== undefined ? profile.tg : (existing.tg || ''),
+      ds: profile.ds !== undefined ? profile.ds : (existing.ds || ''),
+      site: profile.site !== undefined ? profile.site : (existing.site || ''),
+      color: profile.color !== undefined ? profile.color : (existing.color !== undefined ? existing.color : ''),
     };
     const safe = cleanProfile(merged);
     const user = state.auth?.currentUser;
@@ -1204,10 +1214,8 @@
     const updatedAt = window.firebase.firestore.FieldValue.serverTimestamp();
     const batch = state.db.batch();
     batch.set(syncRef(user.uid, 'settings'), { value: settings || {}, updatedAt }, { merge: true });
-    batch.set(
-      syncRef(user.uid, 'library'),
-      { playlists: effectivePlaylists, updatedAt }
-    );
+    const playlists = effectivePlaylists;
+    batch.set(syncRef(user.uid, 'library'), { playlists: playlists, updatedAt });
     batch.set(syncRef(user.uid, 'history'), { history: effectiveHistory, updatedAt }, { merge: true });
 
     // Also mirror public playlist summaries into profile documents
@@ -1570,12 +1578,297 @@
 
   let lastScreenBeforeProfile = 'home-screen';
 
+  const HUE_PALETTES = [
+    { c: '', h: 38 },
+    { c: '5', h: 5 },
+    { c: '25', h: 25 },
+    { c: '48', h: 48 },
+    { c: '140', h: 140 },
+    { c: '185', h: 185 },
+    { c: '215', h: 215 },
+    { c: '270', h: 270 },
+    { c: '330', h: 330 },
+  ];
+
+  function hueOfColor(c) {
+    return c === '' || c === undefined || c === null ? 38 : +c;
+  }
+
+  function applyMaterialYouPalette(h, targetEl) {
+    function c(s, l) { return `hsl(${h},${s}%,${l}%)`; }
+    const r = targetEl || document.getElementById('profile-overlay');
+    if (!r) return;
+    const m = {
+      '--s': c(18, 8),
+      '--sl': c(16, 10.5),
+      '--sc': c(15, 13),
+      '--sch': c(14, 17),
+      '--schh': c(13, 21),
+      '--p': c(75, 76),
+      '--op': c(70, 14),
+      '--pc': c(40, 27),
+      '--opc': c(80, 90),
+      '--scn': c(22, 25),
+      '--oscn': c(40, 90),
+      '--on': c(20, 91),
+      '--onv': c(14, 74),
+      '--ol': c(8, 56),
+      '--olv': c(10, 30),
+    };
+    for (const k in m) r.style.setProperty(k, m[k]);
+  }
+
+  let profileDraft = {};
+  let pageProfileColor = '';
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showProfileToast(msg) {
+    const toast = document.getElementById('profile-snack');
+    if (toast) {
+      toast.textContent = msg;
+      toast.classList.add('s');
+      setTimeout(() => toast.classList.remove('s'), 2200);
+    } else if (typeof window.showToast === 'function') {
+      window.showToast(msg);
+    }
+  }
+
+  function showProfileModal(contentHtml) {
+    const mask = document.getElementById('profile-mask');
+    const dlg = document.getElementById('profile-dlg');
+    if (!mask || !dlg) return;
+    dlg.innerHTML = contentHtml;
+    mask.classList.add('o');
+  }
+
+  function closeProfileModal() {
+    const mask = document.getElementById('profile-mask');
+    if (mask) mask.classList.remove('o');
+  }
+
+  function getAllSelectableTracks() {
+    const list = [];
+    const seen = new Set();
+    const add = (t) => {
+      if (t && t.title && !seen.has(t.title + '|' + (t.artist || ''))) {
+        seen.add(t.title + '|' + (t.artist || ''));
+        list.push(t);
+      }
+    };
+    if (window.currentTrack) add(window.currentTrack);
+    try {
+      const favs = JSON.parse(localStorage.getItem('devsize_favorites') || '[]');
+      if (Array.isArray(favs)) favs.forEach(add);
+    } catch (_) {}
+    if (window.state && Array.isArray(window.state.playlists)) {
+      window.state.playlists.forEach(pl => {
+        if (Array.isArray(pl.tracks)) pl.tracks.forEach(add);
+      });
+    }
+    try {
+      const pls = JSON.parse(localStorage.getItem('devsize_playlists') || '[]');
+      if (Array.isArray(pls)) pls.forEach(pl => {
+        if (Array.isArray(pl.tracks)) pl.tracks.forEach(add);
+      });
+    } catch (_) {}
+    if (list.length === 0) {
+      list.push(
+        { title: 'sleep mode', artist: 'ONDA ANDAR', cover: '' },
+        { title: 'OOOO', artist: 'ALBLAK 52', cover: '' },
+        { title: 'псы попадут в рай', artist: 'плм', cover: '' }
+      );
+    }
+    return list;
+  }
+
+  function renderColorSwatches(containerId, activeColor, onSelect) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = HUE_PALETTES.map(x => {
+      const isSelected = String(activeColor || '') === String(x.c);
+      const bg = x.c === '' ? '' : `background:hsl(${x.h},70%,62%);`;
+      const icon = isSelected
+        ? '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>'
+        : (x.c === '' ? '<svg viewBox="0 0 24 24" style="color:var(--onv,#888);"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg>' : '');
+      return `<button class="sw${isSelected ? ' s' : ''}" type="button" data-c="${x.c}" style="${bg}">${icon}</button>`;
+    }).join('');
+    el.querySelectorAll('.sw').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const c = btn.getAttribute('data-c');
+        if (typeof onSelect === 'function') onSelect(c);
+      });
+    });
+  }
+
+  function refreshProfileEditUi() {
+    // 1. Inputs counter
+    const fn = document.getElementById('profile-display-name');
+    const fu = document.getElementById('profile-handle');
+    const fa = document.getElementById('profile-about');
+    const fs = document.getElementById('profile-status');
+    const c1 = document.getElementById('cn1');
+    const c2 = document.getElementById('cn2');
+    const c3 = document.getElementById('cn3');
+    const c4 = document.getElementById('cn4');
+    if (fn && c1) c1.textContent = `${fn.value.length}/32`;
+    if (fu && c2) c2.textContent = `${fu.value.length}/12`;
+    if (fa && c3) c3.textContent = `${fa.value.length}/32`;
+    if (fs && c4) c4.textContent = `${fs.value.length}/32`;
+
+    // 2. Palette
+    applyMaterialYouPalette(hueOfColor(profileDraft.color));
+
+    // 3. Integrations display
+    const vtg = document.getElementById('profile-int-tg-val');
+    const vds = document.getElementById('profile-int-ds-val');
+    const vsite = document.getElementById('profile-int-site-val');
+    if (vtg) vtg.textContent = profileDraft.tg || 'Не указано';
+    if (vds) vds.textContent = profileDraft.ds || 'Не указано';
+    if (vsite) vsite.textContent = profileDraft.site || 'Не указано';
+
+    // 4. Pinned track slot
+    const slot = document.getElementById('profile-pinslot');
+    if (slot) {
+      const fav = profileDraft.favTrack;
+      if (fav && fav.title) {
+        slot.innerHTML = `
+          <div class="pin">
+            <img class="cv" src="${fav.cover || DEFAULT_TRACK_COVER}" alt="" />
+            <div class="t">
+              <b>${escapeHtml(fav.title)}</b>
+              <span>${escapeHtml(fav.artist || 'Unknown')}</span>
+            </div>
+            <button class="ib" id="unpin" type="button" style="color:var(--oscn, #fff);">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+        `;
+      } else {
+        slot.innerHTML = `
+          <button class="pinadd" id="pinadd" type="button">
+            <svg viewBox="0 0 24 24" style="width:20px;height:20px;"><path d="M9 18V6l10-2v11M9 18a3 3 0 11-3-3 3 3 0 013 3zm10-3a3 3 0 11-3-3 3 3 0 013 3z"/></svg>
+            <span>Закрепить трек</span>
+          </button>
+        `;
+      }
+    }
+
+    // 5. Color swatches
+    renderColorSwatches('profile-sws', profileDraft.color, (c) => {
+      profileDraft.color = c;
+      refreshProfileEditUi();
+    });
+
+    // 6. Playlists list toggles
+    const ptg = document.getElementById('profile-ptg');
+    if (ptg) {
+      const pls = (window.state && Array.isArray(window.state.playlists)) ? window.state.playlists : [];
+      if (pls.length === 0) {
+        ptg.innerHTML = '<div style="font-size:12px; color:var(--onv); padding:6px 0;">Нет доступных плейлистов</div>';
+      } else {
+        ptg.innerHTML = pls.map((p, i) => {
+          const isOn = profileDraft.playlistVisibility ? profileDraft.playlistVisibility[p.id || p.name] !== false : true;
+          const trks = Array.isArray(p.tracks) ? p.tracks.length : 0;
+          const cover = p.cover || DEFAULT_TRACK_COVER;
+          return `
+            <div class="tg">
+              <img class="cv" src="${cover}" alt="" />
+              <div class="t">
+                <b>${escapeHtml(p.name)}</b>
+                <span>${trks} треков</span>
+              </div>
+              <button class="swt${isOn ? ' on' : ''}" type="button" data-pl-idx="${i}"></button>
+            </div>
+          `;
+        }).join('');
+        ptg.querySelectorAll('.swt').forEach(sw => {
+          sw.addEventListener('click', () => {
+            const idx = +sw.getAttribute('data-pl-idx');
+            const targetPl = pls[idx];
+            if (targetPl) {
+              if (!profileDraft.playlistVisibility) profileDraft.playlistVisibility = {};
+              const key = targetPl.id || targetPl.name;
+              profileDraft.playlistVisibility[key] = !sw.classList.contains('on');
+              refreshProfileEditUi();
+            }
+          });
+        });
+      }
+    }
+  }
+
+  function openProfileEditMode(jumpToPin) {
+    const user = getCurrentUser();
+    const profile = getProfile() || {};
+    profileDraft = {
+      displayName: profile.displayName || user?.displayName || '',
+      handle: profile.handle || (user?.email ? user.email.split('@')[0] : 'user'),
+      about: profile.about || '',
+      status: profile.status || '',
+      tg: profile.tg || '',
+      ds: profile.ds || '',
+      site: profile.site || '',
+      color: profile.color || '',
+      favTrack: pendingProfileFavTrack !== undefined ? pendingProfileFavTrack : (profile.favTrack || null),
+      playlistVisibility: profile.playlistVisibility || {},
+    };
+
+    const fn = document.getElementById('profile-display-name');
+    const fu = document.getElementById('profile-handle');
+    const fa = document.getElementById('profile-about');
+    const fs = document.getElementById('profile-status');
+    const editAva = document.getElementById('profile-avatar-image-edit');
+    if (fn) fn.value = profileDraft.displayName;
+    if (fu) fu.value = profileDraft.handle;
+    if (fa) fa.value = profileDraft.about;
+    if (fs) fs.value = profileDraft.status;
+    if (editAva) editAva.src = profile.avatar || DEFAULT_AVATAR;
+
+    refreshProfileEditUi();
+
+    const v1 = document.getElementById('profile-v1');
+    const v2 = document.getElementById('profile-v2');
+    if (v1 && v2) {
+      v1.classList.add('hide');
+      v2.classList.remove('hide');
+    }
+    const scrollBody = document.getElementById('profile-scroll-body');
+    if (scrollBody) {
+      if (jumpToPin) {
+        const slot = document.getElementById('profile-pinslot');
+        if (slot) slot.scrollIntoView({ block: 'center' });
+      } else {
+        scrollBody.scrollTop = 0;
+      }
+    }
+  }
+
+  function closeProfileEditMode() {
+    const profile = getProfile() || {};
+    applyMaterialYouPalette(hueOfColor(profile.color));
+    const v1 = document.getElementById('profile-v1');
+    const v2 = document.getElementById('profile-v2');
+    if (v1 && v2) {
+      v1.classList.remove('hide');
+      v2.classList.add('hide');
+    }
+  }
+
   function openProfile() {
     updateAccountUi();
     const curScreen = window.currentScreen || 'home-screen';
     if (curScreen !== 'profile-screen') {
       lastScreenBeforeProfile = curScreen;
     }
+    closeProfileEditMode();
     const overlay = document.getElementById('profile-overlay');
     if (overlay) {
       overlay.style.display = 'flex';
@@ -1660,6 +1953,32 @@
     if (heroHandle) heroHandle.textContent = handleText;
     if (heroRole) heroRole.textContent = roleText;
 
+    // Apply Material You theme palette from profile color
+    applyMaterialYouPalette(hueOfColor(profile.color));
+
+    // Render profile chips (status, telegram, discord, website)
+    const chipsEl = document.getElementById('profile-chips');
+    if (chipsEl) {
+      let ch = '';
+      if (profile.status && profile.status.trim()) {
+        ch += `<span class="chip t"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 007 0M9 9.5h.01M15 9.5h.01"/></svg><span>${escapeHtml(profile.status.trim())}</span></span>`;
+      }
+      if (profile.tg && profile.tg.trim()) {
+        const tgClean = profile.tg.trim().replace(/^@/, '');
+        ch += `<a class="chip" target="_blank" rel="noopener" href="https://t.me/${encodeURIComponent(tgClean)}"><svg viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg><span>@${escapeHtml(tgClean)}</span></a>`;
+      }
+      if (profile.ds && profile.ds.trim()) {
+        ch += `<span class="chip"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="5"/><path d="M9 12h.01M15 12h.01"/></svg><span>${escapeHtml(profile.ds.trim())}</span></span>`;
+      }
+      if (profile.site && profile.site.trim()) {
+        let u = profile.site.trim();
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        const displayUrl = u.replace(/^https?:\/\//, '').replace(/\/$/, '');
+        ch += `<a class="chip" target="_blank" rel="noopener" href="${u}"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg><span>${escapeHtml(displayUrl)}</span></a>`;
+      }
+      chipsEl.innerHTML = ch;
+    }
+
     if (button) {
       button.classList.toggle('signed-in', isLoggedIn);
       button.title = isLoggedIn ? 'Профиль' : 'Войти в аккаунт';
@@ -1671,6 +1990,15 @@
     if (handleInput) handleInput.value = profile.handle || (user ? defaultHandle : '');
     const aboutInput = document.getElementById('profile-about');
     if (aboutInput) aboutInput.value = profile.about || '';
+    const aboutEl = document.getElementById('profile-about-text');
+    if (aboutEl) {
+      if (profile.about && profile.about.trim()) {
+        aboutEl.textContent = profile.about.trim();
+        aboutEl.style.display = 'block';
+      } else {
+        aboutEl.style.display = 'none';
+      }
+    }
     if (email)
       email.textContent =
         user?.email || (isGuest ? 'Гостевой аккаунт' : 'Не авторизован (оффлайн)');
@@ -1778,12 +2106,9 @@
         if (coverEl) coverEl.src = track.cover || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72"><rect width="72" height="72" fill="%231b2836"/><path d="M30 22v22a8 8 0 1 0 4 7V30l14-4v14a8 8 0 1 0 4 7V22L30 26z" fill="%237d8494"/></svg>';
         
         const rawArtist = (track.artist && track.artist !== 'Unknown' && track.artist !== 'Неизвестный исполнитель') ? track.artist : '';
-        const hasArtistInTitle = rawArtist && track.title.toLowerCase().includes(rawArtist.toLowerCase());
-        const fullTitle = (rawArtist && !hasArtistInTitle) ? `${rawArtist} - ${track.title}` : track.title;
-        
-        if (titleEl) titleEl.textContent = fullTitle;
-        if (artistEl) artistEl.textContent = rawArtist ? `<${rawArtist}>` : '<unknown>';
-        if (albumEl) albumEl.textContent = (track.album || track.title || 'SINGLE').toUpperCase();
+        if (titleEl) titleEl.textContent = track.title || 'Без названия';
+        if (artistEl) artistEl.textContent = rawArtist || 'Неизвестный исполнитель';
+        if (albumEl) albumEl.textContent = (track.album || track.title || 'Сингл').toUpperCase();
         
         const playAction = (e) => {
           if (e) e.stopPropagation();
@@ -1814,9 +2139,25 @@
     const pageNameInput = document.getElementById('page-profile-display-name');
     const pageHandleInput = document.getElementById('page-profile-handle');
     const pageAboutInput = document.getElementById('page-profile-about');
-    if (pageNameInput) pageNameInput.value = profile.displayName || user?.displayName || '';
-    if (pageHandleInput) pageHandleInput.value = profile.handle || (user ? defaultHandle : '');
-    if (pageAboutInput) pageAboutInput.value = profile.about || '';
+    const pageStatusInput = document.getElementById('page-profile-status');
+    const pageTgInput = document.getElementById('page-profile-tg');
+    const pageDsInput = document.getElementById('page-profile-ds');
+    const pageSiteInput = document.getElementById('page-profile-site');
+    if (pageNameInput && !pageNameInput.matches(':focus')) pageNameInput.value = profile.displayName || user?.displayName || '';
+    if (pageHandleInput && !pageHandleInput.matches(':focus')) pageHandleInput.value = profile.handle || (user ? defaultHandle : '');
+    if (pageAboutInput && !pageAboutInput.matches(':focus')) pageAboutInput.value = profile.about || '';
+    if (pageStatusInput && !pageStatusInput.matches(':focus')) pageStatusInput.value = profile.status || '';
+    if (pageTgInput && !pageTgInput.matches(':focus')) pageTgInput.value = profile.tg || '';
+    if (pageDsInput && !pageDsInput.matches(':focus')) pageDsInput.value = profile.ds || '';
+    if (pageSiteInput && !pageSiteInput.matches(':focus')) pageSiteInput.value = profile.site || '';
+
+    pageProfileColor = profile.color || '';
+    renderColorSwatches('page-profile-sws', pageProfileColor, (c) => {
+      pageProfileColor = c;
+      renderColorSwatches('page-profile-sws', pageProfileColor, (c2) => {
+        pageProfileColor = c2;
+      });
+    });
 
     // Render real user playlists
     const plsGrid = document.getElementById('pc-user-playlists-grid');
@@ -1903,13 +2244,14 @@
         const safeName = String(name).replace(/"/g, '&quot;');
         const safeId = String(pl.id || name).replace(/"/g, '&quot;');
         return `
-          <div class="pc-playlist-card" data-pl-id="${safeId}" data-pl="${safeName}" style="cursor:pointer;">
-            <div class="pc-pl-cover-wrap">
-              <img src="${cover}" alt="${safeName}" onerror="this.src='${defaultCoverSvg}'" />
-              <button class="pc-pl-play-btn" title="Слушать" data-pl-id="${safeId}"><i class="material-icons">play_arrow</i></button>
+          <div class="pl pc-playlist-card" data-pl-id="${safeId}" data-pl="${safeName}" style="cursor:pointer;">
+            <div class="c pc-pl-cover-wrap" style="background: url('${cover}') center/cover no-repeat, #242730;">
+              <div class="pb pc-pl-play-btn" title="Слушать" data-pl-id="${safeId}">
+                <svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;width:15px;height:15px;"><path d="M7 4l13 8-13 8z"/></svg>
+              </div>
             </div>
-            <div class="pc-pl-name">${safeName}</div>
-            <div class="pc-pl-count">${countStr}</div>
+            <div class="n pc-pl-name">${safeName}</div>
+            <div class="m pc-pl-count">Плейлист • ${countStr}</div>
           </div>
         `;
       }).join('');
@@ -2055,15 +2397,130 @@
     document.getElementById('auth-close-btn')?.addEventListener('click', closeAuth);
     document.getElementById('profile-close-btn')?.addEventListener('click', closeProfile);
 
-    // Profile Edit toggle
-    const editBtn = document.getElementById('profile-edit-toggle-btn');
-    if (editBtn) {
-      editBtn.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        window.toggleProfileEditForm('profile-edit-form');
-      };
-    }
+    // Profile Edit toggle & Navigation
+    document.getElementById('profile-edit-toggle-btn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openProfileEditMode();
+    });
+    document.getElementById('profile-edit-back-btn')?.addEventListener('click', () => {
+      closeProfileEditMode();
+    });
+    document.getElementById('profile-edit-cancel-btn')?.addEventListener('click', () => {
+      closeProfileEditMode();
+    });
+    document.getElementById('profile-fav-track-change-btn')?.addEventListener('click', () => {
+      openProfileEditMode(true);
+    });
+
+    // Publish button
+    document.getElementById('pc-publish-btn')?.addEventListener('click', () => {
+      const sub = document.getElementById('pc-playlists-sync-sub');
+      if (sub) sub.textContent = 'Все изменения сохранены';
+      showProfileToast('Профиль опубликован');
+    });
+
+    // Premium customization button
+    document.getElementById('prem')?.addEventListener('click', () => {
+      showProfileToast('Требуется подписка для кастомизации никнейма');
+    });
+
+    // Integrations edit click
+    document.querySelectorAll('#profile-overlay .pc-int-row').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const k = btn.getAttribute('data-k');
+        if (k) {
+          const names = { tg: ['Telegram', '@username'], ds: ['Discord', 'username'], site: ['Сайт', 'https://'] };
+          const info = names[k] || ['Интеграция', ''];
+          const curVal = profileDraft[k] || '';
+          showProfileModal(`
+            <h3>${info[0]}</h3>
+            <div class="tf" style="margin-top:16px;">
+              <div class="bx">
+                <input id="modal-int-input" placeholder=" " maxlength="64" autocapitalize="off" value="${escapeHtml(curVal)}" />
+                <label style="left:12px">${info[1]}</label>
+              </div>
+            </div>
+            <div class="da">
+              <button class="btn x" id="modal-int-clear" type="button">Очистить</button>
+              <button class="btn f" id="modal-int-save" type="button">Готово</button>
+            </div>
+          `);
+          const modalInp = document.getElementById('modal-int-input');
+          if (modalInp) setTimeout(() => modalInp.focus(), 60);
+          document.getElementById('modal-int-clear')?.addEventListener('click', () => {
+            profileDraft[k] = '';
+            closeProfileModal();
+            refreshProfileEditUi();
+          });
+          document.getElementById('modal-int-save')?.addEventListener('click', () => {
+            profileDraft[k] = (document.getElementById('modal-int-input')?.value || '').trim();
+            closeProfileModal();
+            refreshProfileEditUi();
+          });
+        }
+      });
+    });
+
+    // Pin track click handler in edit view
+    document.getElementById('profile-pinslot')?.addEventListener('click', (e) => {
+      if (e.target.closest('#pinadd')) {
+        const selectable = getAllSelectableTracks();
+        showProfileModal(`
+          <h3>Закрепить трек</h3>
+          <div style="display:flex; flex-direction:column; gap:6px; max-height:60vh; overflow-y:auto;">
+            ${selectable.map((t, idx) => `
+              <div class="opt" data-track-idx="${idx}">
+                <img class="cv" src="${t.cover || DEFAULT_TRACK_COVER}" alt="" />
+                <div>
+                  <b>${escapeHtml(t.title)}</b>
+                  <span>${escapeHtml(t.artist || 'Unknown')}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `);
+        document.querySelectorAll('#profile-dlg .opt').forEach(opt => {
+          opt.addEventListener('click', () => {
+            const idx = +opt.getAttribute('data-track-idx');
+            if (selectable[idx]) {
+              profileDraft.favTrack = selectable[idx];
+              pendingProfileFavTrack = selectable[idx];
+              closeProfileModal();
+              refreshProfileEditUi();
+            }
+          });
+        });
+      } else if (e.target.closest('#unpin')) {
+        profileDraft.favTrack = null;
+        pendingProfileFavTrack = null;
+        refreshProfileEditUi();
+      }
+    });
+
+    // Close modal dialog on backdrop click or ESC
+    document.getElementById('profile-mask')?.addEventListener('click', (e) => {
+      if (e.target.id === 'profile-mask') closeProfileModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeProfileModal();
+    });
+
+    // Live character count listeners and draft updates (lightweight, zero lag)
+    const syncInputDraft = (id, prop, max, countId) => {
+      const el = document.getElementById(id);
+      const countEl = document.getElementById(countId);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        profileDraft[prop] = el.value;
+        if (countEl) countEl.textContent = `${el.value.length}/${max}`;
+      });
+    };
+    syncInputDraft('profile-display-name', 'displayName', 32, 'cn1');
+    syncInputDraft('profile-handle', 'handle', 12, 'cn2');
+    syncInputDraft('profile-about', 'about', 32, 'cn3');
+    syncInputDraft('profile-status', 'status', 32, 'cn4');
+
     const pageEditBtn = document.getElementById('page-profile-edit-toggle-btn');
     if (pageEditBtn) {
       pageEditBtn.onclick = (e) => {
@@ -2312,26 +2769,40 @@
         const newName = document.getElementById('profile-display-name')?.value?.trim();
         const newHandle = document.getElementById('profile-handle')?.value?.trim();
         const newAbout = document.getElementById('profile-about')?.value?.trim();
+        const newStatus = document.getElementById('profile-status')?.value?.trim();
+        const newTg = (profileDraft.tg !== undefined ? profileDraft.tg : (state.profile?.tg || '')).trim();
+        const newDs = (profileDraft.ds !== undefined ? profileDraft.ds : (state.profile?.ds || '')).trim();
+        const newSite = (profileDraft.site !== undefined ? profileDraft.site : (state.profile?.site || '')).trim();
+        const newColor = profileDraft.color !== undefined ? profileDraft.color : (state.profile?.color || '');
         const bannerUrlVal = document.getElementById('profile-banner-url')?.value?.trim() || '';
         const newBanner = pendingProfileBanner !== undefined ? pendingProfileBanner : (bannerUrlVal || state.profile?.banner || '');
-        const newFavTrack = pendingProfileFavTrack !== undefined ? pendingProfileFavTrack : (state.profile?.favTrack || null);
+        const newFavTrack = pendingProfileFavTrack !== undefined ? pendingProfileFavTrack : (profileDraft.favTrack !== undefined ? profileDraft.favTrack : (state.profile?.favTrack || null));
+
+        if (!newName || !newHandle) {
+          showProfileToast('Заполните никнейм и юзернейм');
+          return;
+        }
 
         await saveProfile({
           displayName: newName,
           ...(newHandle !== undefined ? { handle: newHandle } : {}),
           avatar: state.profile?.avatar || '',
           about: newAbout,
+          status: newStatus,
+          tg: newTg,
+          ds: newDs,
+          site: newSite,
+          color: newColor,
           banner: newBanner,
           frame: 'none',
           favTrack: newFavTrack,
         });
         pendingProfileBanner = undefined;
         pendingProfileFavTrack = undefined;
-        const form = document.getElementById('profile-edit-form');
-        if (form) form.style.display = 'none';
-        if (typeof window.showToast === 'function') window.showToast('Профиль сохранён');
+        closeProfileEditMode();
+        showProfileToast('Профиль сохранён');
       } catch (error) {
-        if (typeof window.showToast === 'function') window.showToast(friendlyError(error));
+        showProfileToast(friendlyError(error));
       } finally {
         setBusy(button, false);
       }
@@ -2344,6 +2815,11 @@
         const newName = document.getElementById('page-profile-display-name')?.value?.trim();
         const newHandle = document.getElementById('page-profile-handle')?.value?.trim();
         const newAbout = document.getElementById('page-profile-about')?.value?.trim();
+        const newStatus = document.getElementById('page-profile-status')?.value?.trim();
+        const newTg = document.getElementById('page-profile-tg')?.value?.trim();
+        const newDs = document.getElementById('page-profile-ds')?.value?.trim();
+        const newSite = document.getElementById('page-profile-site')?.value?.trim();
+        const newColor = pageProfileColor !== undefined ? pageProfileColor : (state.profile?.color || '');
         const bannerUrlVal = document.getElementById('page-profile-banner-url')?.value?.trim() || '';
         const newBanner = pendingProfileBanner !== undefined ? pendingProfileBanner : (bannerUrlVal || state.profile?.banner || '');
         const newFavTrack = pendingProfileFavTrack !== undefined ? pendingProfileFavTrack : (state.profile?.favTrack || null);
@@ -2353,6 +2829,11 @@
           ...(newHandle !== undefined ? { handle: newHandle } : {}),
           avatar: state.profile?.avatar || '',
           about: newAbout,
+          status: newStatus,
+          tg: newTg,
+          ds: newDs,
+          site: newSite,
+          color: newColor,
           banner: newBanner,
           frame: 'none',
           favTrack: newFavTrack,
@@ -2422,6 +2903,9 @@
         window.toggleSettingsOverlay();
       } else {
         document.getElementById('nav-settings-btn')?.click();
+      }
+      if (typeof window.showSettingsCategory === 'function') {
+        window.showSettingsCategory('profile');
       }
     });
 

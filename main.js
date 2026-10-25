@@ -1,4 +1,5 @@
-const { app, BrowserWindow, shell, ipcMain, Tray, Menu, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, Tray, Menu, screen, globalShortcut, dialog } = require('electron');
+const { pathToFileURL } = require('url');
 
 app.setName('RIZE');
 if (process.platform === 'win32') {
@@ -494,6 +495,22 @@ ipcMain.handle('maximize', () => {
 });
 ipcMain.handle('close', () => mainWindow?.close());
 ipcMain.handle('isMaximized', () => mainWindow?.isMaximized());
+ipcMain.handle('get-server-port', () => PORT);
+ipcMain.handle('pick-media', async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Выберите фон (изображение или видео)',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Media', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg', 'mp4', 'webm'] },
+      { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg'] },
+      { name: 'Videos', extensions: ['mp4', 'webm'] },
+      { name: 'All Files', extensions: ['*'] }
+    ]
+  });
+  if (result.canceled || !result.filePaths || !result.filePaths.length) return null;
+  return pathToFileURL(result.filePaths[0]).href;
+});
 
 ipcMain.handle('google-auth:start', async event => {
   if (!mainWindow || event.sender !== mainWindow.webContents) {

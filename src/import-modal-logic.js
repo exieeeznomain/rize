@@ -726,10 +726,37 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const name = document.getElementById('import-playlist-name-input')?.value?.trim() || 'Импортированный плейлист';
-    playlists[name] = selected;
-    savePlaylists();
-    renderSidebarPlaylists();
-    renderPlaylists();
+    const cover = selected[0]?.cover || selected[0]?.thumbnail || '';
+    let newPl = null;
+    if (typeof window.createPlaylist === 'function') {
+      newPl = window.createPlaylist(name, selected, cover);
+    } else if (typeof createPlaylist === 'function') {
+      newPl = createPlaylist(name, selected);
+      if (newPl && cover && !newPl.cover) newPl.cover = cover;
+    } else {
+      let pls = [];
+      try {
+        pls = JSON.parse(localStorage.getItem('devsize_playlists') || '[]');
+      } catch (_) {}
+      newPl = {
+        id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        name: name,
+        tracks: selected,
+        cover: cover,
+        createdAt: Date.now()
+      };
+      pls.push(newPl);
+      localStorage.setItem('devsize_playlists', JSON.stringify(pls));
+      if (window.state && Array.isArray(window.state.playlists)) {
+        window.state.playlists.push(newPl);
+      }
+      if (typeof window.updatePlaylistsUI === 'function') window.updatePlaylistsUI();
+      if (typeof window.renderSidebarPins === 'function') window.renderSidebarPins();
+      if (typeof window.renderLibraryPlaylists === 'function') window.renderLibraryPlaylists();
+      if (typeof window.openPlaylistDetail === 'function') window.openPlaylistDetail(newPl.id);
+    }
+    if (typeof window.renderSidebarPins === 'function') window.renderSidebarPins();
+    if (typeof window.renderLibraryPlaylists === 'function') window.renderLibraryPlaylists();
     closeImportModal();
     showToast(`Плейлист «${name}» сохранен (${selected.length} треков)`);
   });
@@ -742,15 +769,43 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const name = document.getElementById('import-playlist-name-input')?.value?.trim() || 'Импортированный плейлист';
-    playlists[name] = selected;
-    savePlaylists();
-    renderSidebarPlaylists();
-    renderPlaylists();
+    const cover = selected[0]?.cover || selected[0]?.thumbnail || '';
+    let pl;
+    if (typeof window.createPlaylist === 'function') {
+      pl = window.createPlaylist(name, selected, cover);
+    } else if (typeof createPlaylist === 'function') {
+      pl = createPlaylist(name, selected, cover);
+    } else {
+      let pls = [];
+      try {
+        pls = JSON.parse(localStorage.getItem('devsize_playlists') || '[]');
+      } catch (_) {}
+      pl = {
+        id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        name: name,
+        tracks: selected,
+        cover: cover,
+        createdAt: Date.now()
+      };
+      pls.push(pl);
+      localStorage.setItem('devsize_playlists', JSON.stringify(pls));
+      if (window.state && Array.isArray(window.state.playlists)) {
+        window.state.playlists.push(pl);
+      }
+      if (typeof window.updatePlaylistsUI === 'function') window.updatePlaylistsUI();
+      if (typeof window.renderSidebarPins === 'function') window.renderSidebarPins();
+      if (typeof window.renderLibraryPlaylists === 'function') window.renderLibraryPlaylists();
+      if (typeof window.openPlaylistDetail === 'function') window.openPlaylistDetail(pl.id);
+    }
+    if (typeof window.renderSidebarPins === 'function') window.renderSidebarPins();
+    if (typeof window.renderLibraryPlaylists === 'function') window.renderLibraryPlaylists();
     closeImportModal();
     showToast(`Запуск плейлиста «${name}»`);
     if (typeof playPlaylist === 'function') {
-      playPlaylist(name);
-    } else if (selected[0]) {
+      playPlaylist(pl ? pl.id : name);
+    } else if (typeof window.playTrack === 'function' && selected[0]) {
+      window.playTrack(selected[0]);
+    } else if (typeof playTrack === 'function' && selected[0]) {
       playTrack(selected[0]);
     }
   });

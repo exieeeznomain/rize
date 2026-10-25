@@ -10,12 +10,10 @@ test('Player timeline seeking, playlist pure black background, and titlebar sett
   const stylesCss = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
   const mainJs = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
 
-  // 1. Settings button positioned to the left of avatar button in index.html
-  assert.ok(indexHtml.includes('id="tb-settings-btn"'), 'tb-settings-btn exists in HTML');
+  // 1. Settings button deduplication: top duplicate removed per user request, sidebar nav-settings serves as settings
+  assert.ok(!indexHtml.includes('id="tb-settings-btn"'), 'tb-settings-btn removed to avoid duplicate settings buttons');
+  assert.ok(indexHtml.includes('id="nav-settings"'), 'nav-settings exists in sidebar HTML');
   assert.ok(indexHtml.includes('id="tb-avatar-btn"'), 'tb-avatar-btn exists in HTML');
-  const settingsIndex = indexHtml.indexOf('id="tb-settings-btn"');
-  const avatarIndex = indexHtml.indexOf('id="tb-avatar-btn"');
-  assert.ok(settingsIndex < avatarIndex, 'tb-settings-btn must appear before tb-avatar-btn in top nav');
   assert.ok(indexHtml.includes('top-nav-actions-group'), 'actions group wrapper exists');
 
   // 2. Settings button styling in theme CSS

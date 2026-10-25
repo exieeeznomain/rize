@@ -44,6 +44,7 @@ function findYtDlp() {
   const candidates = [
     path.join(process.resourcesPath || '', 'app.asar.unpacked', 'bin', binaryName),
     path.join(__dirname, '..', 'bin', binaryName),
+    path.join(__dirname, 'bin', binaryName),
     path.join(appRoot, 'bin', binaryName),
     path.join(appRoot, binaryName),
     path.join(process.resourcesPath || '', binaryName),
@@ -58,7 +59,11 @@ function findYtDlp() {
       // ignore missing candidate
     }
   }
-  return path.join(process.resourcesPath || appRoot, 'app.asar.unpacked', 'bin', binaryName);
+  const unpackedDefault = path.join(process.resourcesPath || appRoot, 'app.asar.unpacked', 'bin', binaryName);
+  try {
+    if (fs.existsSync(unpackedDefault)) return unpackedDefault;
+  } catch (_) {}
+  return binaryName;
 }
 
 const JWT_SECRET = (() => {
@@ -565,7 +570,7 @@ async function fetchFastInnerTubeStreamUrl(videoId) {
           },
         },
       };
-      const resData = await httpPostJSON('https://www.youtube.com/youtubei/v1/player', payload, 2000);
+      const resData = await httpPostJSON('https://www.youtube.com/youtubei/v1/player', payload, 4500);
       if (resData && resData.streamingData && Array.isArray(resData.streamingData.adaptiveFormats)) {
         const formats = resData.streamingData.adaptiveFormats;
         const audioFormats = formats.filter(f => f.mimeType && f.mimeType.startsWith('audio/') && f.url);
@@ -579,17 +584,21 @@ async function fetchFastInnerTubeStreamUrl(videoId) {
   return null;
 }
 
-async function fetchStreamUrl(videoId) {
-  const cached = streamCache.get(videoId);
-  if (cached && cached.expires > Date.now()) return cached.url;
+async function fetchStreamUrl(videoId, bypassCache = false) {
+  if (!bypassCache) {
+    const cached = streamCache.get(videoId);
+    if (cached && cached.expires > Date.now()) return cached.url;
+  }
 
-  try {
-    const fastUrl = await fetchFastInnerTubeStreamUrl(videoId);
-    if (fastUrl) {
-      streamCache.set(videoId, { url: fastUrl, expires: Date.now() + STREAM_CACHE_TTL });
-      return fastUrl;
-    }
-  } catch (e) {}
+  if (!bypassCache) {
+    try {
+      const fastUrl = await fetchFastInnerTubeStreamUrl(videoId);
+      if (fastUrl) {
+        streamCache.set(videoId, { url: fastUrl, expires: Date.now() + STREAM_CACHE_TTL });
+        return fastUrl;
+      }
+    } catch (e) {}
+  }
 
   const ytdlpPath = process.env.YT_DLP_PATH || findYtDlp();
   const args = [

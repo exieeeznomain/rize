@@ -427,7 +427,6 @@
 
     setAudioSettings(settings) {
       Object.assign(this.audioSettings, settings);
-      this.applySettings();
     }
 
     setEq(eq) {
@@ -437,10 +436,30 @@
       if (eq.low !== undefined) this.audioSettings.eq.low = clamp(eq.low);
       if (eq.mid !== undefined) this.audioSettings.eq.mid = clamp(eq.mid);
       if (eq.high !== undefined) this.audioSettings.eq.high = clamp(eq.high);
-      if (this.eqLow) this.eqLow.gain.value = this.audioSettings.eq.low;
-      if (this.eqMid) this.eqMid.gain.value = this.audioSettings.eq.mid;
-      if (this.eqHigh) this.eqHigh.gain.value = this.audioSettings.eq.high;
-      if (this.graphInitialized) this._updateRouting();
+      if (this.eqLow) {
+        if (this.ctx && this.eqLow.gain.setTargetAtTime) {
+          this.eqLow.gain.setTargetAtTime(this.audioSettings.eq.low, this.ctx.currentTime, 0.015);
+        } else {
+          this.eqLow.gain.value = this.audioSettings.eq.low;
+        }
+      }
+      if (this.eqMid) {
+        if (this.ctx && this.eqMid.gain.setTargetAtTime) {
+          this.eqMid.gain.setTargetAtTime(this.audioSettings.eq.mid, this.ctx.currentTime, 0.015);
+        } else {
+          this.eqMid.gain.value = this.audioSettings.eq.mid;
+        }
+      }
+      if (this.eqHigh) {
+        if (this.ctx && this.eqHigh.gain.setTargetAtTime) {
+          this.eqHigh.gain.setTargetAtTime(this.audioSettings.eq.high, this.ctx.currentTime, 0.015);
+        } else {
+          this.eqHigh.gain.value = this.audioSettings.eq.high;
+        }
+      }
+      const isEqOn = this._isEqActive();
+      const wasEqOn = this._routingState ? this._routingState.split('_')[1] === 'true' : false;
+      if (isEqOn !== wasEqOn && this.graphInitialized) this._updateRouting();
     }
 
     setEqBands(gains) {
@@ -454,13 +473,15 @@
         this.audioSettings.eqBands[i] = val;
         if (this.eqBands && this.eqBands[i]) {
           if (this.ctx && this.eqBands[i].gain.setTargetAtTime) {
-            this.eqBands[i].gain.setTargetAtTime(val, this.ctx.currentTime, 0.02);
+            this.eqBands[i].gain.setTargetAtTime(val, this.ctx.currentTime, 0.015);
           } else {
             this.eqBands[i].gain.value = val;
           }
         }
       }
-      if (this.graphInitialized) this._updateRouting();
+      const isEqOn = this._isEqActive();
+      const wasEqOn = this._routingState ? this._routingState.split('_')[1] === 'true' : false;
+      if (isEqOn !== wasEqOn && this.graphInitialized) this._updateRouting();
     }
 
     setVolume(volume, isMuted) {

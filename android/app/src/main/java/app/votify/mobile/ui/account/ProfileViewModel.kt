@@ -43,6 +43,11 @@ data class ProfileUiState(
     val editHandle: String = "",
     val editAbout: String = "",
     val editBanner: String = "",
+    val editStatus: String = "",
+    val editTg: String = "",
+    val editDs: String = "",
+    val editSite: String = "",
+    val editColor: String = "",
     /** Avatar picked from the gallery, not saved yet (data URL). */
     val stagedAvatar: String? = null,
     /** Favorite track picked for the profile, not saved yet. */
@@ -157,6 +162,11 @@ class ProfileViewModel(
         val curHandle = s.profile?.handle?.ifBlank { null } ?: s.fallbackHandle
         val curAbout = s.profile?.about.orEmpty()
         val curBanner = s.profile?.banner.orEmpty()
+        val curStatus = s.profile?.status.orEmpty()
+        val curTg = s.profile?.tg.orEmpty()
+        val curDs = s.profile?.ds.orEmpty()
+        val curSite = s.profile?.site.orEmpty()
+        val curColor = s.profile?.color.orEmpty()
         _state.update {
             it.copy(
                 editing = true,
@@ -164,6 +174,11 @@ class ProfileViewModel(
                 editHandle = curHandle,
                 editAbout = curAbout,
                 editBanner = curBanner,
+                editStatus = curStatus,
+                editTg = curTg,
+                editDs = curDs,
+                editSite = curSite,
+                editColor = curColor,
                 stagedAvatar = null,
                 stagedFav = null,
                 favCleared = false,
@@ -180,6 +195,11 @@ class ProfileViewModel(
     fun setHandle(v: String) = _state.update { it.copy(editHandle = v) }
     fun setAbout(v: String) = _state.update { it.copy(editAbout = v) }
     fun setBanner(v: String) = _state.update { it.copy(editBanner = v) }
+    fun setStatus(v: String) = _state.update { it.copy(editStatus = v) }
+    fun setTg(v: String) = _state.update { it.copy(editTg = v) }
+    fun setDs(v: String) = _state.update { it.copy(editDs = v) }
+    fun setSite(v: String) = _state.update { it.copy(editSite = v) }
+    fun setColor(v: String) = _state.update { it.copy(editColor = v) }
 
     /** The currently playing track becomes the profile's favorite (staged until «Сохранить»). */
     fun setFavoriteFromCurrent() {
@@ -340,6 +360,11 @@ class ProfileViewModel(
                     banner = s.editBanner.trim(),
                     favTrack = fav,
                     clearFavTrack = s.favCleared,
+                    status = s.editStatus.trim(),
+                    tg = s.editTg.trim(),
+                    ds = s.editDs.trim(),
+                    site = s.editSite.trim(),
+                    color = s.editColor.trim(),
                 )
             }.onSuccess {
                 settingsRepo.setAccount(

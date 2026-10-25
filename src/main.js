@@ -2049,9 +2049,18 @@ function escapeHtml(value) {
 }
 
 function formatTime(secs) {
-  if (!secs || isNaN(secs)) return '0:00';
-  const m = Math.floor(secs / 60);
-  const s = Math.floor(secs % 60)
+  if (secs === null || secs === undefined || secs === '') return '0:00';
+  if (typeof secs === 'string') {
+    const trimmed = secs.trim();
+    if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(trimmed)) return trimmed;
+    const num = Number(trimmed);
+    if (!isNaN(num) && num > 0) secs = num;
+    else return '0:00';
+  }
+  const n = Number(secs);
+  if (isNaN(n) || n <= 0) return '0:00';
+  const m = Math.floor(n / 60);
+  const s = Math.floor(n % 60)
     .toString()
     .padStart(2, '0');
   return `${m}:${s}`;
@@ -4361,10 +4370,26 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const name = document.getElementById('import-playlist-name-input')?.value?.trim() || 'Импортированный плейлист';
-    playlists[name] = selected;
-    savePlaylists();
-    renderSidebarPlaylists();
-    renderPlaylists();
+    if (typeof window.createPlaylist === 'function') {
+      window.createPlaylist(name, selected);
+    } else if (typeof createPlaylist === 'function') {
+      createPlaylist(name, selected);
+    } else {
+      let pls = [];
+      try {
+        pls = JSON.parse(localStorage.getItem('devsize_playlists') || '[]');
+      } catch (_) {}
+      const newPl = {
+        id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        name: name,
+        tracks: selected,
+        createdAt: Date.now()
+      };
+      pls.push(newPl);
+      localStorage.setItem('devsize_playlists', JSON.stringify(pls));
+      if (typeof window.updatePlaylistsUI === 'function') window.updatePlaylistsUI();
+      else if (typeof window.renderPlaylistsList === 'function') window.renderPlaylistsList();
+    }
     closeImportModal();
     showToast(`Плейлист «${name}» сохранен (${selected.length} треков)`);
   });
@@ -4377,15 +4402,34 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const name = document.getElementById('import-playlist-name-input')?.value?.trim() || 'Импортированный плейлист';
-    playlists[name] = selected;
-    savePlaylists();
-    renderSidebarPlaylists();
-    renderPlaylists();
+    let pl;
+    if (typeof window.createPlaylist === 'function') {
+      pl = window.createPlaylist(name, selected);
+    } else if (typeof createPlaylist === 'function') {
+      pl = createPlaylist(name, selected);
+    } else {
+      let pls = [];
+      try {
+        pls = JSON.parse(localStorage.getItem('devsize_playlists') || '[]');
+      } catch (_) {}
+      pl = {
+        id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        name: name,
+        tracks: selected,
+        createdAt: Date.now()
+      };
+      pls.push(pl);
+      localStorage.setItem('devsize_playlists', JSON.stringify(pls));
+      if (typeof window.updatePlaylistsUI === 'function') window.updatePlaylistsUI();
+      else if (typeof window.renderPlaylistsList === 'function') window.renderPlaylistsList();
+    }
     closeImportModal();
     showToast(`Запуск плейлиста «${name}»`);
     if (typeof playPlaylist === 'function') {
-      playPlaylist(name);
-    } else if (selected[0]) {
+      playPlaylist(pl ? pl.id : name);
+    } else if (typeof window.playTrack === 'function' && selected[0]) {
+      window.playTrack(selected[0]);
+    } else if (typeof playTrack === 'function' && selected[0]) {
       playTrack(selected[0]);
     }
   });
@@ -4535,7 +4579,8 @@ safeClick('recent-artists-prev', () => scrollRecentArtists(-1));
 safeClick('recent-artists-next', () => scrollRecentArtists(1));
 
 function formatPlays(num) {
-  const plays = Number(num) > 0 ? Number(num) : 250000;
+  const plays = Number(num);
+  if (!plays || plays <= 0) return '';
   const formatted = new Intl.NumberFormat('ru-RU').format(plays);
   const rem10 = plays % 10;
   const rem100 = plays % 100;
@@ -4576,8 +4621,14 @@ function toggleFavoriteArtist(name) {
 }
 
 async function openArtistPage(artistName) {
-  const name = String(artistName || '').trim();
-  if (!name || name === 'Unknown' || name === '—') return;
+  const rawName = String(artistName || '').trim();
+  if (!rawName || rawName === 'Unknown' || rawName === '—') return;
+  const name = rawName
+    .replace(/\s*-\s*Topic\b/gi, '')
+    .replace(/\s*-\s*Тема\b/gi, '')
+    .replace(/\b(VEVO|Official|Records|Music|Channel)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim() || rawName;
 
   if (currentScreenId !== 'artist-screen') {
     previousScreenId = currentScreenId;
@@ -4765,7 +4816,7 @@ async function openArtistPage(artistName) {
                 <div class="track-info">
                   <span class="track-title">${title}</span>
                   <div class="track-sub-row">
-                    <span class="track-plays">${playsStr}</span>
+                    <span class="track-plays">${playsStr || escapeHtml(track.artist || '')}</span>
                   </div>
                 </div>
               </div>
@@ -10713,38 +10764,7 @@ function renderSearchResults(tracksArg, query, foundPlaylistsArg) {
     });
   }
 
-  // If filter is "all", render Albums section next if any
-  if (activeSearchFilter === 'all' && albums.length > 0) {
-    const albumsSection = document.createElement('div');
-    albumsSection.className = 'artist-section';
-    albumsSection.style.marginBottom = '24px';
-    albumsSection.innerHTML = `
-      <h3 class="artist-section-title" style="margin-bottom:12px;"><i class="material-icons">album</i> Альбомы</h3>
-      <div class="artist-albums-grid">
-        ${albums
-          .slice(0, 4)
-          .map(
-            (rel, i) => `
-          <div class="album-card" data-search-album-idx="${i}">
-            <div class="album-cover-wrap">
-              ${rel.cover ? `<img src="${escapeHtml(rel.cover)}" alt="${escapeHtml(rel.title)}">` : `<i class="material-icons" style="font-size:48px;color:var(--text-secondary)">album</i>`}
-            </div>
-            <div class="album-title">${escapeHtml(rel.title)}</div>
-            <div class="album-meta-text">${escapeHtml(rel.artist)} • ${rel.tracks.length} ${rel.tracks.length === 1 ? 'трек' : 'трека'}</div>
-          </div>
-        `
-          )
-          .join('')}
-      </div>
-    `;
-    resultsContainer.appendChild(albumsSection);
-    albumsSection.querySelectorAll('[data-search-album-idx]').forEach(card => {
-      card.onclick = () => {
-        const idx = Number(card.getAttribute('data-search-album-idx'));
-        if (albums[idx]) openAlbumPage(albums[idx]);
-      };
-    });
-  }
+
 
   // Store all tracks, render page 1
   searchAllTracks = [...tracks];

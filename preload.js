@@ -4,6 +4,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   minimize: () => ipcRenderer.invoke('minimize'),
   maximize: () => ipcRenderer.invoke('maximize'),
   close: () => ipcRenderer.invoke('close'),
+  minimizeWindow: () => ipcRenderer.invoke('minimize'),
+  maximizeWindow: () => ipcRenderer.invoke('maximize'),
+  closeWindow: () => ipcRenderer.invoke('close'),
   isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
   getLaunchAtLogin: () => ipcRenderer.invoke('get-launch-at-login'),
   setLaunchAtLogin: enabled => ipcRenderer.invoke('set-launch-at-login', enabled),
@@ -15,6 +18,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openExternal: url => ipcRenderer.invoke('open-external', url),
   throwCursor: (dx, dy) => ipcRenderer.invoke('throw-cursor', { dx, dy }),
   setAppIcon: iconName => ipcRenderer.invoke('set-app-icon', iconName),
+  getServerPort: () => ipcRenderer.invoke('get-server-port'),
+  pickMedia: () => ipcRenderer.invoke('pick-media'),
   // Auto-updater like Discord
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   installUpdate: () => ipcRenderer.invoke('install-update'),

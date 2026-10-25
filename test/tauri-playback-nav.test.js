@@ -120,8 +120,9 @@ test('Fullscreen visualizer, top navigation, sidebar pins, and playbar controls 
   // Side visualizer removed per user explicit request ("убери вот это")
   assert.doesNotMatch(html, /id="side-lyrics-visualizer"/);
 
-  // Top nav controls: settings on left, avatar profile on right
-  assert.match(html, /id="tb-settings-btn"/);
+  // Top nav controls: duplicate top settings button removed, sidebar nav-settings serves as settings
+  assert.doesNotMatch(html, /id="tb-settings-btn"/);
+  assert.match(html, /id="nav-settings"/);
   assert.match(html, /id="tb-avatar-btn"/);
   assert.match(html, /id="tb-profile-name"/);
 

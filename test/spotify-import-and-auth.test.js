@@ -61,4 +61,28 @@ describe('Spotify Import & Auth Leak Prevention Verification', () => {
     assert.ok(content.includes('extractTracksFromUrl'), 'routes/music.js should have extractTracksFromUrl');
     assert.ok(content.includes('walk(nextData)'), 'routes/music.js should have resilient deep tracklist walker');
   });
+
+  it('main.js and preload.js must expose pickMedia and getServerPort', () => {
+    const mainPath = path.join(__dirname, '..', 'main.js');
+    const mainCode = fs.readFileSync(mainPath, 'utf8');
+    assert.ok(mainCode.includes("'pick-media'"), 'main.js should handle pick-media IPC');
+    assert.ok(mainCode.includes("'get-server-port'"), 'main.js should handle get-server-port IPC');
+
+    const preloadPath = path.join(__dirname, '..', 'preload.js');
+    const preloadCode = fs.readFileSync(preloadPath, 'utf8');
+    assert.ok(preloadCode.includes('pickMedia:'), 'preload.js should expose pickMedia');
+    assert.ok(preloadCode.includes('getServerPort:'), 'preload.js should expose getServerPort');
+  });
+
+  it('styles.css and app.js must support custom background and responsive sliders', () => {
+    const cssPath = path.join(__dirname, '..', 'src/styles.css');
+    const css = fs.readFileSync(cssPath, 'utf8');
+    assert.ok(css.includes('body.has-custom-bg #custom-bg { display: block !important; }'), 'styles.css should prioritize custom-bg when active');
+    assert.ok(css.includes('.pill-range,\n.tvk-panel .pill-range'), 'styles.css should style .pill-range globally');
+
+    const appPath = path.join(__dirname, '..', 'src/app.js');
+    const appCode = fs.readFileSync(appPath, 'utf8');
+    assert.ok(appCode.includes("classList.toggle('has-custom-bg'"), 'app.js should toggle has-custom-bg class');
+    assert.ok(appCode.includes('applyScale(val)'), 'app.js should apply scale on slider input');
+  });
 });

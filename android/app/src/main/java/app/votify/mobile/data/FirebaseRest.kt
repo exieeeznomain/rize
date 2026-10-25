@@ -99,6 +99,11 @@ data class ProfileInfo(
     val frame: String = "none",
     val favTrack: FavTrackInfo? = null,
     val playlists: List<PlaylistInfo> = emptyList(),
+    val status: String = "",
+    val tg: String = "",
+    val ds: String = "",
+    val site: String = "",
+    val color: String = "",
 )
 
 
@@ -656,6 +661,11 @@ class FirebaseRest(private val config: FirebaseConfig) {
             frame = fStr(fields, "frame").ifBlank { fStr(secondaryFields, "frame").ifBlank { "none" } },
             favTrack = parseFavTrack(fields) ?: parseFavTrack(secondaryFields),
             playlists = parsePlaylists(fields).ifEmpty { parsePlaylists(secondaryFields) },
+            status = fStr(fields, "status").ifBlank { fStr(secondaryFields, "status") },
+            tg = fStr(fields, "tg").ifBlank { fStr(secondaryFields, "tg") },
+            ds = fStr(fields, "ds").ifBlank { fStr(secondaryFields, "ds") },
+            site = fStr(fields, "site").ifBlank { fStr(secondaryFields, "site") },
+            color = fStr(fields, "color").ifBlank { fStr(secondaryFields, "color") },
         )
     }
 
@@ -797,6 +807,11 @@ class FirebaseRest(private val config: FirebaseConfig) {
         banner: String? = null,
         favTrack: FavTrackInfo? = null,
         clearFavTrack: Boolean = false,
+        status: String? = null,
+        tg: String? = null,
+        ds: String? = null,
+        site: String? = null,
+        color: String? = null,
     ): Unit = withContext(Dispatchers.IO) {
         val handleLower = handle.trim().lowercase().removePrefix("@")
         val existingDoc = httpGetJsonOrNull(docUrl("profiles/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
@@ -834,6 +849,11 @@ class FirebaseRest(private val config: FirebaseConfig) {
             put("about", str(effBio))
             put("bio", str(effBio))
             put("banner", str(effBanner))
+            status?.let { put("status", str(it)) }
+            tg?.let { put("tg", str(it)) }
+            ds?.let { put("ds", str(it)) }
+            site?.let { put("site", str(it)) }
+            color?.let { put("color", str(it)) }
             put("updatedAt", serverTs())
 
             if (favTrack != null) {
@@ -854,6 +874,11 @@ class FirebaseRest(private val config: FirebaseConfig) {
         val maskFields = mutableListOf(
             "displayName", "name", "handle", "avatar", "photoUrl", "about", "bio", "banner", "updatedAt"
         )
+        if (status != null) maskFields.add("status")
+        if (tg != null) maskFields.add("tg")
+        if (ds != null) maskFields.add("ds")
+        if (site != null) maskFields.add("site")
+        if (color != null) maskFields.add("color")
         if (favTrack != null || clearFavTrack) {
             maskFields.add("favTrack")
         }
