@@ -104,11 +104,12 @@ import app.votify.mobile.data.local.PlaylistSummary
 import app.votify.mobile.ui.components.Artwork
 import app.votify.mobile.ui.theme.VotifyColors
 
-private val BgNavy = Color(0xFF0F1626)
-private val SurfaceNavy = Color(0xFF1B2234)
-private val Surface2Navy = Color(0xFF151C2E)
-private val AccentBlue = Color(0xFF62A0FF)
-private val TextMuted = Color(0xFF8D97AE)
+private val BgDark = Color(0xFF0C0C0E)
+private val SurfaceDark = Color(0xFF141418)
+private val Surface2Dark = Color(0xFF1C1C22)
+private val AccentDarkBtn = Color(0xFFF3F4F6)
+private val TextDarkBtn = Color(0xFF0C0C0E)
+private val TextMuted = Color(0xFF8E8E93)
 private val BorderLine = Color(0x1AFFFFFF)
 
 /** Profile screen matching the official atmospheric phone HTML design 1:1. */
@@ -148,26 +149,25 @@ fun ProfileScreen(
     val profHandle = (p?.handle ?: "").takeIf { it.isNotBlank() }
         ?: if (guest) "guest" else state.fallbackHandle
 
-    val userColor = p?.color.orEmpty()
-    val pcGlowColor = remember(userColor) {
-        runCatching {
-            if (userColor.isNotBlank() && userColor.startsWith("#")) {
-                Color(android.graphics.Color.parseColor(userColor)).copy(alpha = 0.45f)
-            } else Color(0xFF1D2A4A)
-        }.getOrDefault(Color(0xFF1D2A4A))
-    }
-
     Box(
         Modifier
             .fillMaxSize()
-            .background(BgNavy)
+            .background(BgDark)
     ) {
-        // Atmospheric top glow
+        // Atmospheric top dark subtle glow
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(380.dp)
-                .background(Brush.verticalGradient(listOf(pcGlowColor, Color.Transparent)))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0x18FFFFFF),
+                            Color(0x06FFFFFF),
+                            Color.Transparent,
+                        )
+                    )
+                )
         )
 
         Column(
@@ -258,7 +258,7 @@ fun ProfileScreen(
 
             if (state.loading && !guest && p == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = AccentBlue)
+                    CircularProgressIndicator(color = Color.White)
                 }
             } else {
                 Column(
@@ -285,8 +285,8 @@ fun ProfileScreen(
                             if (!guest) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = SurfaceNavy,
-                                    border = BorderStroke(2.dp, BgNavy),
+                                    color = SurfaceDark,
+                                    border = BorderStroke(2.dp, BgDark),
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .size(36.dp)
@@ -338,32 +338,12 @@ fun ProfileScreen(
                                 .padding(vertical = 2.dp),
                         )
 
-                        // Status pill
-                        if (!p?.status.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(99.dp),
-                                color = Color(0x14FFFFFF),
-                                modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .padding(top = 10.dp),
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(Icons.Outlined.SentimentSatisfied, null, tint = AccentBlue, modifier = Modifier.size(17.dp))
-                                    Text(p?.status.orEmpty(), color = Color.White, fontSize = 14.sp)
-                                }
-                            }
-                        }
-
                         // About bio
                         if (!p?.about.isNullOrBlank()) {
                             Text(
                                 p?.about.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFC5CDE0),
+                                color = Color(0xFFCCCCCC),
                                 textAlign = TextAlign.Center,
                                 fontSize = 14.sp,
                                 modifier = Modifier
@@ -388,7 +368,7 @@ fun ProfileScreen(
                                 if (hasTg) {
                                     Surface(
                                         shape = RoundedCornerShape(99.dp),
-                                        color = SurfaceNavy,
+                                        color = SurfaceDark,
                                         border = BorderStroke(1.dp, BorderLine),
                                         modifier = Modifier.clickable {
                                             clipboard.setText(AnnotatedString(p?.tg.orEmpty()))
@@ -396,7 +376,7 @@ fun ProfileScreen(
                                         },
                                     ) {
                                         Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Icon(Icons.Outlined.Send, null, tint = Color(0xFF6CB4FF), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Outlined.Send, null, tint = Color(0xFF29B6F6), modifier = Modifier.size(16.dp))
                                             Text("@${p?.tg.orEmpty().removePrefix("@")}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
@@ -404,7 +384,7 @@ fun ProfileScreen(
                                 if (hasDs) {
                                     Surface(
                                         shape = RoundedCornerShape(99.dp),
-                                        color = SurfaceNavy,
+                                        color = SurfaceDark,
                                         border = BorderStroke(1.dp, BorderLine),
                                         modifier = Modifier.clickable {
                                             clipboard.setText(AnnotatedString(p?.ds.orEmpty()))
@@ -412,7 +392,7 @@ fun ProfileScreen(
                                         },
                                     ) {
                                         Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Icon(Icons.Outlined.Chat, null, tint = Color(0xFF7B8CFF), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Outlined.Chat, null, tint = Color(0xFF7289DA), modifier = Modifier.size(16.dp))
                                             Text(p?.ds.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
@@ -420,7 +400,7 @@ fun ProfileScreen(
                                 if (hasSite) {
                                     Surface(
                                         shape = RoundedCornerShape(99.dp),
-                                        color = SurfaceNavy,
+                                        color = SurfaceDark,
                                         border = BorderStroke(1.dp, BorderLine),
                                         modifier = Modifier.clickable {
                                             clipboard.setText(AnnotatedString(p?.site.orEmpty()))
@@ -428,7 +408,7 @@ fun ProfileScreen(
                                         },
                                     ) {
                                         Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Icon(Icons.Outlined.Link, null, tint = Color(0xFF99AADD), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Outlined.Link, null, tint = Color(0xFFB0B0B0), modifier = Modifier.size(16.dp))
                                             val d = p?.site.orEmpty().removePrefix("https://").removePrefix("http://").removeSuffix("/")
                                             Text(d, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
@@ -448,8 +428,8 @@ fun ProfileScreen(
                                     onClick = viewModel::startEdit,
                                     shape = RoundedCornerShape(18.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = AccentBlue,
-                                        contentColor = Color(0xFF0B1020),
+                                        containerColor = AccentDarkBtn,
+                                        contentColor = TextDarkBtn,
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
@@ -462,7 +442,7 @@ fun ProfileScreen(
                                     enabled = !state.publishing,
                                     shape = RoundedCornerShape(18.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Surface2Navy,
+                                        containerColor = Surface2Dark,
                                         contentColor = Color.White,
                                     ),
                                     border = BorderStroke(1.dp, BorderLine),
@@ -481,8 +461,8 @@ fun ProfileScreen(
                                     onClick = onOpenLogin,
                                     shape = RoundedCornerShape(18.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = AccentBlue,
-                                        contentColor = Color(0xFF0B1020),
+                                        containerColor = AccentDarkBtn,
+                                        contentColor = TextDarkBtn,
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -508,7 +488,7 @@ fun ProfileScreen(
                             )
                             if (!guest) {
                                 TextButton(onClick = viewModel::startEdit) {
-                                    Text("Изменить", color = AccentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Изменить", color = Color(0xFFD4D4D8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -518,7 +498,8 @@ fun ProfileScreen(
                         if (fav != null) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = SurfaceNavy,
+                                color = SurfaceDark,
+                                border = BorderStroke(1.dp, BorderLine),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onPlayFav(fav) },
@@ -554,11 +535,11 @@ fun ProfileScreen(
                                     }
                                     Surface(
                                         shape = CircleShape,
-                                        color = AccentBlue,
+                                        color = AccentDarkBtn,
                                         modifier = Modifier.size(42.dp),
                                     ) {
                                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Outlined.PlayArrow, null, tint = Color(0xFF0B1020), modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Outlined.PlayArrow, null, tint = TextDarkBtn, modifier = Modifier.size(20.dp))
                                         }
                                     }
                                 }
@@ -566,7 +547,7 @@ fun ProfileScreen(
                         } else {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = Surface2Navy,
+                                color = Surface2Dark,
                                 border = BorderStroke(1.dp, BorderLine),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -589,7 +570,7 @@ fun ProfileScreen(
                         if (playlists.isEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = Surface2Navy,
+                                color = Surface2Dark,
                                 border = BorderStroke(1.dp, BorderLine),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -663,8 +644,8 @@ fun ProfileScreen(
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = SurfaceNavy,
-                                border = BorderStroke(2.dp, BgNavy),
+                                color = SurfaceDark,
+                                border = BorderStroke(2.dp, BgDark),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .size(38.dp)
@@ -718,27 +699,15 @@ fun ProfileScreen(
                             onValueChange = viewModel::setAbout,
                         )
 
-                        Spacer(Modifier.height(14.dp))
-
-                        // Статус
-                        EditLabeledField(
-                            label = "Статус",
-                            icon = Icons.Outlined.SentimentSatisfied,
-                            value = state.editStatus,
-                            maxLen = 32,
-                            placeholder = "Что нового?",
-                            onValueChange = viewModel::setStatus,
-                        )
-
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(20.dp))
 
                         // Интеграции
-                        Text("Интеграции", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFFE8EDF8))
+                        Text("Интеграции", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
                         Spacer(Modifier.height(10.dp))
 
                         IntegrationRow(
                             icon = Icons.Outlined.Send,
-                            iconColor = Color(0xFF6CB4FF),
+                            iconColor = Color(0xFF29B6F6),
                             title = "Telegram",
                             value = state.editTg,
                             placeholder = "@username",
@@ -749,7 +718,7 @@ fun ProfileScreen(
 
                         IntegrationRow(
                             icon = Icons.Outlined.Chat,
-                            iconColor = Color(0xFF7B8CFF),
+                            iconColor = Color(0xFF7289DA),
                             title = "Discord",
                             value = state.editDs,
                             placeholder = "username",
@@ -760,7 +729,7 @@ fun ProfileScreen(
 
                         IntegrationRow(
                             icon = Icons.Outlined.Link,
-                            iconColor = Color(0xFF99AADD),
+                            iconColor = Color(0xFFB0B0B0),
                             title = "Сайт",
                             value = state.editSite,
                             placeholder = "https://...",
@@ -770,14 +739,14 @@ fun ProfileScreen(
                         Spacer(Modifier.height(22.dp))
 
                         // Закреп
-                        Text("Закреп", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFFE8EDF8))
+                        Text("Закреп", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
                         Spacer(Modifier.height(10.dp))
 
                         val staged = if (state.favCleared) null else (state.stagedFav ?: p?.favTrack)
                         if (staged != null) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = Surface2Navy,
+                                color = Surface2Dark,
                                 border = BorderStroke(1.dp, BorderLine),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -799,8 +768,8 @@ fun ProfileScreen(
                         } else {
                             Surface(
                                 shape = RoundedCornerShape(22.dp),
-                                color = Surface2Navy,
-                                border = BorderStroke(1.dp, Color(0xFF2C3652)),
+                                color = Surface2Dark,
+                                border = BorderStroke(1.dp, BorderLine),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(onClick = viewModel::setFavoriteFromCurrent),
@@ -816,70 +785,7 @@ fun ProfileScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(22.dp))
-
-                        // Кастомизация никнейма
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Surface2Navy,
-                            border = BorderStroke(1.dp, BorderLine),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onToast("Требуется подписка для кастомизации никнейма") },
-                        ) {
-                            Row(
-                                Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Surface(shape = CircleShape, color = Color(0x14FFFFFF), modifier = Modifier.size(38.dp)) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Star, null, tint = AccentBlue, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Text("Кастомизация никнейма", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                    Text("Требуется подписка для кастомизации никнейма", color = TextMuted, fontSize = 12.sp)
-                                }
-                                Icon(Icons.Outlined.Star, null, tint = Color(0xFFF0C070), modifier = Modifier.size(20.dp))
-                            }
-                        }
-
-                        Spacer(Modifier.height(22.dp))
-
-                        // Цвет профиля
-                        Text("Цвет профиля", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFFE8EDF8))
-                        Spacer(Modifier.height(10.dp))
-
-                        val swatches = listOf("", "#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#ec4899")
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            swatches.forEach { c ->
-                                val isSelected = state.editColor == c
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (c.isEmpty()) SurfaceNavy else Color(android.graphics.Color.parseColor(c)),
-                                    border = if (isSelected) BorderStroke(2.dp, Color.White) else null,
-                                    modifier = Modifier
-                                        .size(width = 60.dp, height = 56.dp)
-                                        .clickable { viewModel.setColor(c) },
-                                ) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        if (isSelected) {
-                                            Icon(Icons.Outlined.Check, null, tint = if (c.isEmpty() || c == "#eab308") Color.White else Color.Black, modifier = Modifier.size(20.dp))
-                                        } else if (c.isEmpty()) {
-                                            Icon(Icons.Outlined.Close, null, tint = TextMuted, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(30.dp))
+                        Spacer(Modifier.height(28.dp))
 
                         // Save & Back Buttons
                         Button(
@@ -887,15 +793,15 @@ fun ProfileScreen(
                             enabled = !state.saving,
                             shape = RoundedCornerShape(18.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentBlue,
-                                contentColor = Color(0xFF0B1020),
+                                containerColor = AccentDarkBtn,
+                                contentColor = TextDarkBtn,
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp),
                         ) {
                             if (state.saving) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF0B1020))
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TextDarkBtn)
                                 Spacer(Modifier.width(8.dp))
                             }
                             Text(stringResource(R.string.profile_save), fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -907,7 +813,7 @@ fun ProfileScreen(
                             onClick = viewModel::cancelEdit,
                             shape = RoundedCornerShape(18.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Surface2Navy,
+                                containerColor = Surface2Dark,
                                 contentColor = Color.White,
                             ),
                             border = BorderStroke(1.dp, BorderLine),
@@ -937,11 +843,12 @@ private fun EditLabeledField(
     onValueChange: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFFE8EDF8))
+        Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
         Spacer(Modifier.height(6.dp))
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = SurfaceNavy,
+            color = SurfaceDark,
+            border = BorderStroke(1.dp, BorderLine),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (singleLine) 56.dp else 96.dp),
@@ -963,7 +870,7 @@ private fun EditLabeledField(
                         onValueChange = { if (it.length <= maxLen) onValueChange(it) },
                         singleLine = singleLine,
                         textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                        cursorBrush = SolidColor(AccentBlue),
+                        cursorBrush = SolidColor(Color.White),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -992,7 +899,7 @@ private fun IntegrationRow(
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = Surface2Navy,
+        color = Surface2Dark,
         border = BorderStroke(1.dp, BorderLine),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1014,8 +921,8 @@ private fun IntegrationRow(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
-                    textStyle = TextStyle(color = AccentBlue, fontSize = 13.sp),
-                    cursorBrush = SolidColor(AccentBlue),
+                    textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                    cursorBrush = SolidColor(Color.White),
                     decorationBox = { inner ->
                         if (value.isEmpty()) {
                             Text(placeholder, color = TextMuted, fontSize = 13.sp)
@@ -1052,7 +959,7 @@ fun AvatarBox(url: String, size: androidx.compose.ui.unit.Dp, border: Boolean = 
                 Icon(
                     Icons.Outlined.Person,
                     contentDescription = null,
-                    tint = Color(0xFFDBE4F7),
+                    tint = Color(0xFFD4D4D8),
                     modifier = Modifier.size(size * 0.45f),
                 )
             }
@@ -1308,7 +1215,7 @@ fun FavoriteTrackCard(
                     text = displayArtist,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xFF8DA0B6),
+                    color = Color(0xFF9E9EA4),
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1318,7 +1225,7 @@ fun FavoriteTrackCard(
                     text = stringResource(R.string.profile_fav_label).uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF5C728C),
+                    color = Color(0xFF707075),
                     fontSize = 12.sp,
                     letterSpacing = 0.3.sp,
                 )

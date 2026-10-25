@@ -1595,9 +1595,30 @@
   }
 
   function applyMaterialYouPalette(h, targetEl) {
-    function c(s, l) { return `hsl(${h},${s}%,${l}%)`; }
     const r = targetEl || document.getElementById('profile-overlay');
     if (!r) return;
+    if (h === '' || h === undefined || h === null || h === 'default' || h === 38) {
+      const darkVars = {
+        '--s': '#0c0c0e',
+        '--sl': '#121215',
+        '--sc': '#18181d',
+        '--sch': '#222228',
+        '--schh': '#2c2c34',
+        '--p': '#ffffff',
+        '--op': '#0c0c0e',
+        '--pc': '#1a1a20',
+        '--opc': '#ffffff',
+        '--scn': '#222228',
+        '--oscn': '#f3f4f6',
+        '--on': '#ffffff',
+        '--onv': '#8e8e93',
+        '--ol': '#2a2a32',
+        '--olv': '#383842',
+      };
+      for (const k in darkVars) r.style.setProperty(k, darkVars[k]);
+      return;
+    }
+    function c(s, l) { return `hsl(${h},${s}%,${l}%)`; }
     const m = {
       '--s': c(18, 8),
       '--sl': c(16, 10.5),

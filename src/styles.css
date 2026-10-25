@@ -10278,21 +10278,21 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
 }
 
 #profile-overlay {
-  --s: #14110d;
-  --sl: #1a1612;
-  --sc: #1f1b16;
-  --sch: #292420;
-  --schh: #342e29;
-  --p: #f0c070;
-  --op: #3e2a00;
-  --pc: #5a4015;
-  --opc: #ffdea8;
-  --scn: #463a28;
-  --oscn: #f5e3c4;
-  --on: #ede1d3;
-  --onv: #cfc4b4;
-  --ol: #998f80;
-  --olv: #4d453a;
+  --s: #0c0c0e;
+  --sl: #121215;
+  --sc: #18181d;
+  --sch: #222228;
+  --schh: #2c2c34;
+  --p: #ffffff;
+  --op: #0c0c0e;
+  --pc: #1a1a20;
+  --opc: #ffffff;
+  --scn: #222228;
+  --oscn: #f3f4f6;
+  --on: #ffffff;
+  --onv: #8e8e93;
+  --ol: #2a2a32;
+  --olv: #383842;
 }
 
 #profile-overlay svg {
@@ -10309,7 +10309,7 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   gap: 28px;
   align-items: flex-start;
   padding: 32px 48px 16px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 75%, transparent), transparent);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent);
   position: relative;
   min-height: 180px;
 }
