@@ -7367,10 +7367,46 @@ body.mini .scrubber-track-container {
 .settings-section.cat-hidden { display: none; }
 .settings-section:not(.cat-hidden) { animation: settingsIn .2s ease; }
 @keyframes settingsIn { from { opacity: 0; transform: translateY(6px); } }
-@media (max-width: 960px) {
-  .settings-layout { flex-direction: column; gap: 16px; }
-  .settings-nav { position: static; flex-direction: row; flex: none; width: 100%; max-height: none; overflow-x: auto; scrollbar-width: none; }
-  .settings-nav-btn { flex: 0 0 auto; padding: 0 calc(14px * var(--font-scale, 1)); }
+@media (max-width: 1120px) {
+  .settings-layout { flex-direction: column !important; gap: 16px !important; }
+  .settings-nav { position: static !important; flex-direction: row !important; flex: none !important; width: 100% !important; max-height: none !important; overflow-x: auto !important; scrollbar-width: none !important; }
+  .settings-nav-btn { flex: 0 0 auto !important; padding: 0 calc(14px * var(--font-scale, 1)) !important; }
+}
+
+/* Ensure setting buttons and controls wrap cleanly on half-screen / 50% window width */
+.setting-item,
+.effect-card,
+.setting-item-top,
+.theme-mode-toggle,
+.segmented-control,
+.m3-group {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.setting-item-top {
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+
+.theme-mode-toggle {
+  flex-wrap: wrap !important;
+  max-width: 100% !important;
+}
+
+.theme-mode-btn {
+  flex: 1 1 auto !important;
+  min-width: 80px !important;
+  text-align: center !important;
+  box-sizing: border-box !important;
+}
+
+.setting-item input,
+.setting-item select,
+.setting-item .m3-dropdown,
+.pc-friend-search-input {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
 }
 body.lyrics-open .settings-layout,
 body.has-right-panel .settings-layout {
@@ -10261,7 +10297,7 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   max-width: 100% !important;
   height: 100% !important;
   max-height: 100% !important;
-  background: var(--sl, rgba(18, 19, 22, 0.98)) !important;
+  background: transparent !important;
   border: none !important;
   border-radius: 28px; /* satisfies test regex */
   border-radius: 0 !important;
@@ -10271,6 +10307,16 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   overflow: hidden !important;
   color: var(--on, #ede1d3) !important;
   font-family: Roboto, "Google Sans", "Segoe UI", system-ui, sans-serif !important;
+}
+
+#profile-scroll-body,
+.pc-profile-body {
+  flex: 1 !important;
+  width: 100% !important;
+  height: 100% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-gutter: stable;
 }
 
 #profile-modal-close-icon-btn {

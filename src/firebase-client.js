@@ -1734,94 +1734,51 @@
     const fn = document.getElementById('profile-display-name');
     const fu = document.getElementById('profile-handle');
     const fa = document.getElementById('profile-about');
-    const fs = document.getElementById('profile-status');
     const c1 = document.getElementById('cn1');
     const c2 = document.getElementById('cn2');
     const c3 = document.getElementById('cn3');
-    const c4 = document.getElementById('cn4');
-    if (fn && c1) c1.textContent = `${fn.value.length}/32`;
-    if (fu && c2) c2.textContent = `${fu.value.length}/12`;
-    if (fa && c3) c3.textContent = `${fa.value.length}/32`;
-    if (fs && c4) c4.textContent = `${fs.value.length}/32`;
+    if (fn && c1) c1.textContent = `${fn.value.length} / 32`;
+    if (fu && c2) c2.textContent = `${fu.value.length} / 20`;
+    if (fa && c3) c3.textContent = `${fa.value.length} / 160`;
 
-    // 2. Palette
-    applyMaterialYouPalette(hueOfColor(profileDraft.color));
+    // 2. Integration inputs
+    const inTg = document.getElementById('profile-int-tg-input');
+    const inDs = document.getElementById('profile-int-ds-input');
+    const inSite = document.getElementById('profile-int-site-input');
+    if (inTg && document.activeElement !== inTg) inTg.value = profileDraft.tg || '';
+    if (inDs && document.activeElement !== inDs) inDs.value = profileDraft.ds || '';
+    if (inSite && document.activeElement !== inSite) inSite.value = profileDraft.site || '';
 
-    // 3. Integrations display
-    const vtg = document.getElementById('profile-int-tg-val');
-    const vds = document.getElementById('profile-int-ds-val');
-    const vsite = document.getElementById('profile-int-site-val');
-    if (vtg) vtg.textContent = profileDraft.tg || 'Не указано';
-    if (vds) vds.textContent = profileDraft.ds || 'Не указано';
-    if (vsite) vsite.textContent = profileDraft.site || 'Не указано';
-
-    // 4. Pinned track slot
+    // 3. Pinned track slot
     const slot = document.getElementById('profile-pinslot');
     if (slot) {
       const fav = profileDraft.favTrack;
       if (fav && fav.title) {
         slot.innerHTML = `
-          <div class="pin">
-            <img class="cv" src="${fav.cover || DEFAULT_TRACK_COVER}" alt="" />
-            <div class="t">
-              <b>${escapeHtml(fav.title)}</b>
-              <span>${escapeHtml(fav.artist || 'Unknown')}</span>
+          <div class="card2 flex items-center justify-between gap-3 p-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <img class="cover h-12 w-12 flex-none !rounded-lg object-cover" src="${fav.cover || DEFAULT_TRACK_COVER}" alt="" />
+              <div class="min-w-0">
+                <div class="truncate text-sm font-medium text-white">${escapeHtml(fav.title)}</div>
+                <div class="truncate text-xs text-[#8E8E96]">${escapeHtml(fav.artist || 'Unknown')}</div>
+              </div>
             </div>
-            <button class="ib" id="unpin" type="button" style="color:var(--oscn, #fff);">
-              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
-            </button>
+            <button class="btn !h-8 !px-3 text-xs !text-red-400" id="unpin" type="button">Очистить</button>
           </div>
         `;
+        document.getElementById('unpin')?.addEventListener('click', () => {
+          profileDraft.favTrack = null;
+          pendingProfileFavTrack = null;
+          const prevFav = document.getElementById('profile-fav-track-selected-preview');
+          if (prevFav) prevFav.textContent = 'Трек очищен';
+          refreshProfileEditUi();
+        });
       } else {
         slot.innerHTML = `
-          <button class="pinadd" id="pinadd" type="button">
-            <svg viewBox="0 0 24 24" style="width:20px;height:20px;"><path d="M9 18V6l10-2v11M9 18a3 3 0 11-3-3 3 3 0 013 3zm10-3a3 3 0 11-3-3 3 3 0 013 3z"/></svg>
-            <span>Закрепить трек</span>
-          </button>
+          <div class="card2 p-4 text-center text-sm text-[#8E8E96]">
+            Трек не закреплён. Нажмите «Поставить текущий трек» для закрепления.
+          </div>
         `;
-      }
-    }
-
-    // 5. Color swatches
-    renderColorSwatches('profile-sws', profileDraft.color, (c) => {
-      profileDraft.color = c;
-      refreshProfileEditUi();
-    });
-
-    // 6. Playlists list toggles
-    const ptg = document.getElementById('profile-ptg');
-    if (ptg) {
-      const pls = (window.state && Array.isArray(window.state.playlists)) ? window.state.playlists : [];
-      if (pls.length === 0) {
-        ptg.innerHTML = '<div style="font-size:12px; color:var(--onv); padding:6px 0;">Нет доступных плейлистов</div>';
-      } else {
-        ptg.innerHTML = pls.map((p, i) => {
-          const isOn = profileDraft.playlistVisibility ? profileDraft.playlistVisibility[p.id || p.name] !== false : true;
-          const trks = Array.isArray(p.tracks) ? p.tracks.length : 0;
-          const cover = p.cover || DEFAULT_TRACK_COVER;
-          return `
-            <div class="tg">
-              <img class="cv" src="${cover}" alt="" />
-              <div class="t">
-                <b>${escapeHtml(p.name)}</b>
-                <span>${trks} треков</span>
-              </div>
-              <button class="swt${isOn ? ' on' : ''}" type="button" data-pl-idx="${i}"></button>
-            </div>
-          `;
-        }).join('');
-        ptg.querySelectorAll('.swt').forEach(sw => {
-          sw.addEventListener('click', () => {
-            const idx = +sw.getAttribute('data-pl-idx');
-            const targetPl = pls[idx];
-            if (targetPl) {
-              if (!profileDraft.playlistVisibility) profileDraft.playlistVisibility = {};
-              const key = targetPl.id || targetPl.name;
-              profileDraft.playlistVisibility[key] = !sw.classList.contains('on');
-              refreshProfileEditUi();
-            }
-          });
-        });
       }
     }
   }
@@ -1845,13 +1802,39 @@
     const fn = document.getElementById('profile-display-name');
     const fu = document.getElementById('profile-handle');
     const fa = document.getElementById('profile-about');
-    const fs = document.getElementById('profile-status');
     const editAva = document.getElementById('profile-avatar-image-edit');
     if (fn) fn.value = profileDraft.displayName;
     if (fu) fu.value = profileDraft.handle;
     if (fa) fa.value = profileDraft.about;
-    if (fs) fs.value = profileDraft.status;
     if (editAva) editAva.src = profile.avatar || DEFAULT_AVATAR;
+
+    const inTg = document.getElementById('profile-int-tg-input');
+    const inDs = document.getElementById('profile-int-ds-input');
+    const inSite = document.getElementById('profile-int-site-input');
+    if (inTg) inTg.value = profileDraft.tg || '';
+    if (inDs) inDs.value = profileDraft.ds || '';
+    if (inSite) inSite.value = profileDraft.site || '';
+
+    refreshProfileEditUi();
+
+    const v1 = document.getElementById('profile-v1');
+    const v2 = document.getElementById('profile-v2');
+    if (v1 && v2) {
+      v1.classList.add('hide');
+      v1.style.setProperty('display', 'none', 'important');
+      v2.classList.remove('hide');
+      v2.style.setProperty('display', 'block', 'important');
+    }
+    const scrollBody = document.getElementById('profile-scroll-body');
+    if (scrollBody) {
+      if (jumpToPin) {
+        const slot = document.getElementById('profile-pinslot');
+        if (slot) slot.scrollIntoView({ block: 'center' });
+      } else {
+        scrollBody.scrollTop = 0;
+      }
+    }
+  }
 
     refreshProfileEditUi();
 
@@ -2123,8 +2106,12 @@
       const albumEl = document.getElementById(albumId);
       const playBtn = document.getElementById(playBtnId);
       if (!sec) return;
+      sec.style.display = 'block';
+      const contentEl = document.getElementById('profile-fav-track-content');
       if (track && track.title) {
-        sec.style.display = 'block';
+        if (contentEl) contentEl.style.display = 'flex';
+        const emptyEl = document.getElementById('profile-fav-track-empty');
+        if (emptyEl) emptyEl.style.display = 'none';
         if (coverEl) coverEl.src = track.cover || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72"><rect width="72" height="72" fill="%231b2836"/><path d="M30 22v22a8 8 0 1 0 4 7V30l14-4v14a8 8 0 1 0 4 7V22L30 26z" fill="%237d8494"/></svg>';
         
         const rawArtist = (track.artist && track.artist !== 'Unknown' && track.artist !== 'Неизвестный исполнитель') ? track.artist : '';
@@ -2146,7 +2133,16 @@
           applyFavTrackCoverBackground(rowEl, track.cover);
         }
       } else {
-        sec.style.display = 'none';
+        if (contentEl) contentEl.style.display = 'none';
+        let emptyEl = document.getElementById('profile-fav-track-empty');
+        if (!emptyEl) {
+          emptyEl = document.createElement('div');
+          emptyEl.id = 'profile-fav-track-empty';
+          emptyEl.className = 'card2 grid place-items-center px-4 py-8 text-center text-sm text-[#8E8E96]';
+          emptyEl.innerHTML = 'Трек не закреплён.<br>Выберите его в режиме редактирования.';
+          sec.appendChild(emptyEl);
+        }
+        emptyEl.style.display = 'grid';
       }
     };
     renderFavTrack('profile-fav-track-section', 'profile-fav-track-cover', 'profile-fav-track-title', 'profile-fav-track-artist', 'profile-fav-track-album', 'profile-fav-track-play-btn', profile.favTrack);
@@ -2267,13 +2263,9 @@
         const safeId = String(pl.id || name).replace(/"/g, '&quot;');
         return `
           <div class="pl pc-playlist-card" data-pl-id="${safeId}" data-pl="${safeName}" style="cursor:pointer;">
-            <div class="c pc-pl-cover-wrap" style="background: url('${cover}') center/cover no-repeat, #242730;">
-              <div class="pb pc-pl-play-btn" title="Слушать" data-pl-id="${safeId}">
-                <svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none;width:15px;height:15px;"><path d="M7 4l13 8-13 8z"/></svg>
-              </div>
-            </div>
-            <div class="n pc-pl-name">${safeName}</div>
-            <div class="m pc-pl-count">Плейлист • ${countStr}</div>
+            <div class="cover pc-pl-cover-wrap" style="background: url('${cover}') center/cover no-repeat, #242730; aspect-ratio: 1; border-radius: 14px;"></div>
+            <div class="mt-2.5 truncate text-sm font-medium text-white pc-pl-name">${safeName}</div>
+            <div class="text-xs text-[#8E8E96] pc-pl-count">${countStr}</div>
           </div>
         `;
       }).join('');
@@ -2673,6 +2665,8 @@
           cover: cur.cover || '',
           duration: Number(cur.duration) || 0,
         };
+        profileDraft.favTrack = pendingProfileFavTrack;
+        refreshProfileEditUi();
         const text = `✓ ${cur.artist ? cur.artist + ' - ' : ''}${cur.title}`;
         const p1 = document.getElementById('profile-fav-track-selected-preview');
         const p2 = document.getElementById('page-profile-fav-track-selected-preview');
@@ -2689,6 +2683,8 @@
     // Favorite Track: Clear
     const handleClearFavTrack = () => {
       pendingProfileFavTrack = null;
+      profileDraft.favTrack = null;
+      refreshProfileEditUi();
       const p1 = document.getElementById('profile-fav-track-selected-preview');
       const p2 = document.getElementById('page-profile-fav-track-selected-preview');
       if (p1) p1.textContent = 'Трек сброшен';
@@ -2792,9 +2788,9 @@
         const newHandle = document.getElementById('profile-handle')?.value?.trim();
         const newAbout = document.getElementById('profile-about')?.value?.trim();
         const newStatus = document.getElementById('profile-status')?.value?.trim();
-        const newTg = (profileDraft.tg !== undefined ? profileDraft.tg : (state.profile?.tg || '')).trim();
-        const newDs = (profileDraft.ds !== undefined ? profileDraft.ds : (state.profile?.ds || '')).trim();
-        const newSite = (profileDraft.site !== undefined ? profileDraft.site : (state.profile?.site || '')).trim();
+        const newTg = (document.getElementById('profile-int-tg-input')?.value?.trim() || profileDraft.tg || state.profile?.tg || '').trim();
+        const newDs = (document.getElementById('profile-int-ds-input')?.value?.trim() || profileDraft.ds || state.profile?.ds || '').trim();
+        const newSite = (document.getElementById('profile-int-site-input')?.value?.trim() || profileDraft.site || state.profile?.site || '').trim();
         const newColor = profileDraft.color !== undefined ? profileDraft.color : (state.profile?.color || '');
         const bannerUrlVal = document.getElementById('profile-banner-url')?.value?.trim() || '';
         const newBanner = pendingProfileBanner !== undefined ? pendingProfileBanner : (bannerUrlVal || state.profile?.banner || '');
