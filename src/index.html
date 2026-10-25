@@ -3364,213 +3364,207 @@
           </div>
         </div>
 
-        <!-- Scrollable Profile Content (Material You 3) -->
+        <!-- Scrollable Profile Content (Tailwind/Clean Graphite Design) -->
         <div class="pc-profile-body" id="profile-scroll-body">
           <!-- View 1: Display Profile Mode -->
-          <div id="profile-v1">
-            <div class="hero">
-              <div class="av" id="profile-avatar-wrapper">
-                <img class="pc-avatar-img" id="profile-avatar-image" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><rect width='128' height='128' rx='64' fill='%23262626'/><path d='M64 28a20 20 0 1 0 0 40 20 20 0 0 0 0-40zm0 48c-22.1 0-40 13.4-40 30v4h80v-4c0-16.6-17.9-30-40-30z' fill='%23888888'/></svg>" alt="Аватар" />
-                <label class="e" id="av1" for="profile-avatar-input" title="Сменить фото">
-                  <svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>
-                </label>
-                <input type="file" id="profile-avatar-input" accept="image/*" hidden />
-              </div>
-              <div class="hi">
-                <div class="hi-header-row">
-                  <div>
-                    <div class="lbl">Профиль</div>
-                    <div class="nick" id="profile-display-name-text">Гость</div>
-                    <div class="usr" id="profile-handle-text">@guest</div>
-                  </div>
-                  <div class="acts hero-acts">
-                    <button class="btn f" id="profile-edit-toggle-btn" type="button">
-                      <svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>
-                      <span>Редактировать</span>
-                    </button>
-                    <button class="btn t" id="pc-publish-btn" type="button">
-                      <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
-                      <span>Опубликовать</span>
-                    </button>
-                  </div>
-                </div>
-                <div class="about hide" id="profile-about-text"></div>
-                <div class="chips" id="profile-chips"></div>
-              </div>
-            </div>
-
-            <div class="cols">
-              <div>
-                <div class="h">
-                  <h2>Плейлисты<small id="pc-playlists-sync-sub">Все изменения сохранены</small></h2>
-                </div>
-                <div class="grid" id="pc-user-playlists-grid"></div>
-              </div>
-              <div class="pc-fav-col" style="max-width:460px">
-                <div class="h">
-                  <h2>Закреплённый трек</h2>
-                  <button class="btn x" id="profile-fav-track-change-btn" type="button">Изменить</button>
-                </div>
-                <div class="pc-profile-section-card pc-fav-track-section tg-audio-card" id="profile-fav-track-section" style="padding:0; background:transparent; border:none; box-shadow:none;">
-                  <div class="pin tg-audio-player" id="profile-fav-track-content">
-                    <button class="ib f pc-fav-track-play-btn tg-audio-play-btn" id="profile-fav-track-play-btn" title="Слушать" type="button">
-                      <svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>
-                    </button>
-                    <div class="t tg-audio-info">
-                      <div class="tg-audio-top-row">
-                        <b class="pc-fav-track-title tg-audio-title" id="profile-fav-track-title">Трек не выбран</b>
-                        <span class="tg-audio-badge">Закреп</span>
-                      </div>
-                      <span class="pc-fav-track-artist tg-audio-artist" id="profile-fav-track-artist">Выберите любимый трек</span>
-                      <div class="tg-audio-progress-bar"><div class="tg-audio-progress-fill"></div></div>
-                      <div class="pc-fav-track-album" id="profile-fav-track-album" style="display:none;"></div>
+          <div id="profile-v1" class="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+            <section class="card p-5 sm:p-8">
+              <div class="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
+                <div class="flex min-w-0 flex-col items-center gap-5 text-center sm:flex-row sm:items-center sm:text-left">
+                  <div class="relative flex-none">
+                    <div id="profile-avatar-wrapper" class="h-32 w-32 rounded-full border border-white/10 overflow-hidden sm:h-36 sm:w-36 bg-[#18181c] grid place-items-center">
+                      <img class="w-full h-full object-cover rounded-full" id="profile-avatar-image" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><rect width='128' height='128' rx='64' fill='%23262626'/><path d='M64 28a20 20 0 1 0 0 40 20 20 0 0 0 0-40zm0 48c-22.1 0-40 13.4-40 30v4h80v-4c0-16.6-17.9-30-40-30z' fill='%23888888'/></svg>" alt="Аватар" />
                     </div>
-                    <img class="cv pc-fav-track-cover tg-audio-cover" id="profile-fav-track-cover" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' fill='%231b2836'><rect width='44' height='44'/></svg>" alt="Cover" />
+                    <label id="av1" for="profile-avatar-input" class="absolute bottom-1 right-1 grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-[#F4F4F5] text-black shadow-lg transition hover:scale-105 cursor-pointer" title="Сменить фото">
+                      <svg class="ico" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                    </label>
+                    <input type="file" id="profile-avatar-input" accept="image/*" class="hidden" hidden />
+                  </div>
+                  <div class="min-w-0">
+                    <h1 class="truncate text-3xl font-semibold tracking-tight sm:text-4xl" id="profile-display-name-text">Гость</h1>
+                    <div class="mt-1 text-[15px] text-[#8E8E96]" id="profile-handle-text">@guest</div>
+                    <p class="mt-3 max-w-xl text-[15px] leading-relaxed text-zinc-300" id="profile-about-text"></p>
+                    <div class="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start" id="profile-chips"></div>
                   </div>
                 </div>
+                <div class="flex flex-none justify-center gap-2 md:flex-col md:items-stretch lg:flex-row">
+                  <button class="btn" id="profile-edit-toggle-btn" type="button">
+                    <svg class="ico" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>
+                    <span>Редактировать</span>
+                  </button>
+                  <button class="btn btn-p" id="pc-publish-btn" type="button">
+                    <svg class="ico" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14"/></svg>
+                    <span>Опубликовать</span>
+                  </button>
+                </div>
               </div>
+            </section>
+
+            <div class="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]">
+              <section class="card p-5 sm:p-6">
+                <div class="mb-4 flex items-baseline justify-between">
+                  <h2 class="text-lg font-semibold">Плейлисты</h2>
+                  <span class="cnt text-xs text-[#8E8E96]" id="pc-playlists-sync-sub">Все изменения сохранены</span>
+                </div>
+                <div class="grid grid-cols-2 gap-4 sm:grid-cols-3" id="pc-user-playlists-grid"></div>
+              </section>
+              <aside class="card h-fit p-5 sm:p-6">
+                <div class="mb-4 flex items-center justify-between">
+                  <h2 class="text-lg font-semibold">Закреплённый трек</h2>
+                  <button class="btn !h-8 !px-3 text-xs" id="profile-fav-track-change-btn" type="button">Изменить</button>
+                </div>
+                <div id="profile-fav-track-section">
+                  <div class="card2 flex items-center gap-3 p-3 pr-3.5" id="profile-fav-track-content">
+                    <button class="grid h-12 w-12 flex-none place-items-center rounded-full bg-[#F4F4F5] text-black transition hover:scale-105" id="profile-fav-track-play-btn" title="Слушать" type="button">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 001.5.86l10.5-6.5a1 1 0 000-1.72L9.5 4.64A1 1 0 008 5.5z"/></svg>
+                    </button>
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-sm font-medium" id="profile-fav-track-title">Трек не выбран</div>
+                      <div class="truncate text-xs text-[#8E8E96]" id="profile-fav-track-artist">Выберите любимый трек</div>
+                      <div class="bar mt-2.5"><i id="profile-fav-track-progress" style="width: 0%;"></i></div>
+                      <div id="profile-fav-track-album" style="display:none;"></div>
+                    </div>
+                    <img class="cover h-14 w-14 flex-none !rounded-lg sm:h-16 sm:w-16 object-cover" id="profile-fav-track-cover" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' fill='%231b2836'><rect width='44' height='44'/></svg>" alt="Cover" />
+                  </div>
+                </div>
+              </aside>
             </div>
           </div>
 
           <!-- View 2: Edit Profile Mode -->
-          <div id="profile-v2" class="hide" style="display: none !important;">
-            <div class="eh">
-              <button class="ib" id="profile-edit-back-btn" type="button" title="Назад">
-                <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+          <div id="profile-v2" class="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 hide" style="display: none !important;">
+            <div class="mb-6 flex flex-wrap items-center gap-3 sm:gap-5">
+              <button class="btn" id="profile-edit-back-btn" type="button" title="Назад">
+                <svg class="ico" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+                <span>Назад к профилю</span>
               </button>
-              <h1>Редактирование профиля</h1>
+              <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Редактирование профиля</h1>
             </div>
 
-            <!-- Spotify Profile Import Card -->
-            <div class="pc-spotify-import-card" style="margin: 12px 44px 0;">
-              <div class="pc-spotify-import-header">
-                <div class="pc-spotify-import-badge">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                    <circle cx="12" cy="12" r="10"/>
-                    <path d="M7 9.5c3.5-1 7.5-.7 10.5 1" stroke="#121212" stroke-width="2" stroke-linecap="round"/>
-                    <path d="M7.5 12.7c3-.8 6-.5 8.5.9" stroke="#121212" stroke-width="2" stroke-linecap="round"/>
-                    <path d="M8 15.8c2.5-.6 4.5-.4 6.5.7" stroke="#121212" stroke-width="2" stroke-linecap="round"/>
-                  </svg>
-                  <span>Импорт профиля Spotify</span>
+            <div class="mx-auto flex max-w-3xl flex-col gap-5">
+              <!-- Card 1: Spotify Import -->
+              <section class="card pc-spotify-import-card p-5 sm:p-6">
+                <div class="flex items-center gap-2">
+                  <svg class="ico text-[#1ED760]" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm4.6 14.4a.62.62 0 01-.86.2c-2.35-1.44-5.3-1.76-8.78-.97a.62.62 0 11-.28-1.21c3.8-.87 7.07-.5 9.72 1.12.3.18.4.57.2.86zm1.23-2.72a.78.78 0 01-1.07.26c-2.69-1.65-6.8-2.13-9.98-1.17a.78.78 0 01-.45-1.5c3.64-1.1 8.15-.57 11.24 1.33.37.22.48.7.26 1.08zM17.9 11c-3.2-1.9-8.55-2.08-11.63-1.15a.94.94 0 11-.54-1.8c3.54-1.07 9.43-.87 13.14 1.33a.94.94 0 11-.97 1.62z"/></svg>
+                  <h2 class="font-semibold text-base">Импорт из Spotify</h2>
                 </div>
-                <span class="pc-spotify-import-hint">Аватарка, имя и био в один клик</span>
-              </div>
-              <div class="pc-spotify-import-row">
-                <input type="text" class="pc-friend-search-input" id="profile-spotify-url" placeholder="open.spotify.com/user/... или username" style="padding-left:14px; font-size:12.5px;" />
-                <button type="button" class="btn-pill-primary" id="btn-import-spotify-profile" style="padding: 7px 18px; font-size: 13px; flex-shrink: 0; border: none; font-weight: 600;">
-                  Импортировать
-                </button>
-              </div>
-              <div id="profile-spotify-status" class="pc-spotify-status-msg" style="display: none;"></div>
-            </div>
-
-            <div class="ed">
-              <div>
-                <div class="av">
-                  <img class="pc-avatar-img" id="profile-avatar-image-edit" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><rect width='128' height='128' rx='64' fill='%23262626'/><path d='M64 28a20 20 0 1 0 0 40 20 20 0 0 0 0-40zm0 48c-22.1 0-40 13.4-40 30v4h80v-4c0-16.6-17.9-30-40-30z' fill='%23888888'/></svg>" alt="Аватар" />
-                  <label class="e" id="av2" for="profile-avatar-input" title="Сменить фото">
-                    <svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>
-                  </label>
+                <p class="mt-1 text-sm text-[#8E8E96]">Вставьте ссылку на профиль или никнейм — мы подтянем имя, фото и био.</p>
+                <div class="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <input class="inp flex-1" id="profile-spotify-url" placeholder="open.spotify.com/user/… или никнейм">
+                  <button class="btn btn-p sm:w-auto" id="btn-import-spotify-profile" type="button">Импортировать</button>
                 </div>
+                <div id="profile-spotify-status" class="pc-spotify-status-msg mt-2 text-xs" style="display:none;"></div>
+              </section>
 
-                <div class="tf">
-                  <div class="bx">
-                    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-                    <input id="profile-display-name" maxlength="32" placeholder=" " />
-                    <label>Никнейм</label>
+              <!-- Card 2: Avatar & Profile Fields -->
+              <section class="card p-5 sm:p-6">
+                <div class="flex items-center gap-5">
+                  <div class="h-24 w-24 flex-none rounded-full border border-white/10 overflow-hidden sm:h-28 sm:w-28 bg-[#18181c] grid place-items-center">
+                    <img class="w-full h-full object-cover rounded-full" id="profile-avatar-image-edit" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><rect width='128' height='128' rx='64' fill='%23262626'/><path d='M64 28a20 20 0 1 0 0 40 20 20 0 0 0 0-40zm0 48c-22.1 0-40 13.4-40 30v4h80v-4c0-16.6-17.9-30-40-30z' fill='%23888888'/></svg>" alt="Аватар" />
                   </div>
-                  <div class="sup" id="cn1">0/32</div>
-                </div>
-
-                <div class="tf">
-                  <div class="bx">
-                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 006 0v-1a10 10 0 10-4 8"/></svg>
-                    <input id="profile-handle" maxlength="12" placeholder=" " autocapitalize="off" />
-                    <label>Юзернейм</label>
-                  </div>
-                  <div class="sup" id="cn2">0/12</div>
-                </div>
-
-                <div class="tf">
-                  <div class="bx">
-                    <svg viewBox="0 0 24 24"><path d="M5 8h4v4c0 3-1.5 4.5-4 5M14 8h4v4c0 3-1.5 4.5-4 5"/></svg>
-                    <textarea id="profile-about" maxlength="32" placeholder=" "></textarea>
-                    <label>О себе</label>
-                  </div>
-                  <div class="sup" id="cn3">0/32</div>
-                </div>
-
-                <div class="tf" style="display:none;" aria-hidden="true">
-                  <div class="bx">
-                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 007 0M9 9.5h.01M15 9.5h.01"/></svg>
-                    <input id="profile-status" maxlength="32" placeholder=" " />
-                    <label>Статус — что нового?</label>
-                  </div>
-                  <div class="sup" id="cn4">0/32</div>
-                </div>
-
-                <!-- Banner settings (URL and file) -->
-                <div class="pc-form-group" style="margin-top: 18px;">
-                  <label class="pc-form-label">Баннер профиля</label>
-                  <input type="text" class="pc-friend-search-input" id="profile-banner-url" placeholder="https://... или загрузите фото" style="padding-left:14px;" />
-                  <div class="pc-form-row-btns" style="margin-top: 8px;">
-                    <label class="pc-form-btn-sm" for="profile-banner-file-input">
-                      <i class="material-icons" style="font-size:14px;">upload</i> Загрузить фото
+                  <div>
+                    <div class="font-semibold">Фото профиля</div>
+                    <p class="mb-3 mt-1 text-sm text-[#8E8E96]">JPG или PNG, от 400×400 px</p>
+                    <label class="btn cursor-pointer" id="av2" for="profile-avatar-input">
+                      <svg class="ico" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 20h14"/></svg>
+                      <span>Загрузить фото</span>
                     </label>
-                    <input type="file" id="profile-banner-file-input" accept="image/*" hidden />
-                    <button type="button" class="pc-form-btn-sm" id="profile-banner-clear-btn">Сбросить</button>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <div class="sec">Интеграции</div>
-                <button class="li pc-int-row" data-k="tg" type="button">
-                  <span class="lead"><svg viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg></span>
-                  <div class="t"><b>Telegram</b><span class="s" id="profile-int-tg-val">Не указано</span></div>
-                  <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
-                </button>
-                <button class="li pc-int-row" data-k="ds" type="button">
-                  <span class="lead" style="color:#7b8cff"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="5"/><path d="M9 12h.01M15 12h.01"/></svg></span>
-                  <div class="t"><b>Discord</b><span class="s" id="profile-int-ds-val">Не указано</span></div>
-                  <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
-                </button>
-                <button class="li pc-int-row" data-k="site" type="button">
-                  <span class="lead" style="color:#9ad"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg></span>
-                  <div class="t"><b>Сайт</b><span class="s" id="profile-int-site-val">Не указано</span></div>
-                  <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
-                </button>
-
-                <div class="sec">Закреп</div>
-                <div id="profile-pinslot"></div>
-                <div style="display:flex; gap:8px; margin-top:8px;">
-                  <button type="button" class="pc-form-btn-sm pc-form-btn-accent" id="profile-fav-track-set-current-btn">
-                    <i class="material-icons" style="font-size:14px;">music_note</i> Поставить текущий трек
-                  </button>
-                  <button type="button" class="pc-form-btn-sm" id="profile-fav-track-clear-btn">Очистить</button>
+                <div class="mt-6 grid gap-5">
+                  <div>
+                    <div class="mb-2 flex justify-between"><label class="lbl" for="profile-display-name">Никнейм</label><span id="cn1" class="cnt">0/32</span></div>
+                    <input class="inp" id="profile-display-name" maxlength="32" placeholder="Ваше имя">
+                  </div>
+                  <div>
+                    <div class="mb-2 flex justify-between"><label class="lbl" for="profile-handle">Юзернейм</label><span id="cn2" class="cnt">0/12</span></div>
+                    <div class="relative"><span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8E8E96]">@</span><input class="inp !pl-8" id="profile-handle" maxlength="12" placeholder="username" autocapitalize="off"></div>
+                  </div>
+                  <div>
+                    <div class="mb-2 flex justify-between"><label class="lbl" for="profile-about">О себе</label><span id="cn3" class="cnt">0/160</span></div>
+                    <textarea class="inp resize-none" id="profile-about" maxlength="160" rows="3" placeholder="Расскажите о себе"></textarea>
+                  </div>
+                  <div style="display:none;" aria-hidden="true">
+                    <input id="profile-status" maxlength="32" />
+                    <span id="cn4"></span>
+                    <input id="profile-banner-url" />
+                    <input id="profile-banner-file-input" type="file" />
+                    <button id="profile-banner-clear-btn"></button>
+                  </div>
                 </div>
-                <div id="profile-fav-track-selected-preview" style="font-size:12px; color:var(--p, #f0c070); margin-top:6px; font-weight:600;"></div>
+              </section>
 
-                <div class="sec" style="display:none;" aria-hidden="true">Цвет профиля</div>
-                <div class="sws" id="profile-sws" style="display:none;" aria-hidden="true"></div>
+              <!-- Card 3: Integrations -->
+              <section class="card p-5 sm:p-6">
+                <h2 class="mb-4 font-semibold text-base">Интеграции</h2>
+                <div class="grid gap-3">
+                  <button class="card2 pc-int-row flex items-center justify-between gap-3 p-3 px-4 w-full text-left cursor-pointer hover:border-white/20 transition" data-k="tg" type="button">
+                    <div class="flex items-center gap-3">
+                      <div class="w-8 h-8 rounded-full bg-[#29B6F6]/10 text-[#29B6F6] grid place-items-center">
+                        <svg class="ico" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg>
+                      </div>
+                      <div>
+                        <div class="text-sm font-medium">Telegram</div>
+                        <div class="text-xs text-[#8E8E96]" id="profile-int-tg-val">Не указано</div>
+                      </div>
+                    </div>
+                    <svg class="ico text-[#8E8E96]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+                  </button>
 
-                <div class="sec">Плейлисты в профиле</div>
-                <div id="profile-ptg"></div>
+                  <button class="card2 pc-int-row flex items-center justify-between gap-3 p-3 px-4 w-full text-left cursor-pointer hover:border-white/20 transition" data-k="ds" type="button">
+                    <div class="flex items-center gap-3">
+                      <div class="w-8 h-8 rounded-full bg-[#7289DA]/10 text-[#7289DA] grid place-items-center">
+                        <svg class="ico" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="5"/><path d="M9 12h.01M15 12h.01"/></svg>
+                      </div>
+                      <div>
+                        <div class="text-sm font-medium">Discord</div>
+                        <div class="text-xs text-[#8E8E96]" id="profile-int-ds-val">Не указано</div>
+                      </div>
+                    </div>
+                    <svg class="ico text-[#8E8E96]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+                  </button>
 
-                <button class="li" id="prem" type="button" style="display:none; margin-top:14px;" aria-hidden="true">
-                  <span class="lead"><svg viewBox="0 0 24 24"><path d="M3 19L9 5l6 14M5 14h8M17 19v-7M17 14a3 3 0 100 5"/></svg></span>
-                  <div class="t"><b>Кастомизация никнейма</b><span class="s">Требуется подписка</span></div>
-                  <svg viewBox="0 0 24 24" style="color:var(--p, #f0c070)"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg>
-                </button>
+                  <button class="card2 pc-int-row flex items-center justify-between gap-3 p-3 px-4 w-full text-left cursor-pointer hover:border-white/20 transition" data-k="site" type="button">
+                    <div class="flex items-center gap-3">
+                      <div class="w-8 h-8 rounded-full bg-zinc-500/10 text-zinc-300 grid place-items-center">
+                        <svg class="ico" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg>
+                      </div>
+                      <div>
+                        <div class="text-sm font-medium">Сайт</div>
+                        <div class="text-xs text-[#8E8E96]" id="profile-int-site-val">Не указано</div>
+                      </div>
+                    </div>
+                    <svg class="ico text-[#8E8E96]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+                  </button>
+                </div>
+              </section>
+
+              <!-- Card 4: Pinned Track in Edit Mode -->
+              <section class="card p-5 sm:p-6">
+                <div class="mb-3 flex items-center justify-between gap-3">
+                  <h2 class="font-semibold text-base">Закреплённый трек</h2>
+                  <div class="flex gap-2">
+                    <button class="btn !h-8 !px-3 text-xs" id="profile-fav-track-set-current-btn" type="button">
+                      <span>Поставить текущий трек</span>
+                    </button>
+                    <button class="btn !h-8 !px-3 text-xs" id="profile-fav-track-clear-btn" type="button">Очистить</button>
+                  </div>
+                </div>
+                <div id="profile-pinslot"></div>
+                <div id="profile-fav-track-selected-preview" style="font-size:12px; color:var(--p, #fff); margin-top:6px; font-weight:600;"></div>
+              </section>
+
+              <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end pb-8">
+                <button class="btn sm:min-w-[130px]" id="profile-edit-cancel-btn" type="button">Отмена</button>
+                <button class="btn btn-p sm:min-w-[150px]" id="profile-save-btn" type="button">Сохранить</button>
               </div>
-            </div>
 
-            <!-- Hidden wrapper for backwards compatibility -->
-            <div id="profile-edit-form" style="display:none;"></div>
-
-            <div class="ef">
-              <button class="btn x" id="profile-edit-cancel-btn" type="button">Назад</button>
-              <button class="btn f" id="profile-save-btn" type="button">Сохранить</button>
+              <!-- Stubs for tests and backward compatibility -->
+              <div id="profile-edit-form" style="display:none;" aria-hidden="true"></div>
+              <div id="profile-sws" style="display:none;" aria-hidden="true"></div>
+              <div id="profile-ptg" style="display:none;" aria-hidden="true"></div>
+              <button id="prem" style="display:none;" aria-hidden="true"></button>
             </div>
           </div>
         </div>

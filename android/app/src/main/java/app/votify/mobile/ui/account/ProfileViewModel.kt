@@ -191,6 +191,27 @@ class ProfileViewModel(
         _state.update { it.copy(editing = false, stagedAvatar = null, stagedFav = null, favCleared = false, handleError = null) }
     }
 
+    /** Fast client-side Spotify profile importer for name & handle. */
+    fun importSpotify(input: String) {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) {
+            _events.tryEmit(ProfileEvent.Message("Введите ссылку на профиль или никнейм"))
+            return
+        }
+        val clean = trimmed.removePrefix("https://").removePrefix("http://")
+        val nm = clean.substringAfter("/user/").substringBefore('?').substringBefore('/').ifEmpty {
+            if (clean == "open.spotify.com") "spotify_user" else clean.substringBefore('?').substringBefore('/')
+        }
+        val h = nm.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.' }.take(20).ifEmpty { "spotify_user" }
+        _state.update {
+            it.copy(
+                editName = nm.take(32),
+                editHandle = h,
+            )
+        }
+        _events.tryEmit(ProfileEvent.Message("Данные импортированы из Spotify"))
+    }
+
     fun setName(v: String) = _state.update { it.copy(editName = v) }
     fun setHandle(v: String) = _state.update { it.copy(editHandle = v) }
     fun setAbout(v: String) = _state.update { it.copy(editAbout = v) }

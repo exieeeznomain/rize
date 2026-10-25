@@ -10285,21 +10285,174 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
 }
 
 #profile-overlay {
-  --s: #0c0c0e;
-  --sl: #121215;
-  --sc: #18181d;
-  --sch: #222228;
-  --schh: #2c2c34;
-  --p: #ffffff;
-  --op: #0c0c0e;
-  --pc: #1a1a20;
-  --opc: #ffffff;
-  --scn: #222228;
-  --oscn: #f3f4f6;
-  --on: #ffffff;
-  --onv: #8e8e93;
-  --ol: #2a2a32;
-  --olv: #383842;
+  --bg: #0A0A0C;
+  --c1: #141418;
+  --c2: #1C1C22;
+  --bd: rgba(255, 255, 255, 0.08);
+  --tx: #F4F4F5;
+  --mu: #8E8E96;
+  --s: #0A0A0C;
+  --sl: #141418;
+  --sc: #1C1C22;
+  --sch: #26262E;
+  --schh: #303038;
+  --p: #F4F4F5;
+  --op: #0A0A0C;
+  --pc: #1C1C22;
+  --opc: #F4F4F5;
+  --scn: #1C1C22;
+  --oscn: #F4F4F5;
+  --on: #F4F4F5;
+  --onv: #8E8E96;
+  --ol: rgba(255, 255, 255, 0.08);
+  --olv: rgba(255, 255, 255, 0.16);
+  background: radial-gradient(900px 400px at 50% -10%, rgba(255, 255, 255, 0.05), transparent 70%), var(--bg) !important;
+  color: var(--tx) !important;
+}
+
+#profile-overlay .card {
+  background: var(--c1);
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+}
+
+#profile-overlay .card2 {
+  background: var(--c2);
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+}
+
+#profile-overlay .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  border: 1px solid var(--bd);
+  background: var(--c2);
+  color: var(--tx);
+  transition: .2s;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#profile-overlay .btn:hover {
+  background: #26262e;
+  border-color: rgba(255, 255, 255, .16);
+}
+
+#profile-overlay .btn-p,
+#profile-overlay .btn.f {
+  background: #F4F4F5 !important;
+  color: #0A0A0C !important;
+  border-color: transparent !important;
+}
+
+#profile-overlay .btn-p:hover,
+#profile-overlay .btn.f:hover {
+  background: #ffffff !important;
+}
+
+#profile-overlay .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--c2);
+  border: 1px solid var(--bd);
+  font-size: 13px;
+  color: #d4d4d8;
+  transition: .2s;
+}
+
+#profile-overlay .chip:hover {
+  border-color: rgba(255, 255, 255, .18);
+  color: #fff;
+}
+
+#profile-overlay .inp {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 14px;
+  color: var(--tx);
+  outline: none;
+  transition: .2s;
+}
+
+#profile-overlay .inp:focus {
+  border-color: rgba(255, 255, 255, .35);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .06);
+}
+
+#profile-overlay .inp::placeholder {
+  color: #5c5c64;
+}
+
+#profile-overlay .lbl {
+  font-size: 12px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--mu);
+}
+
+#profile-overlay .cnt {
+  font-size: 12px;
+  color: var(--mu);
+  font-variant-numeric: tabular-nums;
+}
+
+#profile-overlay .cover {
+  aspect-ratio: 1/1;
+  border-radius: 14px;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--bd);
+}
+
+#profile-overlay .cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 30% 20%, rgba(255,255,255,.14), transparent 55%);
+}
+
+#profile-overlay .pl {
+  transition: .25s;
+  cursor: pointer;
+}
+
+#profile-overlay .pl:hover {
+  transform: translateY(-3px);
+}
+
+#profile-overlay .bar {
+  height: 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .12);
+  overflow: hidden;
+}
+
+#profile-overlay .bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #F4F4F5;
+  border-radius: 4px;
+}
+
+#profile-overlay .ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 
 #profile-overlay svg {

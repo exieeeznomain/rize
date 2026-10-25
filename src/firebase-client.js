@@ -1981,25 +1981,22 @@
     // Apply Material You theme palette from profile color
     applyMaterialYouPalette(hueOfColor(profile.color));
 
-    // Render profile chips (status, telegram, discord, website)
+    // Render profile chips (telegram, discord, website)
     const chipsEl = document.getElementById('profile-chips');
     if (chipsEl) {
       let ch = '';
-      if (profile.status && profile.status.trim()) {
-        ch += `<span class="chip t"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 007 0M9 9.5h.01M15 9.5h.01"/></svg><span>${escapeHtml(profile.status.trim())}</span></span>`;
-      }
       if (profile.tg && profile.tg.trim()) {
         const tgClean = profile.tg.trim().replace(/^@/, '');
-        ch += `<a class="chip" target="_blank" rel="noopener" href="https://t.me/${encodeURIComponent(tgClean)}"><svg viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg><span>@${escapeHtml(tgClean)}</span></a>`;
+        ch += `<a class="chip" target="_blank" rel="noopener" href="https://t.me/${encodeURIComponent(tgClean)}"><svg class="ico" viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg><span>@${escapeHtml(tgClean)}</span></a>`;
       }
       if (profile.ds && profile.ds.trim()) {
-        ch += `<span class="chip"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="5"/><path d="M9 12h.01M15 12h.01"/></svg><span>${escapeHtml(profile.ds.trim())}</span></span>`;
+        ch += `<span class="chip"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="5"/><path d="M9 12h.01M15 12h.01"/></svg><span>${escapeHtml(profile.ds.trim())}</span></span>`;
       }
       if (profile.site && profile.site.trim()) {
         let u = profile.site.trim();
         if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
         const displayUrl = u.replace(/^https?:\/\//, '').replace(/\/$/, '');
-        ch += `<a class="chip" target="_blank" rel="noopener" href="${u}"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg><span>${escapeHtml(displayUrl)}</span></a>`;
+        ch += `<a class="chip" target="_blank" rel="noopener" href="${u}"><svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg><span>${escapeHtml(displayUrl)}</span></a>`;
       }
       chipsEl.innerHTML = ch;
     }
