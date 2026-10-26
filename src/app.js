@@ -6850,7 +6850,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       row.innerHTML = `
       <span class="track-row-index">${(isAlbum && track.no) ? track.no : (idx + 1)}</span>
-      ${!isAlbum ? `<img class="track-row-thumb" src="${escapeHtml(rowThumb || '')}" alt="" onerror="this.style.visibility='hidden'">` : ''}
+      ${!isAlbum ? `<span class="track-row-thumb-wrap"><img class="track-row-thumb" src="${escapeHtml(rowThumb || '')}" alt="" data-thumb-src="${escapeHtml(rowThumb || '')}" decoding="async"><span class="track-row-thumb-fallback" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span></span>` : ''}
       <div class="track-row-info">
       <span class="track-row-title">${escapeHtml(track.title || 'untitled')}</span>
       ${showArtist ? `<span class="track-row-artist" title="view artist profile">${escapeHtml(track.artist || 'unknown artist')}</span>` : ''}
@@ -6879,6 +6879,92 @@ document.addEventListener('DOMContentLoaded', async () => {
         </button>` : ''}
         </div>
         `;
+
+        // Надёжная загрузка обложки: список виртуализирован, строки пересоздаются,
+        // и одиночная попытка загрузки часто отменяется браузером.
+        // Пробуем несколько источников и повторяем при ошибке.
+        const thumbImg = row.querySelector('.track-row-thumb');
+        if (thumbImg && rowThumb) {
+          const cleanId = String(track.id || '').replace(/^yt_/, '').trim();
+          const ytFallback = /^[a-zA-Z0-9_-]{11}$/.test(cleanId)
+            ? [`https://i.ytimg.com/vi/${cleanId}/hqdefault.jpg`,
+               `https://i.ytimg.com/vi/${cleanId}/mqdefault.jpg`]
+            : [];
+          const sources = [rowThumb, ...ytFallback].filter(Boolean);
+          let srcIdx = 0;
+          let retried = false;
+
+          const showFallback = () => {
+            thumbImg.classList.add('is-failed');
+            thumbImg.removeAttribute('src');
+          };
+
+          const trySource = (idx) => {
+            if (idx >= sources.length) {
+              // один повтор первого источника — помогает при кратковременном сбое
+              if (!retried) {
+                retried = true;
+                setTimeout(() => {
+                  srcIdx = 0;
+                  thumbImg.classList.remove('is-failed');
+                  thumbImg.src = sources[0];
+                }, 500);
+                return;
+              }
+              showFallback();
+              return;
+            }
+            thumbImg.classList.remove('is-failed');
+            thumbImg.src = sources[idx];
+          };
+
+          thumbImg.addEventListener('error', () => {
+            srcIdx += 1;
+            trySource(srcIdx);
+          });
+
+          thumbImg.addEventListener('load', () => {
+            if (thumbImg.naturalWidth > 0) thumbImg.classList.remove('is-failed');
+          });
+
+          // Браузер мог провалить загрузку ДО навешивания обработчика
+          if (thumbImg.complete && thumbImg.naturalWidth === 0) {
+            trySource(0);
+          }
+        }
+
+        // Фон под обложкой из её доминирующего цвета (как в плеере).
+        // Кэш, чтобы не пересчитывать при каждом рендере строки.
+        if (rowThumb) {
+          // Для расчёта цвета берём источник, который точно отдаёт CORS:
+          // yt3.googleusercontent.com не грузится с crossOrigin, поэтому
+          // используем i.ytimg.com по ID видео (см. getCoverDominantColors).
+          const cleanIdForColor = String(track.id || '').replace(/^yt_/, '').trim();
+          const colorSource = /^[a-zA-Z0-9_-]{11}$/.test(cleanIdForColor)
+            ? `https://i.ytimg.com/vi/${cleanIdForColor}/hqdefault.jpg`
+            : rowThumb;
+          const wrap = row.querySelector('.track-row-thumb-wrap');
+          const cached = state._thumbColorCache && state._thumbColorCache[colorSource];
+          const applyColor = (col) => {
+            if (!wrap || !col) return;
+            wrap.style.backgroundColor = col;
+            const fb = wrap.querySelector('.track-row-thumb-fallback');
+            if (fb) fb.style.color = col;
+          };
+          if (cached) {
+            applyColor(cached);
+          } else {
+            if (!state._thumbColorCache) state._thumbColorCache = {};
+            if (!state._thumbColorPending) state._thumbColorPending = {};
+            if (!state._thumbColorPending[colorSource]) {
+              state._thumbColorPending[colorSource] = true;
+              getCoverDominantColors(colorSource).then(([domColor]) => {
+                state._thumbColorCache[colorSource] = domColor;
+                if (wrap && wrap.isConnected) applyColor(domColor);
+              }).catch(() => {});
+            }
+          }
+        }
 
         let prefetchTimer = null;
         row.addEventListener('mouseenter', () => {
@@ -15041,6 +15127,68 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (dominantColorsCache.has(url)) {
       return Promise.resolve(dominantColorsCache.get(url));
     }
+
+    // Для canvas нужен CORS. Не все CDN-хосты его отдают (yt3.googleusercontent.com
+    // вообще не грузится с crossOrigin), поэтому пробуем по очереди:
+    // 1) crossOrigin anonymous, 2) обычная загрузка (если CORS уже разрешён),
+    // 3) i.ytimg.com по ID видео — он корректно отдаёт CORS.
+    const buildCandidates = (u) => {
+      const list = [{ url: u, cors: true }];
+      const m = String(u).match(/(?:vi\/|\/vi\/)([a-zA-Z0-9_-]{11})/) ||
+                String(u).match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+      if (m) list.push({ url: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`, cors: true });
+      return list;
+    };
+
+    const tryOne = (candidate) => new Promise((resolve) => {
+      const img = new Image();
+      if (candidate.cors) img.crossOrigin = 'Anonymous';
+      let settled = false;
+      const done = (val) => { if (!settled) { settled = true; resolve(val); } };
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 32;
+          canvas.height = 32;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, 32, 32);
+          const data = ctx.getImageData(0, 0, 32, 32).data;
+          const buckets = new Map();
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+            if (brightness < 30 || brightness > 230) continue;
+            const key = `${Math.round(r / 32) * 32},${Math.round(g / 32) * 32},${Math.round(b / 32) * 32}`;
+            buckets.set(key, (buckets.get(key) || 0) + 1);
+          }
+          const sorted = Array.from(buckets.entries()).sort((a, b) => b[1] - a[1]);
+          const c1 = sorted[0] ? `rgb(${sorted[0][0]})` : 'rgb(80, 100, 140)';
+          const c2 = sorted[1] ? `rgb(${sorted[1][0]})` : (sorted[0] ? `rgb(${sorted[0][0]})` : 'rgb(140, 80, 100)');
+          canvas.width = 0; canvas.height = 0;
+          img.onload = null; img.onerror = null;
+          done([c1, c2]);
+        } catch (e) {
+          // canvas загрязнён (нет CORS) — пробуем следующий кандидат
+          done(null);
+        }
+      };
+      img.onerror = () => done(null);
+      img.src = candidate.url;
+      setTimeout(() => done(null), 6000);
+    });
+
+    return (async () => {
+      for (const cand of buildCandidates(url)) {
+        const res = await tryOne(cand);
+        if (res) {
+          dominantColorsCache.set(url, res);
+          return res;
+        }
+      }
+      return ['rgb(80, 80, 120)', 'rgb(120, 80, 100)'];
+    })();
+
+    /* старый путь, оставлен ниже для обратной совместимости */
     return new Promise((resolve) => {
       const img = new Image();
       img.crossOrigin = 'Anonymous';

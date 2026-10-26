@@ -2,6 +2,7 @@ package app.votify.mobile.data
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.LocaleList
 import java.util.Locale
 
 /**
@@ -30,6 +31,7 @@ object AppLocale {
         Locale.setDefault(locale)
         val config = Configuration(context.resources.configuration)
         config.setLocale(locale)
+        config.localeList = LocaleList(locale)
         return context.createConfigurationContext(config)
     }
 }

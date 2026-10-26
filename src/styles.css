@@ -118,12 +118,14 @@ body {
   color: var(--md-sys-color-on-surface);
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  contain: strict;
+  /* contain (любое значение, включая layout) создаёт containing block
+     для position:fixed. Из-за этого модалки и затемнения не покрывали
+     весь экран — справа и снизу оставалась незатемнённая полоса.
+     Отключаем полностью. */
+  contain: none;
   transition: background-color var(--transition-emphasized), color var(--transition-emphasized);
 }
 
@@ -324,26 +326,24 @@ body.is-playing .shape-triangle {
   -webkit-user-select: none;
 }
 
-.app-logo img {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  object-fit: contain;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+.app-logo img,
+#app-logo-img {
+  display: none !important;
 }
 
 .logo-dot {
-  width: 8px;
-  height: 8px;
-  background-color: var(--md-sys-color-primary);
-  border-radius: var(--md-shape-corner-full);
+  display: none !important;
 }
 
 .logo-text {
-  font-size: calc(14px * var(--font-scale, 1));
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface);
-  letter-spacing: 0.02em;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.3em !important;
+  color: #F4F4F5 !important;
+  text-transform: uppercase !important;
+  padding-left: 2px !important;
+  line-height: 1 !important;
 }
 
 .titlebar-controls {
@@ -1000,7 +1000,6 @@ body.is-window-resizing .platform-switch-container {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-}
 
 .section-block {
   margin-bottom: 32px;
@@ -1470,15 +1469,32 @@ body.perf .my-wave-ambient-light {
   color: var(--md-sys-color-outline);
 }
 
+/* Заголовок медиатеки скрываем, НО панель действий (кнопки) должна оставаться
+   видимой и кликабельной — иначе «Создать плейлист / Импорт / Загрузить треки»
+   получают нулевой размер и не нажимаются. */
 :is(#view-favorites, #view-local, #view-history, #view-queue) .view-header h2,
 :is(#view-favorites, #view-local, #view-history, #view-queue) .view-header .view-title,
-:is(#view-favorites, #view-local, #view-history, #view-queue) .view-header .view-subtitle,
-:is(#view-favorites, #view-local) .view-header > div {
+:is(#view-favorites, #view-local, #view-history, #view-queue) .view-header .view-subtitle {
+  display: none !important;
+}
+
+:is(#view-favorites, #view-local) .view-header > div:not(.lib-actions-group) {
   display: none !important;
 }
 
 #view-favorites .view-header {
-  display: none !important;
+  display: flex !important;
+  justify-content: flex-end !important;
+  align-items: center !important;
+  margin-bottom: 20px !important;
+  padding-bottom: 0 !important;
+}
+
+#view-favorites .view-header .lib-actions-group {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 10px !important;
+  margin-left: auto !important;
 }
 
 :is(#view-local, #view-history, #view-queue) .view-header {
@@ -2726,9 +2742,9 @@ body.perf .my-wave-ambient-light {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 12px !important;
+  gap: 2px !important;
   margin: 0 !important;
-  padding: 6px 14px !important;
+  padding: 5px 8px !important;
   background: rgba(0, 0, 0, 0.20) !important;
   border: none !important;
   border-radius: 9999px !important;
@@ -2740,10 +2756,10 @@ body.perf .my-wave-ambient-light {
 
 .right-panel .lyrics-action-btn,
 .right-panel.lyrics-empty .lyrics-action-btn {
-  width: 36px !important;
-  height: 36px !important;
-  min-width: 36px !important;
-  min-height: 36px !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
   border-radius: 50% !important;
   padding: 0 !important;
   background: rgba(255, 255, 255, 0.12) !important;
@@ -3341,9 +3357,17 @@ body.m3-cover-on .artwork-wrapper {
 
 .modal-backdrop {
   position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
+  top: 0;
+  left: 0;
+  /* На body стоит zoom (масштаб интерфейса, --app-scale). Zoom масштабирует
+     и единицы vw/vh, поэтому inset:0 и 100vw давали размер меньше экрана —
+     затемнение не докрывало правый и нижний край.
+     Делим на --app-scale, чтобы после масштабирования получить ровно экран. */
+  width: calc(100vw / var(--app-scale, 1));
+  height: calc(100vh / var(--app-scale, 1));
+  min-width: calc(100vw / var(--app-scale, 1));
+  min-height: calc(100vh / var(--app-scale, 1));
+  margin: 0;
   background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -6712,6 +6736,55 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   text-align: center !important;
 }
 
+/* === Короткие/узкие окна: содержимое плеера не обрезается сверху === */
+@media (max-width: 1024px), (max-height: 700px) {
+  .tv-karaoke .tv-karaoke-layout,
+  .tv-karaoke.tv-player-centered .tv-karaoke-layout,
+  .tv-karaoke.tv-nolyrics .tv-karaoke-layout {
+    justify-content: safe center !important;
+    align-items: center !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    scrollbar-width: none !important;
+    padding: 16px 16px 24px !important;
+    gap: 14px !important;
+    min-height: 0 !important;
+  }
+  .tv-karaoke .tv-karaoke-layout::-webkit-scrollbar {
+    width: 0 !important;
+    height: 0 !important;
+  }
+  .tv-karaoke .tv-side,
+  .tv-karaoke.tv-player-centered .tv-side,
+  .tv-karaoke.tv-nolyrics .tv-side {
+    gap: 10px !important;
+    flex: 0 0 auto !important;
+    max-width: 100% !important;
+  }
+  .tv-karaoke .tv-cover-container,
+  .tv-karaoke.tv-player-centered .tv-cover-container,
+  .tv-karaoke.tv-nolyrics .tv-cover-container {
+    width: clamp(150px, 40vh, 340px) !important;
+    height: clamp(150px, 40vh, 340px) !important;
+    margin: 0 auto !important;
+  }
+  .tv-karaoke .tv-karaoke-meta,
+  .tv-karaoke.tv-player-centered .tv-karaoke-meta,
+  .tv-karaoke.tv-nolyrics .tv-karaoke-meta {
+    gap: 6px !important;
+  }
+  #tv-karaoke .tv-karaoke-title,
+  #tv-karaoke.tv-player-centered .tv-karaoke-title,
+  #tv-karaoke.tv-nolyrics .tv-karaoke-title {
+    font-size: clamp(16px, 3.4vw, 22px) !important;
+  }
+  #tv-karaoke .tv-karaoke-artist,
+  #tv-karaoke.tv-player-centered .tv-karaoke-artist,
+  #tv-karaoke.tv-nolyrics .tv-karaoke-artist {
+    font-size: clamp(12px, 2.6vw, 15px) !important;
+  }
+}
+
 .tv-karaoke.tv-player-centered .tv-karaoke-title,
 .tv-karaoke.tv-nolyrics .tv-karaoke-title {
   font-size: 28px !important;
@@ -9722,8 +9795,9 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   align-items: center !important;
   justify-content: flex-end !important;
   gap: 6px !important;
+  row-gap: 6px !important;
   max-width: 100% !important;
-  flex-wrap: nowrap !important;
+  flex-wrap: wrap !important;
   margin-left: auto !important;
   box-sizing: border-box !important;
   transition: gap 0.2s ease !important;
@@ -9733,14 +9807,15 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   display: inline-flex !important;
   align-items: center !important;
   gap: 2px !important;
-  padding: 2px 4px !important;
+  padding: 2px 5px !important;
   border-radius: var(--md-shape-corner-full, 999px) !important;
   background: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent) !important;
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
   height: 28px !important;
+  min-height: 28px !important;
   box-sizing: border-box !important;
-  opacity: 0.85 !important;
+  opacity: 0.9 !important;
   flex-shrink: 0 !important;
   transition: opacity 0.2s ease, background-color 0.2s ease, height 0.2s ease, padding 0.2s ease !important;
 }
@@ -9766,33 +9841,32 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   align-items: center !important;
   justify-content: center !important;
   cursor: pointer !important;
-  opacity: 0.8 !important;
+  opacity: 0.85 !important;
   box-shadow: none !important;
-  transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.12s ease, width 0.2s ease, height 0.2s ease !important;
+  transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.12s ease !important;
 }
 .right-panel .right-panel-tool-pill .lyrics-action-btn:hover,
 .right-panel.lyrics-empty .right-panel-tool-pill .lyrics-action-btn:hover,
 .right-panel-tool-pill .lyrics-action-btn:hover {
   opacity: 1 !important;
-  background: rgba(255, 255, 255, 0.2) !important;
+  background: rgba(255, 255, 255, 0.16) !important;
   color: #ffffff !important;
-  transform: scale(1.06) !important;
+  transform: scale(1.05) !important;
 }
 .right-panel .right-panel-tool-pill .lyrics-action-btn:active,
 .right-panel.lyrics-empty .right-panel-tool-pill .lyrics-action-btn:active,
 .right-panel-tool-pill .lyrics-action-btn:active {
-  transform: scale(0.94) !important;
+  transform: scale(0.95) !important;
 }
 .right-panel-tool-pill .lyrics-action-btn svg {
-  width: 13px !important;
-  height: 13px !important;
+  width: 14px !important;
+  height: 14px !important;
   stroke: currentColor !important;
   display: block !important;
-  transition: width 0.2s ease, height 0.2s ease !important;
 }
 
 #btn-lyrics-mode.lyrics-mode-btn {
-  height: 26px !important;
+  height: 28px !important;
   padding: 0 10px !important;
   display: inline-flex !important;
   align-items: center !important;
@@ -9800,14 +9874,14 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   font-size: calc(11px * var(--font-scale, 1)) !important;
   font-weight: 500 !important;
   border-radius: var(--md-shape-corner-full, 999px) !important;
-  border: none !important;
-  opacity: 0.7 !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  opacity: 0.8 !important;
   background: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent) !important;
   color: var(--md-sys-color-on-surface) !important;
   cursor: pointer !important;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
-  transition: opacity 0.2s ease, background-color 0.2s ease, padding 0.2s ease, height 0.2s ease, font-size 0.2s ease !important;
+  transition: opacity 0.2s ease, background-color 0.2s ease !important;
 }
 #btn-lyrics-mode.lyrics-mode-btn:hover,
 #btn-lyrics-mode.lyrics-mode-btn:focus-visible {
@@ -9816,26 +9890,27 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
 }
 
 #btn-close-right-panel {
-  width: 26px !important;
-  height: 26px !important;
-  min-width: 26px !important;
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
   padding: 0 !important;
   border-radius: 50% !important;
-  border: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  opacity: 0.6 !important;
+  opacity: 0.7 !important;
   background: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent) !important;
   color: var(--md-sys-color-on-surface) !important;
   cursor: pointer !important;
   flex-shrink: 0 !important;
-  transition: opacity 0.2s ease, background-color 0.2s ease, transform 0.15s ease, width 0.2s ease, height 0.2s ease !important;
+  transition: opacity 0.2s ease, background-color 0.2s ease, transform 0.15s ease !important;
 }
 #btn-close-right-panel:hover,
 #btn-close-right-panel:focus-visible {
   opacity: 1 !important;
-  background: rgba(255, 255, 255, 0.2) !important;
+  background: rgba(255, 255, 255, 0.16) !important;
   transform: scale(1.05) !important;
 }
 #btn-close-right-panel svg {
@@ -9863,19 +9938,37 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   margin: 0 auto !important;
 }
 .right-panel.panel-compact .right-panel-header {
-  padding: 2px 2px 2px 4px !important;
-  justify-content: flex-end !important;
+  padding: 2px 4px !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
 }
 .right-panel.panel-compact .right-panel-label {
   display: none !important;
 }
 .right-panel.panel-compact .right-panel-header-actions {
-  gap: 4px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  flex-wrap: wrap !important;
+  justify-content: safe center !important;
+  gap: 6px !important;
 }
 .right-panel.panel-compact .right-panel-tool-pill {
+  flex: 0 0 auto !important;
+  width: auto !important;
   height: 25px !important;
-  padding: 1px 3px !important;
-  gap: 1px !important;
+  min-height: 25px !important;
+  padding: 2px 4px !important;
+  gap: 2px !important;
+  justify-content: safe center !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+}
+.right-panel.panel-compact .right-panel-tool-pill::-webkit-scrollbar {
+  display: none !important;
 }
 .right-panel.panel-compact .right-panel-tool-pill .lyrics-action-btn,
 .right-panel.panel-compact .lyrics-action-btn {
@@ -9886,12 +9979,12 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
 }
 .right-panel.panel-compact .right-panel-tool-pill .lyrics-action-btn svg,
 .right-panel.panel-compact .lyrics-action-btn svg {
-  width: 11px !important;
-  height: 11px !important;
+  width: 12px !important;
+  height: 12px !important;
 }
 .right-panel.panel-compact #btn-lyrics-mode.lyrics-mode-btn {
   height: 24px !important;
-  padding: 0 6px !important;
+  padding: 0 8px !important;
   font-size: 10px !important;
 }
 .right-panel.panel-compact #btn-close-right-panel {
@@ -9929,10 +10022,32 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   .right-panel-header-actions {
     gap: 4px !important;
   }
+  .right-panel-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    padding: 2px 4px !important;
+  }
+  .right-panel-header-actions {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+    flex-wrap: wrap !important;
+    justify-content: safe center !important;
+    gap: 6px !important;
+  }
   .right-panel-tool-pill {
+    flex: 0 0 auto !important;
+    width: auto !important;
     height: 25px !important;
-    padding: 1px 3px !important;
-    gap: 1px !important;
+    min-height: 25px !important;
+    padding: 2px 4px !important;
+    gap: 2px !important;
+    justify-content: safe center !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
   }
   .right-panel-tool-pill .lyrics-action-btn {
     width: 21px !important;
@@ -9941,12 +10056,12 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
     min-height: 21px !important;
   }
   .right-panel-tool-pill .lyrics-action-btn svg {
-    width: 11px !important;
-    height: 11px !important;
+    width: 12px !important;
+    height: 12px !important;
   }
   #btn-lyrics-mode.lyrics-mode-btn {
     height: 24px !important;
-    padding: 0 6px !important;
+    padding: 0 8px !important;
     font-size: 10px !important;
   }
   #btn-close-right-panel {
@@ -10031,12 +10146,13 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   font-size: calc(14px * var(--font-scale, 1)) !important;
 }
 .right-panel.panel-wide .right-panel-header-actions {
-  gap: 8px !important;
+  gap: 6px !important;
 }
 .right-panel.panel-wide .right-panel-tool-pill {
   height: 32px !important;
-  padding: 2px 6px !important;
-  gap: 3px !important;
+  min-height: 32px !important;
+  padding: 3px 6px !important;
+  gap: 2px !important;
 }
 .right-panel.panel-wide .right-panel-tool-pill .lyrics-action-btn,
 .right-panel.panel-wide .lyrics-action-btn {
@@ -10051,9 +10167,9 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   height: 14px !important;
 }
 .right-panel.panel-wide #btn-lyrics-mode.lyrics-mode-btn {
-  height: 30px !important;
-  padding: 0 14px !important;
-  font-size: calc(12px * var(--font-scale, 1)) !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  font-size: calc(11.5px * var(--font-scale, 1)) !important;
 }
 .right-panel.panel-wide #btn-close-right-panel {
   width: 30px !important;
@@ -10062,8 +10178,8 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   min-height: 30px !important;
 }
 .right-panel.panel-wide #btn-close-right-panel svg {
-  width: 14px !important;
-  height: 14px !important;
+  width: 13px !important;
+  height: 13px !important;
 }
 
 @container rightpanel (min-width: 450px) {
@@ -10100,12 +10216,13 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
     font-size: calc(14px * var(--font-scale, 1)) !important;
   }
   .right-panel-header-actions {
-    gap: 8px !important;
+    gap: 6px !important;
   }
   .right-panel-tool-pill {
     height: 32px !important;
-    padding: 2px 6px !important;
-    gap: 3px !important;
+    min-height: 32px !important;
+    padding: 3px 6px !important;
+    gap: 2px !important;
   }
   .right-panel-tool-pill .lyrics-action-btn {
     width: 27px !important;
@@ -10118,9 +10235,9 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
     height: 14px !important;
   }
   #btn-lyrics-mode.lyrics-mode-btn {
-    height: 30px !important;
-    padding: 0 14px !important;
-    font-size: calc(12px * var(--font-scale, 1)) !important;
+    height: 32px !important;
+    padding: 0 12px !important;
+    font-size: calc(11.5px * var(--font-scale, 1)) !important;
   }
   #btn-close-right-panel {
     width: 30px !important;
@@ -10129,8 +10246,67 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
     min-height: 30px !important;
   }
   #btn-close-right-panel svg {
-    width: 14px !important;
-    height: 14px !important;
+    width: 13px !important;
+    height: 13px !important;
+  }
+}
+
+/* === Narrow panel header (< 450px): two stable rows, never spills to the left === */
+@container rightpanel (max-width: 449px) {
+  .right-panel-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    padding: 2px 4px !important;
+  }
+  .right-panel-header-actions {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+    flex-wrap: wrap !important;
+    justify-content: safe center !important;
+    gap: 4px !important;
+  }
+  .right-panel-tool-pill {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 2px 4px !important;
+    gap: 2px !important;
+    justify-content: safe center !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+  }
+  .right-panel-tool-pill::-webkit-scrollbar {
+    display: none !important;
+  }
+  .right-panel-tool-pill .lyrics-action-btn {
+    width: 22px !important;
+    height: 22px !important;
+    min-width: 22px !important;
+    min-height: 22px !important;
+  }
+  .right-panel-tool-pill .lyrics-action-btn svg {
+    width: 12px !important;
+    height: 12px !important;
+  }
+  #btn-lyrics-mode.lyrics-mode-btn {
+    height: 26px !important;
+    padding: 0 8px !important;
+    font-size: 10.5px !important;
+  }
+  #btn-close-right-panel {
+    width: 26px !important;
+    height: 26px !important;
+    min-width: 26px !important;
+    min-height: 26px !important;
+  }
+  #btn-close-right-panel svg {
+    width: 12px !important;
+    height: 12px !important;
   }
 }
 
@@ -10284,7 +10460,11 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
 /* Profile overlay desktop full-page view enhancements (Edge-to-Edge like artist page) */
 .pc-profile-overlay {
   position: fixed !important;
-  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  /* Компенсация zoom на body: иначе оверлей меньше экрана */
+  width: calc(100vw / var(--app-scale, 1)) !important;
+  height: calc(100vh / var(--app-scale, 1)) !important;
   z-index: 99999 !important;
   background: var(--sl, #121316) !important;
   display: flex !important;
@@ -10321,6 +10501,32 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
 
 #profile-modal-close-icon-btn {
   display: none !important;
+}
+
+/* КРИТИЧНО (Electron): .top-nav — это drag-область окна (-webkit-app-region: drag).
+   Её прямоугольник лежит поверх верхней панели профиля, поэтому все клики по
+   «Назад / Друзья / Настройки / Выйти» превращались в перетаскивание окна,
+   а двойной клик разворачивал его на весь экран.
+   Полностью отключаем drag внутри профиля и других оверлеев. */
+#profile-overlay,
+#profile-overlay *,
+#auth-overlay,
+#auth-overlay *,
+#friends-overlay,
+#friends-overlay *,
+#other-profile-overlay,
+#other-profile-overlay * {
+  -webkit-app-region: no-drag !important;
+  app-region: no-drag !important;
+}
+
+/* Пока открыт профиль, верхняя навигация не должна перехватывать мышь */
+body.profile-open .top-nav,
+body.profile-open .titlebar,
+body.profile-open .titlebar-drag {
+  -webkit-app-region: no-drag !important;
+  app-region: no-drag !important;
+  pointer-events: none !important;
 }
 
 .hide,
@@ -11695,17 +11901,41 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   display: none;
 }
 
+/* Вертикальный ритм медиатеки: секции не липнут друг к другу */
+#view-favorites .lib-section {
+  margin-top: 26px;
+}
+
+#view-favorites .lib-section:first-of-type {
+  margin-top: 4px;
+}
+
+#view-favorites .lib-filter-tabs {
+  margin-bottom: 22px;
+}
+
+#view-favorites .view-subtitle {
+  display: none;
+}
+
 .lib-playlists-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
+  /* minmax(0,1fr) в auto-fill не даёт колонкам вылезать за контейнер
+     (было переполнение по горизонтали ~10px) */
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+  margin-bottom: 26px;
+  min-width: 0;
+}
+
+.lib-playlists-grid > * {
+  min-width: 0;
 }
 
 .lib-playlist-card {
   background: var(--md-sys-color-surface-container-low, rgba(255, 255, 255, 0.04));
   border-radius: 16px;
-  padding: 14px;
+  padding: 16px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -12095,6 +12325,1594 @@ body[data-theme-mode="light"] .update-banner-close:hover {
   }
 }
 
+/* ============================================================================
+   PROFILE — MATERIAL YOU (M3) — PC + responsive
+   Палитра берётся из applyMaterialYouPalette(): --p/--op/--pc/--opc/--scn/…
+   M3: filled / tonal / text buttons, FAB, elevated cards, shape scale,
+   state layers. Всё scoped на #profile-overlay.
+   ============================================================================ */
+
+#profile-overlay .m3p {
+  --m3-shape-xs: 8px;
+  --m3-shape-s: 12px;
+  --m3-shape-m: 16px;
+  --m3-shape-l: 20px;
+  --m3-shape-xl: 28px;
+  --m3-shape-full: 999px;
+
+  width: 100% !important;
+  max-width: 1080px !important;
+  margin: 0 auto !important;
+  padding: 28px 28px 64px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 28px !important;
+  flex: 0 0 auto !important;
+  box-sizing: border-box !important;
+  font-family: "Google Sans", Roboto, Inter, system-ui, -apple-system, sans-serif !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+/* ---------- Hero surface ---------- */
+#profile-overlay .m3p-hero {
+  position: relative !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 22px !important;
+  padding: 28px 26px 24px !important;
+  border-radius: var(--m3-shape-xl) !important;
+  background: var(--sc, #18181d) !important;
+  border: 1px solid var(--olv, rgba(255, 255, 255, 0.10)) !important;
+  overflow: hidden !important;
+  isolation: isolate !important;
+  box-sizing: border-box !important;
+}
+
+#profile-overlay .m3p-banner {
+  position: absolute !important;
+  inset: 0 0 auto 0 !important;
+  height: 190px !important;
+  background-color: var(--pc, #1a1a20) !important;
+  background-size: cover !important;
+  background-position: center 30% !important;
+  opacity: 0.6 !important;
+  z-index: -2 !important;
+  pointer-events: none !important;
+  /* Плавное растворение книзу — убирает резкую границу изображения */
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 38%, rgba(0,0,0,0.45) 70%, transparent 100%) !important;
+  mask-image: linear-gradient(180deg, #000 0%, #000 38%, rgba(0,0,0,0.45) 70%, transparent 100%) !important;
+}
+
+#profile-overlay .m3p-banner-scrim {
+  position: absolute !important;
+  inset: 0 !important;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sc, #18181d) 34%, transparent) 0%,
+    color-mix(in srgb, var(--sc, #18181d) 88%, transparent) 46%,
+    var(--sc, #18181d) 78%
+  ) !important;
+  z-index: -1 !important;
+  pointer-events: none !important;
+}
+
+/* Кнопка редактирования баннера — как на телефоне: круглый бейдж в углу баннера */
+#profile-overlay .m3p-banner-edit {
+  position: absolute !important;
+  top: 14px !important;
+  right: 14px !important;
+  width: 40px !important;
+  height: 40px !important;
+  border: 0 !important;
+  border-radius: var(--m3-shape-full) !important;
+  display: grid !important;
+  place-items: center !important;
+  background: color-mix(in srgb, var(--sc, #18181d) 62%, transparent) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  color: var(--on, #ede1d3) !important;
+  cursor: pointer !important;
+  z-index: 3 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34) !important;
+  transition: background-color 0.16s ease, transform 0.16s ease, box-shadow 0.2s ease !important;
+}
+
+#profile-overlay .m3p-banner-edit:hover {
+  background: color-mix(in srgb, var(--p, #f0c070) 22%, var(--sc, #18181d)) !important;
+  color: var(--p, #f0c070) !important;
+  transform: scale(1.06) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+#profile-overlay .m3p-banner-edit:active {
+  transform: scale(0.96) !important;
+}
+
+#profile-overlay .m3p-banner-edit .ico {
+  width: 19px !important;
+  height: 19px !important;
+}
 
 
+#profile-overlay .m3p-hero-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 22px !important;
+  min-width: 0 !important;
+}
 
+/* ---------- Avatar ---------- */
+#profile-overlay .m3p-avatar-shell {
+  position: relative !important;
+  flex: none !important;
+  width: 112px !important;
+  height: 112px !important;
+}
+
+#profile-overlay .m3p-avatar {
+  width: 112px !important;
+  height: 112px !important;
+  border-radius: var(--m3-shape-full) !important;
+  overflow: hidden !important;
+  display: grid !important;
+  place-items: center !important;
+  background: var(--pc, #1a1a20) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32), 0 4px 12px rgba(0, 0, 0, 0.28) !important;
+}
+
+#profile-overlay .m3p-avatar-img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: var(--m3-shape-full) !important;
+  display: block !important;
+}
+
+#profile-overlay .m3p-avatar-badge {
+  position: absolute !important;
+  right: -2px !important;
+  bottom: -2px !important;
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: var(--m3-shape-full) !important;
+  display: grid !important;
+  place-items: center !important;
+  background: var(--p, #f0c070) !important;
+  color: var(--op, #3e2a00) !important;
+  cursor: pointer !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+  transition: box-shadow 0.2s ease, transform 0.16s ease !important;
+  z-index: 2 !important;
+}
+
+#profile-overlay .m3p-avatar-badge:hover {
+  transform: scale(1.06) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+#profile-overlay .m3p-avatar-badge .ico {
+  width: 17px !important;
+  height: 17px !important;
+}
+
+/* ---------- Identity ---------- */
+#profile-overlay .m3p-identity {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+}
+
+#profile-overlay .m3p-eyebrow {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: var(--p, #f0c070) !important;
+  margin-bottom: 6px !important;
+}
+
+#profile-overlay .m3p-name {
+  margin: 0 !important;
+  font-size: clamp(28px, 3.2vw, 40px) !important;
+  line-height: 1.12 !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em !important;
+  color: var(--on, #ede1d3) !important;
+  max-width: 520px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#profile-overlay .m3p-handle {
+  font-size: 15px !important;
+  font-weight: 400 !important;
+  color: var(--onv, #cfc4b4) !important;
+}
+
+#profile-overlay .m3p-about {
+  margin: 10px 0 0 !important;
+  font-size: 14.5px !important;
+  line-height: 1.5 !important;
+  color: var(--onv, #cfc4b4) !important;
+  max-width: 540px !important;
+  display: none !important;
+}
+
+#profile-overlay .m3p-about:not(:empty) {
+  display: block !important;
+}
+
+/* ---------- Chips ---------- */
+#profile-overlay .m3p-chips {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+  margin-top: 14px !important;
+}
+
+#profile-overlay .m3p-chips:empty {
+  display: none !important;
+}
+
+#profile-overlay .m3p-chips .chip {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  height: 32px !important;
+  padding: 0 14px 0 12px !important;
+  border-radius: var(--m3-shape-xs) !important;
+  background: transparent !important;
+  border: 1px solid var(--ol, #998f80) !important;
+  color: var(--on, #ede1d3) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  text-decoration: none !important;
+  transition: background 0.16s ease, border-color 0.16s ease !important;
+}
+
+#profile-overlay .m3p-chips .chip:hover {
+  background: color-mix(in srgb, var(--on, #ede1d3) 8%, transparent) !important;
+  border-color: var(--onv, #cfc4b4) !important;
+}
+
+#profile-overlay .m3p-chips .chip .ico {
+  width: 16px !important;
+  height: 16px !important;
+  color: var(--p, #f0c070) !important;
+}
+
+/* ---------- Buttons ---------- */
+#profile-overlay .m3p-hero-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  flex-wrap: wrap !important;
+}
+
+#profile-overlay .m3p-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  height: 40px !important;
+  padding: 0 24px !important;
+  border-radius: var(--m3-shape-full) !important;
+  border: 0 !important;
+  font-family: inherit !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  box-sizing: border-box !important;
+  transition: box-shadow 0.2s ease, background-color 0.2s ease, transform 0.12s ease !important;
+}
+
+#profile-overlay .m3p-btn .ico {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+#profile-overlay .m3p-btn-filled {
+  background: var(--p, #f0c070) !important;
+  color: var(--op, #3e2a00) !important;
+}
+
+#profile-overlay .m3p-btn-filled:hover {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30), 0 2px 6px rgba(0, 0, 0, 0.22) !important;
+}
+
+#profile-overlay .m3p-btn-tonal {
+  background: var(--scn, #463a28) !important;
+  color: var(--oscn, #f5e3c4) !important;
+}
+
+#profile-overlay .m3p-btn-tonal:hover {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30) !important;
+}
+
+#profile-overlay .m3p-btn:active {
+  transform: scale(0.97) !important;
+}
+
+#profile-overlay .m3p-text-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: var(--m3-shape-full) !important;
+  background: transparent !important;
+  color: var(--p, #f0c070) !important;
+  font-family: inherit !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  transition: background-color 0.16s ease !important;
+}
+
+#profile-overlay .m3p-text-btn:hover {
+  background: color-mix(in srgb, var(--p, #f0c070) 12%, transparent) !important;
+}
+
+/* ---------- Grid + cards ---------- */
+#profile-overlay .m3p-grid {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px) !important;
+  gap: 24px !important;
+  align-items: start !important;
+}
+
+#profile-overlay .m3p-card {
+  background: var(--sl, #121215) !important;
+  border-radius: var(--m3-shape-l) !important;
+  border: 1px solid var(--olv, rgba(255, 255, 255, 0.08)) !important;
+  padding: 34px 22px !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+#profile-overlay .m3p-card-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin-bottom: 22px !important;
+}
+
+#profile-overlay .m3p-card-title {
+  margin: 0 !important;
+  font-size: 16px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .m3p-card-support {
+  font-size: 12px !important;
+  color: var(--onv, #cfc4b4) !important;
+  white-space: nowrap !important;
+  opacity: 0.8 !important;
+}
+
+/* ---------- Playlist grid ---------- */
+#profile-overlay #pc-user-playlists-grid.m3p-pl-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 124px)) !important;
+  justify-content: start !important;
+  gap: 4px !important;
+  margin: 0 -6px !important;
+}
+
+#profile-overlay .m3p-pl-grid .pc-playlist-card {
+  padding: 6px !important;
+  border-radius: var(--m3-shape-s) !important;
+  transition: background-color 0.16s ease !important;
+}
+
+#profile-overlay .m3p-pl-grid .pc-playlist-card:hover {
+  background: color-mix(in srgb, var(--on, #ede1d3) 8%, transparent) !important;
+  transform: none !important;
+}
+
+#profile-overlay .m3p-pl-grid .pc-pl-cover-wrap {
+  width: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  border-radius: var(--m3-shape-xs) !important;
+  background-color: var(--pc, #1a1a20) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.30) !important;
+}
+
+#profile-overlay .m3p-pl-grid .pc-pl-name {
+  margin-top: 7px !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .m3p-pl-grid .pc-pl-count {
+  font-size: 11px !important;
+  color: var(--onv, #cfc4b4) !important;
+  margin-top: 1px !important;
+  opacity: 0.85 !important;
+}
+
+/* ---------- Favourite track ---------- */
+#profile-overlay .m3p-fav-card {
+  align-self: start !important;
+  height: fit-content !important;
+}
+
+#profile-overlay .m3p-fav {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 12px !important;
+  border-radius: var(--m3-shape-m) !important;
+  background: var(--sc, #18181d) !important;
+  cursor: pointer !important;
+  transition: background-color 0.16s ease !important;
+}
+
+#profile-overlay .m3p-fav:hover {
+  background: var(--sch, #222228) !important;
+}
+
+#profile-overlay .m3p-fab {
+  width: 48px !important;
+  height: 48px !important;
+  flex: none !important;
+  border-radius: var(--m3-shape-m) !important;
+  border: 0 !important;
+  display: grid !important;
+  place-items: center !important;
+  background: var(--pc, #1a1a20) !important;
+  color: var(--opc, #ffe0a8) !important;
+  cursor: pointer !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30), 0 4px 8px rgba(0, 0, 0, 0.24) !important;
+  transition: box-shadow 0.2s ease, transform 0.16s ease !important;
+}
+
+#profile-overlay .m3p-fab:hover {
+  transform: scale(1.04) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36), 0 6px 12px rgba(0, 0, 0, 0.28) !important;
+}
+
+#profile-overlay .m3p-fav-meta {
+  min-width: 0 !important;
+  flex: 1 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 1px !important;
+}
+
+#profile-overlay .m3p-fav-title {
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  color: var(--on, #ede1d3) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#profile-overlay .m3p-fav-artist {
+  font-size: 12.5px !important;
+  color: var(--onv, #cfc4b4) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#profile-overlay .m3p-fav-cover {
+  width: 52px !important;
+  height: 52px !important;
+  flex: none !important;
+  border-radius: var(--m3-shape-xs) !important;
+  object-fit: cover !important;
+}
+
+#profile-overlay .m3p-progress {
+  height: 3px !important;
+  margin-top: 8px !important;
+  border-radius: var(--m3-shape-full) !important;
+  background: color-mix(in srgb, var(--on, #ede1d3) 14%, transparent) !important;
+  overflow: hidden !important;
+  display: none !important;
+}
+
+#profile-overlay .m3p-progress i {
+  display: block !important;
+  height: 100% !important;
+  background: var(--p, #f0c070) !important;
+  border-radius: var(--m3-shape-full) !important;
+}
+
+#profile-overlay .m3p-fav[style*="display: none"],
+#profile-overlay .m3p-fav[style*="display:none"] {
+  display: none !important;
+}
+
+#profile-overlay #profile-fav-track-empty[style*="display: none"],
+#profile-overlay #profile-fav-track-empty[style*="display:none"] {
+  display: none !important;
+}
+
+#profile-overlay #profile-fav-track-empty {
+  display: grid !important;
+  place-items: center !important;
+  padding: 24px 16px !important;
+  border-radius: var(--m3-shape-m) !important;
+  border: 1px dashed var(--ol, #998f80) !important;
+  background: transparent !important;
+  color: var(--onv, #cfc4b4) !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  text-align: center !important;
+}
+
+/* ---------- Top bar (M3 small app bar) ---------- */
+#profile-overlay .pv-topbar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 14px !important;
+  padding: 14px 28px 8px !important;
+  max-width: 1080px !important;
+  width: 100% !important;
+  margin: 0 auto !important;
+  box-sizing: border-box !important;
+  flex-wrap: wrap !important;
+}
+
+#profile-overlay .pv-topbar-left {
+  display: flex !important;
+  align-items: center !important;
+  gap: 14px !important;
+  min-width: 0 !important;
+}
+
+#profile-overlay .pv-topbar-back {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  height: 40px !important;
+  padding: 0 18px 0 14px !important;
+  border-radius: var(--m3-shape-full) !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--onv, #cfc4b4) !important;
+  font-family: inherit !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  transition: background-color 0.16s ease, color 0.16s ease !important;
+}
+
+#profile-overlay .pv-topbar-back:hover {
+  background: color-mix(in srgb, var(--on, #ede1d3) 8%, transparent) !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .pv-topbar-back .ico {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+#profile-overlay .pv-brand {
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.28em !important;
+  color: var(--p, #f0c070) !important;
+  opacity: 0.9 !important;
+  white-space: nowrap !important;
+}
+
+#profile-overlay .pv-topbar-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-wrap: wrap !important;
+}
+
+#profile-overlay .pv-topbar-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  height: 40px !important;
+  padding: 0 16px !important;
+  border-radius: var(--m3-shape-full) !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--onv, #cfc4b4) !important;
+  font-family: inherit !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  transition: background-color 0.16s ease, color 0.16s ease !important;
+}
+
+#profile-overlay .pv-topbar-btn:hover {
+  background: color-mix(in srgb, var(--on, #ede1d3) 8%, transparent) !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .pv-topbar-btn .ico {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+#profile-overlay .pv-topbar-danger {
+  color: var(--p, #f0c070) !important;
+}
+
+#profile-overlay .pv-topbar-danger:hover {
+  background: color-mix(in srgb, var(--p, #f0c070) 12%, transparent) !important;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 860px) {
+  #profile-overlay .m3p-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  #profile-overlay .m3p-fav-card {
+    max-width: 520px !important;
+  }
+}
+
+@media (max-width: 900px) {
+  #profile-overlay .pv-topbar {
+    padding: 12px 16px 6px !important;
+  }
+  #profile-overlay .pv-brand {
+    display: none !important;
+  }
+}
+
+@media (max-width: 760px) {
+  #profile-overlay .m3p {
+    padding: 18px 14px 48px !important;
+    gap: 18px !important;
+  }
+  #profile-overlay .m3p-hero {
+    padding: 20px 18px 18px !important;
+  }
+  #profile-overlay .m3p-hero-row {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 14px !important;
+  }
+  #profile-overlay .m3p-avatar-shell,
+  #profile-overlay .m3p-avatar {
+    width: 88px !important;
+    height: 88px !important;
+  }
+  #profile-overlay .m3p-avatar-badge {
+    width: 32px !important;
+    height: 32px !important;
+  }
+  #profile-overlay .m3p-name {
+    white-space: normal !important;
+  }
+  #profile-overlay .m3p-hero-actions {
+    width: 100% !important;
+  }
+  #profile-overlay .m3p-hero-actions .m3p-btn {
+    flex: 1 1 auto !important;
+  }
+  #profile-overlay #pc-user-playlists-grid.m3p-pl-grid {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)) !important;
+    justify-content: stretch !important;
+  }
+  #profile-overlay .pv-topbar {
+    gap: 8px !important;
+    flex-wrap: nowrap !important;
+  }
+  #profile-overlay .pv-topbar-back span {
+    display: none !important;
+  }
+  #profile-overlay .pv-topbar-actions {
+    flex: 1 1 auto !important;
+    justify-content: flex-end !important;
+    flex-wrap: nowrap !important;
+  }
+  #profile-overlay .pv-topbar-btn {
+    width: 40px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+  }
+  #profile-overlay .pv-topbar-btn span {
+    display: none !important;
+  }
+}
+
+/* ============================================================================
+   PROFILE EDIT VIEW — MATERIAL YOU (M3) — #profile-v2.pv2
+   Токены: --p/--op/--on/--onv/--ol/--scn/--sl/--sc
+   ============================================================================ */
+
+#profile-overlay #profile-v2.pv2 {
+  --m3-shape-xs: 8px;
+  --m3-shape-s: 12px;
+  --m3-shape-m: 16px;
+  --m3-shape-l: 20px;
+  --m3-shape-xl: 24px;
+  --m3-shape-full: 999px;
+
+  width: 100% !important;
+  max-width: 720px !important;
+  margin: 0 auto !important;
+  padding: 22px 28px 64px !important;
+  flex: 0 0 auto !important;
+  box-sizing: border-box !important;
+  font-family: "Google Sans", Roboto, Inter, system-ui, -apple-system, sans-serif !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+/* ---------- Header ---------- */
+#profile-overlay .pv2-head {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+  margin-bottom: 20px !important;
+}
+
+#profile-overlay .pv2-back {
+  align-self: flex-start !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  height: 40px !important;
+  padding: 0 18px 0 14px !important;
+  border-radius: var(--m3-shape-full) !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--onv, #cfc4b4) !important;
+  font-family: inherit !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  transition: background-color 0.16s ease, color 0.16s ease !important;
+}
+
+#profile-overlay .pv2-back:hover {
+  background: color-mix(in srgb, var(--on, #ede1d3) 8%, transparent) !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .pv2-back .ico {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+#profile-overlay .pv2-title {
+  margin: 0 !important;
+  font-size: clamp(24px, 3vw, 30px) !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em !important;
+  color: var(--on, #ede1d3) !important;
+  line-height: 1.16 !important;
+}
+
+/* ---------- Stack + cards ---------- */
+#profile-overlay .pv2-stack {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+}
+
+#profile-overlay .pv2-card {
+  background: var(--sl, #121215) !important;
+  border-radius: var(--m3-shape-xl) !important;
+  border: 1px solid var(--olv, rgba(255, 255, 255, 0.08)) !important;
+  padding: 20px !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+#profile-overlay .pv2-card-head {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 12px !important;
+  margin-bottom: 16px !important;
+}
+
+#profile-overlay .pv2-import-icon {
+  width: 36px !important;
+  height: 36px !important;
+  flex: none !important;
+  border-radius: var(--m3-shape-s) !important;
+  display: grid !important;
+  place-items: center !important;
+  background: color-mix(in srgb, #1ED760 14%, transparent) !important;
+  color: #1ED760 !important;
+}
+
+#profile-overlay .pv2-import-icon svg {
+  width: 20px !important;
+  height: 20px !important;
+  stroke: none !important;
+  fill: currentColor !important;
+}
+
+#profile-overlay .pv2-card-title {
+  margin: 0 !important;
+  font-size: 16px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .pv2-card-desc {
+  margin: 4px 0 0 !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  color: var(--onv, #cfc4b4) !important;
+}
+
+#profile-overlay .pv2-mb {
+  margin-bottom: 14px !important;
+}
+
+#profile-overlay .pv2-inline {
+  display: flex !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+
+/* ---------- M3 text fields (filled) ---------- */
+#profile-overlay .pv2-inp {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 52px !important;
+  padding: 0 16px !important;
+  border-radius: var(--m3-shape-xs) var(--m3-shape-xs) 0 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--ol, #998f80) !important;
+  background: var(--sc, #18181d) !important;
+  color: var(--on, #ede1d3) !important;
+  font-family: inherit !important;
+  font-size: 15px !important;
+  outline: none !important;
+  box-sizing: border-box !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease !important;
+}
+
+#profile-overlay .pv2-inp::placeholder {
+  color: color-mix(in srgb, var(--onv, #cfc4b4) 70%, transparent) !important;
+}
+
+#profile-overlay .pv2-inp:hover {
+  background: var(--sch, #222228) !important;
+}
+
+#profile-overlay .pv2-inp:focus,
+#profile-overlay .pv2-inp:focus-visible {
+  border-bottom: 2px solid var(--p, #f0c070) !important;
+  background: var(--sch, #222228) !important;
+}
+
+#profile-overlay .pv2-textarea {
+  height: auto !important;
+  min-height: 104px !important;
+  padding: 14px 16px !important;
+  line-height: 1.5 !important;
+  resize: vertical !important;
+  border-radius: var(--m3-shape-xs) !important;
+}
+
+#profile-overlay .pv2-prefixed {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+#profile-overlay .pv2-prefix {
+  position: absolute !important;
+  left: 16px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  color: var(--onv, #cfc4b4) !important;
+  font-size: 15px !important;
+  line-height: 1 !important;
+  pointer-events: none !important;
+}
+
+#profile-overlay .pv2-inp-prefixed {
+  padding-left: 34px !important;
+}
+
+#profile-overlay .pv2-inline .pv2-inp {
+  flex: 1 1 220px !important;
+  width: auto !important;
+}
+
+/* ---------- M3 buttons ---------- */
+#profile-overlay .pv2-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  height: 40px !important;
+  padding: 0 24px !important;
+  border-radius: var(--m3-shape-full) !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--p, #f0c070) !important;
+  font-family: inherit !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  text-decoration: none !important;
+  box-sizing: border-box !important;
+  transition: background-color 0.16s ease, box-shadow 0.2s ease, transform 0.12s ease !important;
+}
+
+#profile-overlay .pv2-btn:hover {
+  background: color-mix(in srgb, var(--p, #f0c070) 10%, transparent) !important;
+}
+
+#profile-overlay .pv2-btn:active {
+  transform: scale(0.97) !important;
+}
+
+#profile-overlay .pv2-btn-primary {
+  background: var(--p, #f0c070) !important;
+  color: var(--op, #3e2a00) !important;
+}
+
+#profile-overlay .pv2-btn-primary:hover {
+  background: var(--p, #f0c070) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30), 0 2px 6px rgba(0, 0, 0, 0.22) !important;
+}
+
+#profile-overlay .pv2-btn-ghost {
+  color: var(--onv, #cfc4b4) !important;
+}
+
+#profile-overlay .pv2-btn-ghost:hover {
+  background: color-mix(in srgb, var(--on, #ede1d3) 8%, transparent) !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .pv2-btn-sm {
+  height: 32px !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+}
+
+#profile-overlay .pv2-btn-wide {
+  min-width: 140px !important;
+}
+
+#profile-overlay .pv2-btn .ico {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+/* ---------- Avatar row ---------- */
+#profile-overlay .pv2-avatar-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 18px !important;
+  flex-wrap: wrap !important;
+}
+
+#profile-overlay .pv2-avatar-edit-wrap {
+  width: 84px !important;
+  height: 84px !important;
+  flex: none !important;
+  border-radius: var(--m3-shape-full) !important;
+  overflow: hidden !important;
+  background: var(--pc, #1a1a20) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30) !important;
+}
+
+#profile-overlay .pv2-avatar-edit {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: var(--m3-shape-full) !important;
+  display: block !important;
+}
+
+#profile-overlay .pv2-avatar-meta {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+}
+
+#profile-overlay .pv2-avatar-label {
+  font-size: 15px !important;
+  font-weight: 500 !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .pv2-avatar-meta .pv2-card-desc {
+  margin: 0 0 4px !important;
+}
+
+#profile-overlay .pv2-avatar-meta .pv2-btn {
+  height: 34px !important;
+  padding: 0 16px !important;
+  font-size: 13px !important;
+  background: var(--scn, #463a28) !important;
+  color: var(--oscn, #f5e3c4) !important;
+}
+
+/* ---------- Fields ---------- */
+#profile-overlay .pv2-fields {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 18px !important;
+  margin-top: 22px !important;
+}
+
+#profile-overlay .pv2-field {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+
+#profile-overlay .pv2-field-head {
+  display: flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+}
+
+#profile-overlay .pv2-label {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  color: var(--onv, #cfc4b4) !important;
+}
+
+#profile-overlay .pv2-count {
+  font-size: 11.5px !important;
+  color: color-mix(in srgb, var(--onv, #cfc4b4) 70%, transparent) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* ---------- Integrations ---------- */
+#profile-overlay .pv2-int-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+
+#profile-overlay .pv2-int-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 4px 4px 4px 14px !important;
+  border-radius: var(--m3-shape-s) !important;
+  background: var(--sc, #18181d) !important;
+  transition: background-color 0.16s ease !important;
+}
+
+#profile-overlay .pv2-int-row:focus-within {
+  background: var(--sch, #222228) !important;
+}
+
+#profile-overlay .pv2-int-lead {
+  display: grid !important;
+  place-items: center !important;
+  flex: none !important;
+}
+
+#profile-overlay .pv2-int-lead .ico {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+#profile-overlay .pv2-int-name {
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: var(--onv, #cfc4b4) !important;
+  width: 86px !important;
+  flex: none !important;
+}
+
+#profile-overlay .pv2-int-inp {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  height: 44px !important;
+  padding: 0 12px 0 4px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--on, #ede1d3) !important;
+  font-family: inherit !important;
+  font-size: 14.5px !important;
+  outline: none !important;
+}
+
+#profile-overlay .pv2-int-inp::placeholder {
+  color: color-mix(in srgb, var(--onv, #cfc4b4) 65%, transparent) !important;
+}
+
+/* ---------- Pinned track ---------- */
+#profile-overlay .pv2-pin-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  flex-wrap: wrap !important;
+  margin-bottom: 14px !important;
+}
+
+#profile-overlay .pv2-pin-actions {
+  display: flex !important;
+  gap: 4px !important;
+  flex-wrap: wrap !important;
+}
+
+#profile-overlay #profile-pinslot .card2 {
+  background: var(--sc, #18181d) !important;
+  border: 0 !important;
+  border-radius: var(--m3-shape-m) !important;
+  padding: 12px !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#profile-overlay .pv2-hint {
+  margin-top: 8px !important;
+  font-size: 12.5px !important;
+  color: var(--onv, #cfc4b4) !important;
+}
+
+#profile-overlay .pv2-hint:empty {
+  display: none !important;
+}
+
+/* ---------- Footer ---------- */
+#profile-overlay .pv2-footer {
+  display: flex !important;
+  justify-content: flex-end !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+  padding-top: 6px !important;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 760px) {
+  #profile-overlay #profile-v2.pv2 {
+    padding: 16px 14px 48px !important;
+  }
+  #profile-overlay .pv2-card {
+    padding: 16px !important;
+  }
+  #profile-overlay .pv2-inline .pv2-inp {
+    flex: 1 1 100% !important;
+  }
+  #profile-overlay .pv2-inline .pv2-btn {
+    width: 100% !important;
+  }
+  #profile-overlay .pv2-footer {
+    flex-direction: column-reverse !important;
+  }
+  #profile-overlay .pv2-footer .pv2-btn {
+    width: 100% !important;
+  }
+  #profile-overlay .pv2-int-name {
+    width: 68px !important;
+  }
+}
+
+/* ============================================================================
+   FRIENDS — MATERIAL YOU (M3)
+   Аватарки в M3-форме: squircle (superellipse-подобная) + круглая.
+   Токены те же, что у профиля (--p/--on/--onv/--sc/--scn/...).
+   ============================================================================ */
+
+#friends-overlay.m3f-overlay {
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 24px !important;
+  background: color-mix(in srgb, var(--s, #0c0c0e) 78%, transparent) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  box-sizing: border-box !important;
+}
+
+#friends-overlay .m3f-sheet {
+  width: 100% !important;
+  max-width: 520px !important;
+  max-height: 88vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: var(--sc, #18181d) !important;
+  border: 1px solid var(--olv, rgba(255, 255, 255, 0.10)) !important;
+  border-radius: 28px !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.32) !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+  font-family: "Google Sans", Roboto, Inter, system-ui, -apple-system, sans-serif !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+/* ---------- M3 app bar ---------- */
+#friends-overlay .m3f-appbar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 14px !important;
+  padding: 18px 20px 14px !important;
+  flex: none !important;
+}
+
+#friends-overlay .m3f-icon-btn {
+  width: 40px !important;
+  height: 40px !important;
+  flex: none !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  display: grid !important;
+  place-items: center !important;
+  background: transparent !important;
+  color: var(--onv, #cfc4b4) !important;
+  cursor: pointer !important;
+  transition: background-color 0.16s ease, color 0.16s ease !important;
+}
+
+#friends-overlay .m3f-icon-btn:hover {
+  background: color-mix(in srgb, var(--on, #ede1d3) 10%, transparent) !important;
+  color: var(--on, #ede1d3) !important;
+}
+
+#friends-overlay .m3f-icon-btn .ico {
+  width: 20px !important;
+  height: 20px !important;
+}
+
+#friends-overlay .m3f-titles {
+  min-width: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 1px !important;
+}
+
+#friends-overlay .m3f-title {
+  margin: 0 !important;
+  font-size: 21px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em !important;
+  color: var(--on, #ede1d3) !important;
+  line-height: 1.2 !important;
+}
+
+#friends-overlay .m3f-subtitle {
+  font-size: 12.5px !important;
+  color: var(--onv, #cfc4b4) !important;
+  opacity: 0.85 !important;
+}
+
+/* ---------- Body ---------- */
+#friends-overlay .m3f-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 16px !important;
+  padding: 0 20px 24px !important;
+  box-sizing: border-box !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--schh, #2c2c34) transparent !important;
+}
+
+#friends-overlay .m3f-card {
+  background: var(--sl, #121215) !important;
+  border: 1px solid var(--olv, rgba(255, 255, 255, 0.07)) !important;
+  border-radius: 20px !important;
+  padding: 16px !important;
+  box-sizing: border-box !important;
+}
+
+#friends-overlay .m3f-card-title {
+  margin: 0 0 12px !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.02em !important;
+  color: var(--onv, #cfc4b4) !important;
+  text-transform: uppercase !important;
+}
+
+/* ---------- M3 filled search field ---------- */
+#friends-overlay .m3f-search {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+#friends-overlay .m3f-search-icon {
+  position: absolute !important;
+  left: 14px !important;
+  width: 18px !important;
+  height: 18px !important;
+  color: var(--onv, #cfc4b4) !important;
+  pointer-events: none !important;
+  z-index: 1 !important;
+}
+
+#friends-overlay .m3f-input {
+  width: 100% !important;
+  height: 48px !important;
+  padding: 0 16px 0 42px !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--ol, #998f80) !important;
+  border-radius: 12px 12px 0 0 !important;
+  background: var(--sc, #18181d) !important;
+  color: var(--on, #ede1d3) !important;
+  font-family: inherit !important;
+  font-size: 14.5px !important;
+  outline: none !important;
+  box-sizing: border-box !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease !important;
+}
+
+#friends-overlay .m3f-input::placeholder {
+  color: color-mix(in srgb, var(--onv, #cfc4b4) 68%, transparent) !important;
+}
+
+#friends-overlay .m3f-input:focus {
+  background: var(--sch, #222228) !important;
+  border-bottom: 2px solid var(--p, #f0c070) !important;
+}
+
+#friends-overlay .m3f-results {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  margin-top: 10px !important;
+}
+
+#friends-overlay .m3f-results:empty {
+  display: none !important;
+}
+
+/* ---------- Friends list ---------- */
+#friends-overlay .m3f-friends {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr)) !important;
+  gap: 6px !important;
+  margin: 0 -6px !important;
+}
+
+#friends-overlay .m3f-empty {
+  grid-column: 1 / -1 !important;
+  padding: 22px 12px !important;
+  text-align: center !important;
+  font-size: 13px !important;
+  color: var(--onv, #cfc4b4) !important;
+  opacity: 0.8 !important;
+}
+
+/* ---------- M3 avatar card (squircle) ---------- */
+#friends-overlay .pc-friend-chip {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 10px 6px 12px !important;
+  border-radius: 16px !important;
+  cursor: pointer !important;
+  transition: background-color 0.16s ease, transform 0.16s ease !important;
+}
+
+#friends-overlay .pc-friend-chip:hover {
+  background: color-mix(in srgb, var(--on, #ede1d3) 8%, transparent) !important;
+}
+
+#friends-overlay .pc-friend-chip:active {
+  transform: scale(0.97) !important;
+}
+
+/* M3 форма: squircle через border-radius с разными осями + мягкая тень */
+#friends-overlay .pc-friend-ava-shell {
+  position: relative !important;
+  width: 60px !important;
+  height: 60px !important;
+  flex: none !important;
+  border-radius: 20px !important; /* M3 "squircle"-подобная форма */
+  overflow: visible !important;
+  background: var(--pc, #1a1a20) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32) !important;
+  transition: border-radius 0.22s ease, box-shadow 0.22s ease, transform 0.18s ease !important;
+}
+
+#friends-overlay .pc-friend-chip:hover .pc-friend-ava-shell {
+  border-radius: 999px !important; /* превращается в круг — M3 motion */
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42) !important;
+  transform: scale(1.05) !important;
+}
+
+#friends-overlay .pc-friend-ava-shell img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: inherit !important;
+  display: block !important;
+}
+
+/* Индикатор «онлайн» — M3 badge */
+#friends-overlay .pc-friend-dot {
+  position: absolute !important;
+  right: -1px !important;
+  bottom: -1px !important;
+  width: 14px !important;
+  height: 14px !important;
+  border-radius: 999px !important;
+  background: #4ade80 !important;
+  border: 2.5px solid var(--sl, #121215) !important;
+  box-sizing: border-box !important;
+}
+
+#friends-overlay .pc-friend-chip-name {
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  color: var(--on, #ede1d3) !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  text-align: center !important;
+}
+
+/* ---------- Результаты поиска в M3-стиле ---------- */
+#friends-overlay .pc-search-result-item {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 10px 12px !important;
+  background: var(--sc, #18181d) !important;
+  border: 1px solid var(--olv, rgba(255, 255, 255, 0.06)) !important;
+  border-radius: 16px !important;
+  cursor: pointer !important;
+  transition: background-color 0.16s ease !important;
+  margin-bottom: 0 !important;
+}
+
+#friends-overlay .pc-search-result-item:hover {
+  background: var(--sch, #222228) !important;
+}
+
+#friends-overlay .pc-btn-publish {
+  font-size: 12px !important;
+  padding: 7px 15px !important;
+  font-weight: 500 !important;
+  background: var(--scn, #463a28) !important;
+  color: var(--oscn, #f5e3c4) !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  cursor: pointer !important;
+  transition: box-shadow 0.2s ease !important;
+}
+
+#friends-overlay .pc-btn-publish:hover {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 560px) {
+  #friends-overlay.m3f-overlay {
+    padding: 10px !important;
+    align-items: flex-end !important;
+  }
+  #friends-overlay .m3f-sheet {
+    max-height: 92vh !important;
+    border-radius: 24px 24px 20px 20px !important;
+  }
+  #friends-overlay .m3f-body {
+    padding: 0 14px 20px !important;
+  }
+  #friends-overlay .m3f-appbar {
+    padding: 16px 14px 12px !important;
+  }
+  #friends-overlay .m3f-friends {
+    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)) !important;
+  }
+  #friends-overlay .pc-friend-ava-shell {
+    width: 52px !important;
+    height: 52px !important;
+    border-radius: 17px !important;
+  }
+}
+
+/* ============================================================================
+   TRACK ROW COVERS — фикс обложек в медиатеке
+   Проблемы, которые решаем:
+   1) при ошибке загрузки обложка просто исчезала (visibility:hidden) → пустое место;
+   2) у включённого трека появлялась чёрная рамка вокруг обложки;
+   3) фон под обложкой не подставлялся.
+   ============================================================================ */
+
+.track-row-thumb-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-corner-m, 12px);
+  overflow: hidden;
+  /* страховка от «чёрной рамки»: фон всегда цвета обложки, не чёрный */
+  background-clip: padding-box;
+  background: var(--md-sys-color-surface-container-high, #2a2a30);
+  /* никаких рамок/обводок — только мягкая тень */
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  isolation: isolate;
+}
+
+.track-row-thumb-wrap::before {
+  /* плейсхолдер-иконка видна, пока грузится или если загрузка не удалась */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--md-sys-color-surface-container-high, #2a2a30);
+  background-image: none;
+  z-index: 0;
+}
+
+.track-row-thumb-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--md-sys-color-on-surface-variant, #9a9aa4);
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.track-row-thumb-fallback svg {
+  width: 20px;
+  height: 20px;
+}
+
+.track-row-thumb {
+  position: relative;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  border-radius: inherit;
+  display: block;
+  background: transparent;
+  /* Убираем чёрную рамку у активного трека и любые обводки */
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  /* YouTube-миниатюры часто с чёрными полосами по краям (letterbox).
+     Небольшой overscale обрезает эти полосы — обложка заполняет квадрат. */
+  object-fit: cover;
+  transform: scale(1.14);
+  transform-origin: center;
+}
+
+/* Если картинка не загрузилась — прячем img, остаётся плейсхолдер */
+.track-row-thumb.is-failed,
+.track-row-thumb[src=""] {
+  opacity: 0;
+}
+
+/* Убираем рамки/обводки у строки и обложки в состоянии playing */
+.track-row.playing .track-row-thumb,
+.track-row.playing .track-row-thumb-wrap,
+.track-row:hover .track-row-thumb,
+.track-row:hover .track-row-thumb-wrap {
+  border: 0 !important;
+  outline: 0 !important;
+}
+
+/* Цветной фон под обложкой активного трека — подставляется из цвета обложки */
+.track-row.playing .track-row-thumb-wrap {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary, #fff) 55%, transparent) !important;
+}
