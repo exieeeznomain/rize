@@ -1214,7 +1214,6 @@
     const updatedAt = window.firebase.firestore.FieldValue.serverTimestamp();
     const batch = state.db.batch();
     batch.set(syncRef(user.uid, 'settings'), { value: settings || {}, updatedAt }, { merge: true });
-    const playlists = effectivePlaylists;
     batch.set(syncRef(user.uid, 'library'), { playlists: playlists, updatedAt });
     batch.set(syncRef(user.uid, 'history'), { history: effectiveHistory, updatedAt }, { merge: true });
 
@@ -1776,7 +1775,7 @@
       } else {
         slot.innerHTML = `
           <div class="card2 p-4 text-center text-sm text-[#8E8E96]">
-            Трек не закреплён. Нажмите «Поставить текущий трек» для закрепления.
+            Любимый трек не выбран. Нажмите «Поставить текущий трек».
           </div>
         `;
       }
@@ -1836,26 +1835,6 @@
     }
   }
 
-    refreshProfileEditUi();
-
-    const v1 = document.getElementById('profile-v1');
-    const v2 = document.getElementById('profile-v2');
-    if (v1 && v2) {
-      v1.classList.add('hide');
-      v1.style.setProperty('display', 'none', 'important');
-      v2.classList.remove('hide');
-      v2.style.setProperty('display', 'block', 'important');
-    }
-    const scrollBody = document.getElementById('profile-scroll-body');
-    if (scrollBody) {
-      if (jumpToPin) {
-        const slot = document.getElementById('profile-pinslot');
-        if (slot) slot.scrollIntoView({ block: 'center' });
-      } else {
-        scrollBody.scrollTop = 0;
-      }
-    }
-  }
 
   function closeProfileEditMode() {
     const profile = getProfile() || {};
@@ -1882,11 +1861,15 @@
       overlay.style.display = 'flex';
       overlay.style.zIndex = '99999';
     }
+    // Отключаем drag-область верхней навигации, иначе она перехватывает
+    // клики по кнопкам «Назад / Друзья / Настройки / Выйти».
+    document.body.classList.add('profile-open');
   }
 
   function closeProfile() {
     const overlay = document.getElementById('profile-overlay');
     if (overlay) overlay.style.display = 'none';
+    document.body.classList.remove('profile-open');
   }
 
   function openFriendsModal() {
@@ -2139,7 +2122,7 @@
           emptyEl = document.createElement('div');
           emptyEl.id = 'profile-fav-track-empty';
           emptyEl.className = 'card2 grid place-items-center px-4 py-8 text-center text-sm text-[#8E8E96]';
-          emptyEl.innerHTML = 'Трек не закреплён.<br>Выберите его в режиме редактирования.';
+          emptyEl.innerHTML = 'Любимый трек не выбран.<br>Выберите его в режиме редактирования.';
           sec.appendChild(emptyEl);
         }
         emptyEl.style.display = 'grid';
@@ -2274,13 +2257,52 @@
         const plId = card.getAttribute('data-pl-id');
         const plName = card.getAttribute('data-pl');
         card.addEventListener('click', () => {
+          // Сначала открываем нужный экран, и только потом закрываем профиль:
+          // иначе при неудаче пользователь остаётся в медиатеке.
+          const isFavorites =
+            plId === 'favorites' ||
+            plName === 'Избранное' ||
+            plName === 'Любимые треки' ||
+            plName === 'favorites';
+
+          if (isFavorites) {
+            closeProfile();
+            if (typeof window.switchView === 'function') window.switchView('favorites');
+            const favTab = document.querySelector('[data-lib-tab="favorites"]');
+            if (favTab) favTab.click();
+            return;
+          }
+
+          // Пытаемся открыть детальный вид плейлиста по id, затем по имени.
+          const openById = () => {
+            if (typeof window.openPlaylistDetail !== 'function' || !plId) return false;
+            try {
+              window.openPlaylistDetail(plId);
+            } catch (e) {
+              return false;
+            }
+            return window.state?.currentPlaylistId === plId;
+          };
+
+          const openByName = () => {
+            if (typeof window.openPlaylist !== 'function') return false;
+            try {
+              window.openPlaylist(plName || plId);
+            } catch (e) {
+              return false;
+            }
+            return Boolean(window.state?.currentPlaylistId);
+          };
+
+          const ok = openById() || openByName();
           closeProfile();
-          if (plId === 'favorites' && typeof window.switchView === 'function') {
-            window.switchView('favorites');
-          } else if (typeof window.openPlaylistDetail === 'function' && plId && plId !== plName) {
-            window.openPlaylistDetail(plId);
-          } else if (typeof window.openPlaylist === 'function') {
-            window.openPlaylist(plName || plId);
+
+          // Если открыть не удалось — не оставляем пользователя в пустоте.
+          if (!ok) {
+            if (typeof window.showToast === 'function') {
+              window.showToast('Не удалось открыть плейлист «' + (plName || '') + '»');
+            }
+            if (typeof window.switchView === 'function') window.switchView('favorites');
           }
         });
 
@@ -2481,7 +2503,7 @@
       if (e.target.closest('#pinadd')) {
         const selectable = getAllSelectableTracks();
         showProfileModal(`
-          <h3>Закрепить трек</h3>
+          <h3>Выбрать любимый трек</h3>
           <div style="display:flex; flex-direction:column; gap:6px; max-height:60vh; overflow-y:auto;">
             ${selectable.map((t, idx) => `
               <div class="opt" data-track-idx="${idx}">
@@ -2576,6 +2598,12 @@
       }
     };
     document.getElementById('profile-banner-file-input')?.addEventListener('change', handleBannerFileChange);
+
+    // Кнопка-бейдж на баннере: открывает выбор файла (как в мобильной версии)
+    document.getElementById('profile-banner-edit-btn')?.addEventListener('click', () => {
+      const input = document.getElementById('profile-banner-file-input');
+      if (input) input.click();
+    });
     document.getElementById('page-profile-banner-file-input')?.addEventListener('change', handleBannerFileChange);
 
     // Banner clear handlers
@@ -2915,14 +2943,29 @@
 
     document.getElementById('profile-settings-btn')?.addEventListener('click', () => {
       closeProfile();
-      if (typeof window.openSettings === 'function') {
-        window.openSettings();
-      } else if (typeof window.toggleSettingsOverlay === 'function') {
-        window.toggleSettingsOverlay();
-      } else {
-        document.getElementById('nav-settings-btn')?.click();
+      // Настройки в этом приложении — это экран #view-settings (не модалка settings-overlay),
+      // поэтому открываем его через switchView, иначе клик молча ничего не делает.
+      let opened = false;
+      if (typeof window.switchView === 'function') {
+        try {
+          window.switchView('settings');
+          opened = !!document
+            .getElementById('view-settings')
+            ?.classList.contains('active');
+        } catch (e) {
+          opened = false;
+        }
       }
-      if (typeof window.showSettingsCategory === 'function') {
+      if (!opened) {
+        const navBtn = document.getElementById('nav-settings');
+        if (navBtn) {
+          navBtn.click();
+          opened = !!document
+            .getElementById('view-settings')
+            ?.classList.contains('active');
+        }
+      }
+      if (opened && typeof window.showSettingsCategory === 'function') {
         window.showSettingsCategory('profile');
       }
     });
