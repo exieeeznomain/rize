@@ -11827,13 +11827,13 @@ body.profile-open .titlebar-drag {
   display: flex !important;
   align-items: center !important;
   gap: 16px !important;
-  background: var(--md-sys-color-surface-container-low, rgba(255, 255, 255, 0.04)) !important;
-  border: 1px solid var(--md-sys-color-outline-variant, rgba(255, 255, 255, 0.08)) !important;
-  border-radius: 18px !important;
-  padding: 12px 16px !important;
+  background: var(--pin-bg, linear-gradient(135deg, rgba(30, 58, 95, 0.85) 0%, rgba(18, 32, 54, 0.75) 45%, rgba(10, 16, 26, 0.95) 100%)) !important;
+  border: 1px solid var(--md-sys-color-outline-variant, rgba(255, 255, 255, 0.12)) !important;
+  border-radius: 20px !important;
+  padding: 14px 18px !important;
   position: relative !important;
   overflow: hidden !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
   transition: all 0.2s ease !important;
   cursor: pointer !important;
   width: 100% !important;
@@ -11841,9 +11841,10 @@ body.profile-open .titlebar-drag {
 }
 
 .pc-fav-track-row:hover {
-  background: var(--md-sys-color-surface-container-high, rgba(255, 255, 255, 0.08)) !important;
-  border-color: var(--md-sys-color-outline, rgba(255, 255, 255, 0.15)) !important;
-  transform: translateY(-1px) !important;
+  background: var(--pin-bg, linear-gradient(135deg, rgba(38, 70, 112, 0.9) 0%, rgba(24, 42, 70, 0.8) 45%, rgba(12, 18, 30, 0.95) 100%)) !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
 }
 
 .pc-fav-track-cover-wrap {
@@ -11866,21 +11867,29 @@ body.profile-open .titlebar-drag {
 .pc-fav-track-play-btn {
   position: absolute !important;
   inset: 0 !important;
-  background: rgba(0, 0, 0, 0.5) !important;
+  margin: auto !important;
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  min-height: 38px !important;
+  border-radius: 50% !important;
+  background: #ffffff !important;
   border: none !important;
-  color: #ffffff !important;
+  color: #000000 !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
   opacity: 0 !important;
   cursor: pointer !important;
-  transition: opacity 0.2s ease, background 0.2s ease !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5) !important;
+  transition: opacity 0.2s ease, transform 0.2s ease, background 0.2s ease !important;
   padding: 0 !important;
 }
 
 .pc-fav-track-cover-wrap:hover .pc-fav-track-play-btn,
 .pc-fav-track-play-btn.playing {
   opacity: 1 !important;
+  transform: scale(1.05) !important;
 }
 
 .pc-fav-track-info {
@@ -13188,19 +13197,32 @@ body[data-theme-mode="light"] .update-banner-close:hover {
   text-decoration: underline !important;
 }
 
-#profile-overlay .pin {
+#profile-overlay .pin,
+#profile-fav-track-content,
+.pin#profile-fav-track-content {
   display: flex !important;
   align-items: center !important;
   gap: 16px !important;
-  padding: 14px !important;
-  background: var(--card, #17171d) !important;
-  border: 1px solid var(--line, #26262e) !important;
+  padding: 14px 18px !important;
+  background: var(--pin-bg, linear-gradient(135deg, rgba(30, 58, 95, 0.85) 0%, rgba(18, 32, 54, 0.75) 45%, rgba(10, 16, 26, 0.95) 100%)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
   border-radius: 28px !important;
   max-width: 520px !important;
   box-sizing: border-box !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease, border-color 0.2s ease, background 0.3s ease !important;
 }
 
-#profile-overlay .pin .cover {
+#profile-overlay .pin:hover,
+#profile-fav-track-content:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55) !important;
+}
+
+#profile-overlay .pin .cover,
+#profile-fav-track-cover {
   width: 72px !important;
   height: 72px !important;
   border-radius: 16px !important;
@@ -13209,58 +13231,111 @@ body[data-theme-mode="light"] .update-banner-close:hover {
   background: #1e1e24 !important;
   position: relative !important;
   overflow: hidden !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
 }
 
-#profile-overlay .pin .t {
+#profile-overlay .pin .t,
+#profile-fav-track-content .t {
   flex: 1 !important;
   min-width: 0 !important;
 }
 
-#profile-overlay .pin .t b {
+#profile-overlay .pin .t b,
+#profile-fav-track-title {
   display: block !important;
   font-size: 19px !important;
-  font-weight: 600 !important;
-  color: var(--fg, #f2f2f5) !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
+  letter-spacing: -0.01em !important;
 }
 
-#profile-overlay .pin .t span {
-  color: var(--mute, #8b8b96) !important;
+#profile-overlay .pin .t span,
+#profile-fav-track-artist {
+  color: rgba(255, 255, 255, 0.72) !important;
   font-size: 15px !important;
+  font-weight: 500 !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   display: block !important;
+  margin-top: 3px !important;
 }
 
-#profile-overlay .pin .play {
-  width: 52px !important;
-  height: 52px !important;
-  min-width: 52px !important;
-  min-height: 52px !important;
+#profile-overlay .pin .play,
+#profile-overlay .pin .m3p-fav-play-btn,
+.m3p-fav-play-btn,
+#profile-fav-track-play-btn,
+.pc-fav-track-play-btn,
+#other-profile-fav-track-play-btn {
+  width: 48px !important;
+  height: 48px !important;
+  min-width: 48px !important;
+  min-height: 48px !important;
   border-radius: 50% !important;
   border: 0 !important;
-  background: var(--accent, #f2f2f5) !important;
-  color: var(--accent-fg, #0e0e11) !important;
+  outline: none !important;
+  background: #ffffff !important;
+  color: #000000 !important;
   display: grid !important;
   place-items: center !important;
   cursor: pointer !important;
   flex: none !important;
-  transition: transform 0.14s ease, filter 0.14s ease !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.2) !important;
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.18s ease, filter 0.18s ease !important;
+  padding: 0 !important;
 }
 
-#profile-overlay .pin .play:hover {
-  transform: scale(1.06) !important;
-  filter: brightness(1.1) !important;
+#profile-overlay .pin .play:hover,
+#profile-overlay .pin .m3p-fav-play-btn:hover,
+.m3p-fav-play-btn:hover,
+#profile-fav-track-play-btn:hover,
+.pc-fav-track-play-btn:hover,
+#other-profile-fav-track-play-btn:hover {
+  transform: scale(1.08) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45) !important;
+  filter: brightness(1.04) !important;
 }
 
-#profile-overlay .pin .play svg {
-  fill: currentColor !important;
+#profile-overlay .pin .play:active,
+#profile-overlay .pin .m3p-fav-play-btn:active,
+.m3p-fav-play-btn:active,
+#profile-fav-track-play-btn:active,
+.pc-fav-track-play-btn:active,
+#other-profile-fav-track-play-btn:active {
+  transform: scale(0.94) !important;
+}
+
+#profile-overlay .pin .play svg,
+#profile-overlay .pin .m3p-fav-play-btn svg,
+.m3p-fav-play-btn svg,
+#profile-fav-track-play-btn svg,
+.pc-fav-track-play-btn svg,
+#other-profile-fav-track-play-btn svg {
+  fill: #000000 !important;
   stroke: none !important;
-  width: 22px !important;
-  height: 22px !important;
+  color: #000000 !important;
+  width: 20px !important;
+  height: 20px !important;
+  transform: translateX(1.5px) !important;
+  display: block !important;
+}
+
+#profile-overlay .pin .play svg polygon,
+#profile-overlay .pin .m3p-fav-play-btn svg polygon,
+.m3p-fav-play-btn svg polygon,
+#profile-fav-track-play-btn svg polygon {
+  fill: #000000 !important;
+  stroke: none !important;
+}
+
+.pc-fav-track-play-btn i,
+#other-profile-fav-track-play-btn i {
+  color: #000000 !important;
+  font-size: 24px !important;
+  line-height: 1 !important;
   transform: translateX(1px) !important;
 }
 

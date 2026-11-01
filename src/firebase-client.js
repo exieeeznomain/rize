@@ -973,12 +973,45 @@
     }
   }
 
+  // Preset gradients for popular/featured tracks (e.g. "sleep mode" by ONDA ANDAR)
+  const PRESET_TRACK_GRADIENTS = {
+    'sleep mode': 'linear-gradient(135deg, rgba(47, 180, 230, 0.85) 0%, rgba(15, 80, 120, 0.75) 50%, rgba(8, 22, 34, 0.95) 100%)',
+    'onda andar': 'linear-gradient(135deg, rgba(47, 180, 230, 0.85) 0%, rgba(15, 80, 120, 0.75) 50%, rgba(8, 22, 34, 0.95) 100%)',
+  };
+
   // Helper: Adaptive Cover Background for Favorite Track Card
-  function applyFavTrackCoverBackground(rowEl, coverUrl) {
+  function applyFavTrackCoverBackground(rowEl, coverUrl, track) {
     if (!rowEl) return;
+    const defaultGradient = 'linear-gradient(135deg, rgba(30, 58, 95, 0.85) 0%, rgba(18, 32, 54, 0.75) 45%, rgba(10, 16, 26, 0.95) 100%)';
+    const applyGradient = (gradient, borderColor, shadowColor) => {
+      rowEl.style.setProperty('--pin-bg', gradient);
+      rowEl.style.background = gradient;
+      if (borderColor) rowEl.style.borderColor = borderColor;
+      if (shadowColor) {
+        rowEl.style.boxShadow = `0 10px 30px rgba(0, 0, 0, 0.5), 0 0 24px ${shadowColor}`;
+      }
+    };
+
+    // Check track preset or custom gradient first
+    if (track) {
+      if (track.gradient || track.g) {
+        applyGradient(track.gradient || track.g, 'rgba(255, 255, 255, 0.18)', 'rgba(0, 0, 0, 0.3)');
+        return;
+      }
+      const titleKey = (track.title || '').trim().toLowerCase();
+      const artistKey = (track.artist || '').trim().toLowerCase();
+      if (PRESET_TRACK_GRADIENTS[titleKey]) {
+        applyGradient(PRESET_TRACK_GRADIENTS[titleKey], 'rgba(47, 180, 230, 0.35)', 'rgba(47, 180, 230, 0.25)');
+        return;
+      }
+      if (PRESET_TRACK_GRADIENTS[artistKey]) {
+        applyGradient(PRESET_TRACK_GRADIENTS[artistKey], 'rgba(47, 180, 230, 0.35)', 'rgba(47, 180, 230, 0.25)');
+        return;
+      }
+    }
+
     if (!coverUrl || coverUrl.startsWith('data:image/svg')) {
-      rowEl.style.background = '#181818';
-      rowEl.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.4)';
+      applyGradient(defaultGradient, 'rgba(255, 255, 255, 0.12)', 'rgba(0, 0, 0, 0.4)');
       return;
     }
     const img = new Image();
@@ -1011,29 +1044,30 @@
             count++;
           }
         }
-        r = Math.round(r / count);
-        g = Math.round(g / count);
-        b = Math.round(b / count);
+        r = Math.round(r / (count || 1));
+        g = Math.round(g / (count || 1));
+        b = Math.round(b / (count || 1));
 
-        const r1 = Math.round(r * 0.55);
-        const g1 = Math.round(g * 0.55);
-        const b1 = Math.round(b * 0.55);
-        const r2 = Math.round(r * 0.22);
-        const g2 = Math.round(g * 0.22);
-        const b2 = Math.round(b * 0.22);
+        const r1 = Math.round(r * 0.7);
+        const g1 = Math.round(g * 0.7);
+        const b1 = Math.round(b * 0.7);
+        const r2 = Math.round(r * 0.25);
+        const g2 = Math.round(g * 0.25);
+        const b2 = Math.round(b * 0.25);
 
-        rowEl.style.background = `linear-gradient(135deg, rgba(${r1}, ${g1}, ${b1}, 0.72) 0%, rgba(${r2}, ${g2}, ${b2}, 0.95) 75%, #121216 100%)`;
-        rowEl.style.boxShadow = `0 10px 30px rgba(${r2}, ${g2}, ${b2}, 0.6), 0 0 24px rgba(${r1}, ${g1}, ${b1}, 0.2)`;
+        const grad = `linear-gradient(135deg, rgba(${r1}, ${g1}, ${b1}, 0.85) 0%, rgba(${r2}, ${g2}, ${b2}, 0.8) 50%, rgba(10, 16, 26, 0.95) 100%)`;
+        applyGradient(grad, `rgba(${r1}, ${g1}, ${b1}, 0.35)`, `rgba(${r1}, ${g1}, ${b1}, 0.25)`);
       } catch {
-        rowEl.style.background = '#181818';
-        rowEl.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.4)';
+        applyGradient(defaultGradient, 'rgba(255, 255, 255, 0.12)', 'rgba(0, 0, 0, 0.4)');
       }
     };
     img.onerror = () => {
-      rowEl.style.background = '#181818';
-      rowEl.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.4)';
+      applyGradient(defaultGradient, 'rgba(255, 255, 255, 0.12)', 'rgba(0, 0, 0, 0.4)');
     };
     img.src = coverUrl;
+  }
+  if (typeof window !== 'undefined') {
+    window.applyFavTrackCoverBackground = applyFavTrackCoverBackground;
   }
 
   async function getFriends() {
@@ -2292,10 +2326,15 @@
           contentEl.onclick = playAction;
           contentEl.style.cursor = 'pointer';
         }
+        const cardTarget = contentEl || sec.querySelector('.pin') || sec.querySelector('.pc-fav-track-row');
+        if (cardTarget) {
+          cardTarget.onclick = playAction;
+          applyFavTrackCoverBackground(cardTarget, track.cover, track);
+        }
         const rowEl = sec.querySelector('.pc-fav-track-row');
-        if (rowEl) {
+        if (rowEl && rowEl !== cardTarget) {
           rowEl.onclick = playAction;
-          applyFavTrackCoverBackground(rowEl, track.cover);
+          applyFavTrackCoverBackground(rowEl, track.cover, track);
         }
       } else {
         if (contentEl) contentEl.style.setProperty('display', 'none', 'important');
@@ -3660,11 +3699,12 @@
           if (otherFavContent) {
             otherFavContent.onclick = playAction;
             otherFavContent.style.cursor = 'pointer';
+            applyFavTrackCoverBackground(otherFavContent, user.favTrack.cover, user.favTrack);
           }
           const rowEl = otherFavSec.querySelector('.pc-fav-track-row');
-          if (rowEl) {
+          if (rowEl && rowEl !== otherFavContent) {
             rowEl.onclick = playAction;
-            applyFavTrackCoverBackground(rowEl, user.favTrack.cover);
+            applyFavTrackCoverBackground(rowEl, user.favTrack.cover, user.favTrack);
           }
         } else {
           otherFavSec.style.display = 'none';
