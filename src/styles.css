@@ -3189,7 +3189,7 @@ body.m3-cover-on .artwork-wrapper {
   -webkit-appearance: none !important;
   appearance: none !important;
   width: 100% !important;
-  height: 24px !important;
+  height: 20px !important;
   margin: 0 !important;
   padding: 0 !important;
   background: transparent !important;
@@ -3201,52 +3201,56 @@ body.m3-cover-on .artwork-wrapper {
 .volume-range::-webkit-slider-runnable-track,
 #volume-slider::-webkit-slider-runnable-track {
   width: 100% !important;
-  height: 4px !important;
+  height: 8px !important;
   background: linear-gradient(to right,
     var(--md-sys-color-primary) 0%,
     var(--md-sys-color-primary) var(--volume-pct, 85%),
-    color-mix(in srgb, var(--md-sys-color-on-surface) 30%, transparent) var(--volume-pct, 85%),
-    color-mix(in srgb, var(--md-sys-color-on-surface) 30%, transparent) 100%
+    var(--track, rgba(255, 255, 255, 0.2)) var(--volume-pct, 85%),
+    var(--track, rgba(255, 255, 255, 0.2)) 100%
   ) !important;
-  border-radius: var(--md-shape-corner-full, 9999px) !important;
+  border-radius: 4px !important;
 }
 .volume-range::-webkit-slider-thumb,
 #volume-slider::-webkit-slider-thumb {
   -webkit-appearance: none !important;
   appearance: none !important;
-  width: 12px !important;
-  height: 12px !important;
-  border-radius: 50% !important;
+  width: 4px !important;
+  height: 20px !important;
+  margin-top: -6px !important;
+  border-radius: 2px !important;
   background: var(--md-sys-color-primary) !important;
-  border: none !important;
-  margin-top: -4px !important;
+  border: 0 !important;
   cursor: pointer !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.35) !important;
   transition: transform 150ms ease !important;
 }
 .volume-range:hover::-webkit-slider-thumb,
 #volume-slider:hover::-webkit-slider-thumb {
   transform: scale(1.15) !important;
 }
-.volume-range::-moz-range-track {
-  width: 100%;
-  height: 4px;
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 30%, transparent);
-  border-radius: var(--md-shape-corner-full, 9999px);
+.volume-range::-moz-range-track,
+#volume-slider::-moz-range-track {
+  width: 100% !important;
+  height: 8px !important;
+  background: var(--track, rgba(255, 255, 255, 0.2)) !important;
+  border-radius: 4px !important;
 }
-.volume-range::-moz-range-progress {
-  height: 4px;
-  background: var(--md-sys-color-primary);
-  border-radius: var(--md-shape-corner-full, 9999px);
+.volume-range::-moz-range-progress,
+#volume-slider::-moz-range-progress {
+  height: 8px !important;
+  background: var(--md-sys-color-primary) !important;
+  border-radius: 4px !important;
 }
-.volume-range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--md-sys-color-primary);
-  border: none;
-  cursor: pointer;
-  transition: transform 150ms ease;
+.volume-range::-moz-range-thumb,
+#volume-slider::-moz-range-thumb {
+  width: 4px !important;
+  height: 20px !important;
+  border-radius: 2px !important;
+  background: var(--md-sys-color-primary) !important;
+  border: 0 !important;
+  cursor: pointer !important;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.35) !important;
+  transition: transform 150ms ease !important;
 }
 
 .btn-icon-pill {
@@ -6389,7 +6393,7 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   position: fixed;
   inset: 0;
   z-index: 99999;
-  background: #000;
+  background: var(--md-sys-color-background, #101418);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -6407,25 +6411,22 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   pointer-events: none !important;
   display: block !important;
   opacity: 1 !important;
-  background: #0a0d12 !important;
+  background: var(--md-sys-color-background, #101418) !important;
 }
 .tv-bg-layer {
   position: absolute !important;
-  inset: -25% !important;
-  width: 150% !important;
-  height: 150% !important;
+  inset: -15% !important;
   background-size: cover !important;
   background-position: center !important;
   background-repeat: no-repeat !important;
-  filter: blur(90px) brightness(0.35) saturate(1.3) !important;
+  filter: blur(90px) saturate(1.3) !important;
   opacity: 0 !important;
-  transform: scale(1.15) !important;
-  transition: opacity 0.8s cubic-bezier(0.2, 0, 0, 1) !important;
+  transition: opacity 700ms ease !important;
   pointer-events: none !important;
   will-change: opacity !important;
 }
 .tv-bg-layer.active {
-  opacity: 1 !important;
+  opacity: var(--cover-bg-brightness, 0.45) !important;
 }
 .tv-bg-layer > video,
 .tv-bg-layer > img {
@@ -6436,15 +6437,10 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   object-fit: cover !important;
 }
 .tv-bg-layer.fallback {
-  filter: blur(90px) brightness(0.35) saturate(1.3) !important;
+  filter: blur(90px) saturate(1.3) !important;
 }
 .tv-bg::after {
-  content: '' !important;
-  position: absolute !important;
-  inset: 0 !important;
-  background: radial-gradient(circle at 50% 45%, rgba(10, 14, 20, 0.45) 0%, rgba(6, 8, 12, 0.82) 100%) !important;
-  z-index: 2 !important;
-  pointer-events: none !important;
+  display: none !important;
 }
 .tv-karaoke-close {
   position: absolute;
@@ -6942,11 +6938,11 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 .tvk-volume-bar {
   display: flex !important;
   align-items: center !important;
-  gap: 12px !important;
+  gap: 8px !important;
   color: var(--var, #C3C7CF) !important;
   padding: 0 !important;
   width: 100% !important;
-  max-width: 320px !important;
+  max-width: 200px !important;
   margin: 2px auto 0 auto !important;
   justify-content: center !important;
   box-sizing: border-box !important;
@@ -7483,7 +7479,7 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 .tv-karaoke.tv-player-centered .tvk-volume-bar,
 .tv-karaoke.tv-nolyrics .tvk-volume-bar {
   margin: 2px auto 0 auto !important;
-  max-width: 320px !important;
+  max-width: 200px !important;
   width: 100% !important;
   justify-content: center !important;
 }

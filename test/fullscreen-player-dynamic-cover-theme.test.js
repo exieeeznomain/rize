@@ -22,10 +22,11 @@ test('Fullscreen Player theme tokens and heavily blurred cover background verifi
   });
 
   await t.test('2. Heavily blurred and darkened album cover background with cross-fade', () => {
-    // Backdrop is displayed with 90px blur, 0.35 brightness and 1.3 saturation
+    // Backdrop is displayed with 90px blur and 1.3 saturation over app background, no radial gradients
     assert.match(stylesCss, /#tv-bg\s*\{[^}]*display:\s*block\s*!important/);
-    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*brightness\(0\.35\)\s*saturate\(1\.3\)/);
-    assert.match(stylesCss, /\.tv-bg-layer\.active\s*\{[^}]*opacity:\s*1\s*!important/);
+    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*saturate\(1\.3\)/);
+    assert.match(stylesCss, /\.tv-bg-layer\.active\s*\{[^}]*opacity:\s*var\(--cover-bg-brightness,\s*0\.45\)\s*!important/);
+    assert.match(stylesCss, /\.tv-bg::after\s*\{[^}]*display:\s*none\s*!important/);
     // Ambient gradient mesh orbs are hidden
     assert.match(stylesCss, /#tvk-ambient-bg\s*\{[^}]*display:\s*none\s*!important/);
     // syncTvBanner and applyTvKaraokeCoverTheme are exported and wired
@@ -48,21 +49,21 @@ test('Fullscreen Player theme tokens and heavily blurred cover background verifi
     assert.match(stylesCss, /\.tv-karaoke \.slim::-webkit-slider-thumb\s*\{[^}]*background:\s*var\(--pri,/);
   });
 
-  await t.test('4. Timeline bar and volume bar have identical 320px max-width and centered margins', () => {
+  await t.test('4. Timeline bar and volume bar have centered margins, volume bar is shorter (200px)', () => {
     // Timeline bar styling
     assert.match(stylesCss, /\.tvk-timeline-bar\s*\{[^}]*max-width:\s*320px\s*!important/);
     assert.match(stylesCss, /\.tvk-timeline-bar\s*\{[^}]*margin:\s*4px auto 0 auto\s*!important/);
     assert.match(stylesCss, /\.tvk-timeline-bar\s*\{[^}]*display:\s*flex\s*!important/);
     assert.match(stylesCss, /\.tvk-timeline-bar\s*\{[^}]*flex-direction:\s*column\s*!important/);
 
-    // Volume bar styling
-    assert.match(stylesCss, /\.tvk-volume-bar\s*\{[^}]*max-width:\s*320px\s*!important/);
+    // Volume bar styling - shorter width
+    assert.match(stylesCss, /\.tvk-volume-bar\s*\{[^}]*max-width:\s*200px\s*!important/);
     assert.match(stylesCss, /\.tvk-volume-bar\s*\{[^}]*margin:\s*2px auto 0 auto\s*!important/);
     assert.match(stylesCss, /\.tvk-volume-bar\s*\{[^}]*justify-content:\s*center\s*!important/);
 
-    // Centered / no-lyrics mode has identical max-width
+    // Centered / no-lyrics mode
     assert.match(stylesCss, /\.tv-karaoke\.tv-player-centered \.tvk-timeline-bar,[^}]*max-width:\s*320px\s*!important/);
-    assert.match(stylesCss, /\.tv-karaoke\.tv-player-centered \.tvk-volume-bar,[^}]*max-width:\s*320px\s*!important/);
+    assert.match(stylesCss, /\.tv-karaoke\.tv-player-centered \.tvk-volume-bar,[^}]*max-width:\s*200px\s*!important/);
 
     // No leftover clamp duplicate that broke 50% width windows
     assert.doesNotMatch(stylesCss, /\.tvk-timeline-bar\s*\{[^}]*max-width:\s*clamp\(260px,\s*24vw/);
@@ -72,5 +73,13 @@ test('Fullscreen Player theme tokens and heavily blurred cover background verifi
     // Both left mute button and right speaker icon have 32px footprint
     assert.match(stylesCss, /\.tvk-volume-bar \.tvk-icon-btn\s*\{[^}]*width:\s*32px\s*!important/);
     assert.match(stylesCss, /\.tvk-volume-bar > svg:last-child\s*\{[^}]*width:\s*32px\s*!important/);
+  });
+
+  await t.test('6. Mini-player volume slider matches fullscreen slim style (8px track, 4x20px vertical thumb)', () => {
+    assert.match(stylesCss, /#volume-slider::-webkit-slider-runnable-track\s*\{[^}]*height:\s*8px\s*!important/);
+    assert.match(stylesCss, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*width:\s*4px\s*!important/);
+    assert.match(stylesCss, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*height:\s*20px\s*!important/);
+    assert.match(stylesCss, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*margin-top:\s*-6px\s*!important/);
+    assert.match(stylesCss, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*border-radius:\s*2px\s*!important/);
   });
 });

@@ -11,9 +11,9 @@ test('Sliders vertical centering and styling integrity', async (t) => {
   const dotifyStyles = fs.readFileSync(dotifyStylesPath, 'utf8');
 
   await t.test('1. Volume slider (#volume-slider) has properly centered thumb and no hardcoded 3px dark ring', () => {
-    // Check volume slider thumb has margin-top: -3px or -4px (for centered thumb)
-    assert.match(styles, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*margin-top:\s*-(?:3|4)px/);
-    assert.match(styles, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*height:\s*(?:12|16)px/);
+    // Check volume slider thumb has margin-top for centered thumb (now modern slim thumb -6px)
+    assert.match(styles, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*margin-top:\s*-(?:3|4|6)px/);
+    assert.match(styles, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*height:\s*(?:12|16|20)px/);
     // Ensure no ugly box-shadow: 0 0 0 3px ... #1E1F22
     assert.doesNotMatch(styles, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*box-shadow:\s*0\s+0\s+0\s+3px/);
   });
