@@ -656,6 +656,59 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   mergeLocalLegacyPlaylists();
 
+  async function initSharedStorageSync() {
+    try {
+      const base = apiBaseUrl();
+      const hasLocalPlaylists = Array.isArray(state.playlists) && state.playlists.length > 0;
+      const hasLocalFavorites = Array.isArray(state.favorites) && state.favorites.length > 0;
+
+      if (!hasLocalPlaylists && !hasLocalFavorites) {
+        // Pull shared storage from server
+        const res = await fetch(`${base}/api/sync/shared-storage`);
+        const json = await res.json();
+        if (json && json.ok && json.data) {
+          const d = json.data;
+          let changed = false;
+          if (Array.isArray(d.playlists) && d.playlists.length > 0 && (!state.playlists || state.playlists.length === 0)) {
+            state.playlists = d.playlists;
+            localStorage.setItem('devsize_playlists', JSON.stringify(d.playlists));
+            localStorage.setItem('votify-playlists', JSON.stringify(d.playlists));
+            changed = true;
+          }
+          if (Array.isArray(d.favorites) && d.favorites.length > 0 && (!state.favorites || state.favorites.length === 0)) {
+            state.favorites = d.favorites;
+            localStorage.setItem('devsize_favorites', JSON.stringify(d.favorites));
+            changed = true;
+          }
+          if (Array.isArray(d.history) && d.history.length > 0 && (!state.history || state.history.length === 0)) {
+            state.history = d.history;
+            localStorage.setItem('devsize_history', JSON.stringify(d.history));
+            changed = true;
+          }
+          if (changed) {
+            updatePlaylistsUI();
+            renderSidebarPins();
+            renderLibraryPlaylists();
+            if (typeof loadHomePage === 'function') loadHomePage();
+          }
+        }
+      } else {
+        // Push local storage to shared server storage
+        const payload = {
+          playlists: state.playlists,
+          favorites: state.favorites,
+          history: (state.history || []).slice(0, 50),
+        };
+        fetch(`${base}/api/sync/shared-storage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+  initSharedStorageSync();
+
   applyFont(state.riffFont);
   // Top Navigation Buttons
   const tbSettingsBtn = document.getElementById('tb-settings-btn');
