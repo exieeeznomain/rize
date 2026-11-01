@@ -3204,8 +3204,8 @@ body.m3-cover-on .artwork-wrapper {
   height: 8px !important;
   background: linear-gradient(to right,
     var(--md-sys-color-primary) 0%,
-    var(--md-sys-color-primary) var(--volume-pct, 85%),
-    var(--track, rgba(255, 255, 255, 0.2)) var(--volume-pct, 85%),
+    var(--md-sys-color-primary) var(--volume-pct, var(--p, 85%)),
+    var(--track, rgba(255, 255, 255, 0.2)) var(--volume-pct, var(--p, 85%)),
     var(--track, rgba(255, 255, 255, 0.2)) 100%
   ) !important;
   border-radius: 4px !important;
@@ -7002,7 +7002,7 @@ body.tv-karaoke-open .bg-mesh-layer {
 .tv-karaoke .slim::-webkit-slider-runnable-track {
   height: 8px !important;
   border-radius: 4px !important;
-  background: linear-gradient(90deg, var(--pri, #A5C8FF) var(--p, 85%), var(--track, rgba(255,255,255,.2)) var(--p, 85%)) !important;
+  background: linear-gradient(90deg, var(--pri, #A5C8FF) var(--volume-pct, var(--p, 85%)), var(--track, rgba(255,255,255,.2)) var(--volume-pct, var(--p, 85%))) !important;
 }
 .tv-karaoke .slim::-webkit-slider-thumb {
   -webkit-appearance: none !important;

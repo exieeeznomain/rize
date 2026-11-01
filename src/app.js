@@ -5256,37 +5256,51 @@ document.addEventListener('DOMContentLoaded', async () => {
   const tvkVolIcon = document.getElementById('tvk-volume-icon');
   const tvkVolMutedIcon = document.getElementById('tvk-volume-muted-icon');
 
+  function syncVolumeUI() {
+    const vol = typeof state.volume === 'number' && !isNaN(state.volume) ? Math.max(0, Math.min(1, state.volume)) : 0.85;
+    const pct = Math.round(vol * 100);
+    const pctStr = pct + '%';
+    const isMutedNow = state.isMuted || vol === 0;
+
+    const btmSlider = (typeof el !== 'undefined' && el && el.volumeSlider) || document.getElementById('volume-slider');
+    if (btmSlider) {
+      if (btmSlider.value !== String(vol)) btmSlider.value = String(vol);
+      btmSlider.style.setProperty('--volume-pct', pctStr);
+      btmSlider.style.setProperty('--p', pctStr);
+    }
+
+    const tvkSlider = (typeof tvkVolSlider !== 'undefined' && tvkVolSlider) || document.getElementById('tvk-volume-slider');
+    if (tvkSlider) {
+      if (tvkSlider.value !== String(vol)) tvkSlider.value = String(vol);
+      tvkSlider.style.setProperty('--volume-pct', pctStr);
+      tvkSlider.style.setProperty('--p', pctStr);
+    }
+
+    const btmIcon = (typeof el !== 'undefined' && el && el.volumeIcon) || document.getElementById('volume-icon');
+    const btmMutedIcon = (typeof el !== 'undefined' && el && el.volumeMutedIcon) || document.getElementById('volume-muted-icon');
+    if (btmIcon) btmIcon.classList.toggle('hidden', isMutedNow);
+    if (btmMutedIcon) btmMutedIcon.classList.toggle('hidden', !isMutedNow);
+
+    const tvkIcon = (typeof tvkVolIcon !== 'undefined' && tvkVolIcon) || document.getElementById('tvk-volume-icon');
+    const tvkMuted = (typeof tvkVolMutedIcon !== 'undefined' && tvkVolMutedIcon) || document.getElementById('tvk-volume-muted-icon');
+    if (tvkIcon) tvkIcon.classList.toggle('hidden', isMutedNow);
+    if (tvkMuted) tvkMuted.classList.toggle('hidden', !isMutedNow);
+  }
+  if (typeof window !== 'undefined') {
+    window.syncVolumeUI = syncVolumeUI;
+  }
+
   function syncTvkVolumeUI() {
-    if (tvkVolSlider) {
-      tvkVolSlider.value = String(state.volume);
-      const pct = Math.round(state.volume * 100);
-      tvkVolSlider.style.setProperty('--volume-pct', pct + '%');
-      tvkVolSlider.style.setProperty('--p', pct + '%');
-    }
-    if (tvkVolIcon && tvkVolMutedIcon) {
-      if (state.isMuted || state.volume === 0) {
-        tvkVolIcon.classList.add('hidden');
-        tvkVolMutedIcon.classList.remove('hidden');
-      } else {
-        tvkVolIcon.classList.remove('hidden');
-        tvkVolMutedIcon.classList.add('hidden');
-      }
-    }
+    syncVolumeUI();
   }
 
   if (tvkVolSlider) {
     tvkVolSlider.value = String(state.volume);
-    syncTvkVolumeUI();
+    syncVolumeUI();
     tvkVolSlider.addEventListener('input', (e) => {
       state.volume = parseFloat(e.target.value);
       state.isMuted = false;
-      const pct = Math.round(state.volume * 100);
-      tvkVolSlider.style.setProperty('--volume-pct', pct + '%');
-      tvkVolSlider.style.setProperty('--p', pct + '%');
-      if (el.volumeSlider) el.volumeSlider.value = String(state.volume);
-      if (el.volumeIcon) el.volumeIcon.classList.remove('hidden');
-      if (el.volumeMutedIcon) el.volumeMutedIcon.classList.add('hidden');
-      syncTvkVolumeUI();
+      syncVolumeUI();
       persistVolumeState();
       applyAudioSettings();
     });
@@ -5300,10 +5314,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       } else {
         state.isMuted = true;
       }
-      if (el.volumeSlider) el.volumeSlider.value = String(state.volume);
-      if (el.volumeIcon) el.volumeIcon.classList.toggle('hidden', state.isMuted);
-      if (el.volumeMutedIcon) el.volumeMutedIcon.classList.toggle('hidden', !state.isMuted);
-      syncTvkVolumeUI();
+      syncVolumeUI();
       persistVolumeState();
       applyAudioSettings();
     });
@@ -9516,30 +9527,31 @@ document.addEventListener('DOMContentLoaded', async () => {
       localStorage.setItem('riff_volume', String(state.volume));
       localStorage.setItem('riff_muted', state.isMuted ? '1' : '0');
     } catch (e) {}
-    if (typeof syncTvkVolumeUI === 'function') syncTvkVolumeUI();
+    if (typeof syncVolumeUI === 'function') syncVolumeUI();
+    else if (typeof syncTvkVolumeUI === 'function') syncTvkVolumeUI();
   }
 
   function syncVolumeSliderFill() {
+    if (typeof syncVolumeUI === 'function') {
+      syncVolumeUI();
+      return;
+    }
     if (!el.volumeSlider) return;
     const pct = Math.round(parseFloat(el.volumeSlider.value) * 100);
     el.volumeSlider.style.setProperty('--volume-pct', pct + '%');
+    el.volumeSlider.style.setProperty('--p', pct + '%');
     if (tvkVolSlider) {
       tvkVolSlider.style.setProperty('--volume-pct', pct + '%');
+      tvkVolSlider.style.setProperty('--p', pct + '%');
     }
   }
 
   if (el.volumeSlider) {
     el.volumeSlider.value = String(state.volume);
     syncVolumeSliderFill();
-    if (state.isMuted) {
-      if (el.volumeIcon) el.volumeIcon.classList.add('hidden');
-      if (el.volumeMutedIcon) el.volumeMutedIcon.classList.remove('hidden');
-    }
     el.volumeSlider.addEventListener('input', (e) => {
       state.volume = parseFloat(e.target.value);
       state.isMuted = false;
-      if (el.volumeIcon) el.volumeIcon.classList.remove('hidden');
-      if (el.volumeMutedIcon) el.volumeMutedIcon.classList.add('hidden');
       syncVolumeSliderFill();
       persistVolumeState();
       applyAudioSettings();
@@ -9549,13 +9561,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (el.btnVolumeMute) {
     el.btnVolumeMute.addEventListener('click', () => {
       state.isMuted = !state.isMuted;
-      if (state.isMuted) {
-        if (el.volumeIcon) el.volumeIcon.classList.add('hidden');
-        if (el.volumeMutedIcon) el.volumeMutedIcon.classList.remove('hidden');
-      } else {
-        if (el.volumeIcon) el.volumeIcon.classList.remove('hidden');
-        if (el.volumeMutedIcon) el.volumeMutedIcon.classList.add('hidden');
+      if (!state.isMuted && state.volume === 0) {
+        state.volume = 0.5;
       }
+      syncVolumeSliderFill();
       persistVolumeState();
       applyAudioSettings();
     });
@@ -11082,6 +11091,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
   enhanceSliders();
+  if (el.volumeSlider) {
+    watchSliderValue(el.volumeSlider, () => {
+      const val = parseFloat(el.volumeSlider.value);
+      if (!isNaN(val)) {
+        state.volume = val;
+        const pct = Math.round(val * 100) + '%';
+        el.volumeSlider.style.setProperty('--volume-pct', pct);
+        el.volumeSlider.style.setProperty('--p', pct);
+      }
+    });
+  }
+  if (tvkVolSlider) {
+    watchSliderValue(tvkVolSlider, () => {
+      const val = parseFloat(tvkVolSlider.value);
+      if (!isNaN(val)) {
+        state.volume = val;
+        const pct = Math.round(val * 100) + '%';
+        tvkVolSlider.style.setProperty('--volume-pct', pct);
+        tvkVolSlider.style.setProperty('--p', pct);
+      }
+    });
+  }
   let sliderRaf = 0;
   new MutationObserver(() => { if (sliderRaf) return; sliderRaf = requestAnimationFrame(() => { sliderRaf = 0; enhanceSliders(); }); }).observe(document.body, { childList: true, subtree: true });
 
@@ -12560,9 +12591,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   function adjustVolume(delta) {
     state.volume = Math.max(0, Math.min(1, Math.round((state.volume + delta) * 100) / 100));
     state.isMuted = false;
-    if (el.volumeSlider) el.volumeSlider.value = state.volume;
-    if (el.volumeIcon) el.volumeIcon.classList.remove('hidden');
-    if (el.volumeMutedIcon) el.volumeMutedIcon.classList.add('hidden');
+    syncVolumeUI();
     persistVolumeState();
     applyAudioSettings();
   }
