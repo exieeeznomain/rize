@@ -549,6 +549,91 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   migrateAddedAt();
 
+  function mergeLocalLegacyPlaylists() {
+    let modified = false;
+    try {
+      const rawAlt = localStorage.getItem('votify-playlists');
+      if (rawAlt) {
+        const alt = JSON.parse(rawAlt);
+        if (alt && typeof alt === 'object') {
+          const delSet = new Set(safeArray('devsize_deleted_playlists'));
+          if (Array.isArray(alt)) {
+            alt.forEach(p => {
+              if (!p || !p.name) return;
+              const pName = p.name.trim();
+              if (delSet.has(pName)) return;
+              let found = state.playlists.find(pl => pl.name === pName || (p.id && pl.id === p.id));
+              if (!found) {
+                found = {
+                  id: p.id || ('pl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
+                  name: pName,
+                  tracks: Array.isArray(p.tracks) ? p.tracks : [],
+                  cover: p.cover || ''
+                };
+                state.playlists.push(found);
+                modified = true;
+              } else if (Array.isArray(p.tracks) && p.tracks.length > 0 && (!found.tracks || found.tracks.length === 0)) {
+                found.tracks = p.tracks;
+                if (!found.cover && p.cover) found.cover = p.cover;
+                modified = true;
+              }
+            });
+          } else {
+            Object.keys(alt).forEach(key => {
+              if (delSet.has(key)) return;
+              const val = alt[key];
+              const trks = Array.isArray(val) ? val : (val && Array.isArray(val.tracks) ? val.tracks : []);
+              if (key === 'Избранное' || key === 'Любимые треки' || key === 'Favorites') {
+                if (Array.isArray(trks) && trks.length > 0) {
+                  const existingIds = new Set(state.favorites.map(t => String(t.id || t.title)));
+                  trks.forEach(t => {
+                    const trackObj = {
+                      id: t.id || t.trackId || ('tr_' + Math.random().toString(36).substr(2, 9)),
+                      title: t.title || t.t || 'Untitled',
+                      artist: t.artist || t.a || 'Unknown artist',
+                      thumbnail: t.thumbnail || t.cover || t.c || '',
+                      cover: t.cover || t.thumbnail || t.c || '',
+                      duration: t.duration || t.d || 0,
+                      platform: t.platform || 'youtube',
+                      addedAt: t.addedAt || Date.now()
+                    };
+                    if (!existingIds.has(String(trackObj.id || trackObj.title))) {
+                      state.favorites.push(trackObj);
+                      existingIds.add(String(trackObj.id || trackObj.title));
+                      modified = true;
+                    }
+                  });
+                }
+              } else {
+                let found = state.playlists.find(p => p.name === key || (val && val.id && p.id === val.id));
+                if (!found) {
+                  found = {
+                    id: (val && val.id) ? val.id : ('pl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
+                    name: key,
+                    tracks: trks,
+                    cover: (val && val.cover) || (trks[0] && (trks[0].cover || trks[0].thumbnail || trks[0].c)) || ''
+                  };
+                  state.playlists.push(found);
+                  modified = true;
+                } else if (trks.length > 0 && (!found.tracks || found.tracks.length === 0)) {
+                  found.tracks = trks;
+                  if (!found.cover && (val && val.cover)) found.cover = val.cover;
+                  modified = true;
+                }
+              }
+            });
+          }
+        }
+      }
+    } catch (_) {}
+    if (modified) {
+      localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
+      localStorage.setItem('devsize_favorites', JSON.stringify(state.favorites));
+    }
+    return modified;
+  }
+  mergeLocalLegacyPlaylists();
+
   applyFont(state.riffFont);
   // Top Navigation Buttons
   const tbSettingsBtn = document.getElementById('tb-settings-btn');
@@ -7944,44 +8029,45 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function renderPlaylistsList() {
-    if (!el.playlistsList) return;
-    el.playlistsList.innerHTML = '';
-    if (!state.playlists || state.playlists.length === 0) {
-      const emptyMsg = document.createElement('div');
-      emptyMsg.className = 'playlists-empty-note';
-      emptyMsg.style.cssText = 'padding: 24px 12px; text-align: center; color: var(--md-sys-color-on-surface-variant); font-size: calc(13px * var(--font-scale, 1));';
-      emptyMsg.textContent = 'No playlists yet';
-      el.playlistsList.appendChild(emptyMsg);
-      return;
-    }
-    state.playlists.forEach(pl => {
-      const item = document.createElement('div');
-      item.className = 'playlist-item';
-      item.dataset.playlistId = pl.id;
-      if (state.currentView === 'playlist-detail' && state.currentPlaylistId === pl.id) {
-        item.classList.add('active');
+    if (el.playlistsList) {
+      el.playlistsList.innerHTML = '';
+      if (!state.playlists || state.playlists.length === 0) {
+        const emptyMsg = document.createElement('div');
+        emptyMsg.className = 'playlists-empty-note';
+        emptyMsg.style.cssText = 'padding: 24px 12px; text-align: center; color: var(--md-sys-color-on-surface-variant); font-size: calc(13px * var(--font-scale, 1));';
+        emptyMsg.textContent = 'No playlists yet';
+        el.playlistsList.appendChild(emptyMsg);
+      } else {
+        state.playlists.forEach(pl => {
+          const item = document.createElement('div');
+          item.className = 'playlist-item';
+          item.dataset.playlistId = pl.id;
+          if (state.currentView === 'playlist-detail' && state.currentPlaylistId === pl.id) {
+            item.classList.add('active');
+          }
+
+          const thumbEl = document.createElement('div');
+          thumbEl.className = 'playlist-item-thumb';
+          renderPlaylistCover(thumbEl, pl, 44);
+
+          const infoEl = document.createElement('div');
+          infoEl.className = 'playlist-item-info';
+          const trackCount = (pl.tracks || []).length;
+          infoEl.innerHTML = `
+            <span class="playlist-item-name">${escapeHtml(pl.name || 'untitled')}</span>
+            <span class="playlist-item-count">${trackCount} track${trackCount === 1 ? '' : 's'}</span>
+          `;
+
+          item.appendChild(thumbEl);
+          item.appendChild(infoEl);
+
+          item.addEventListener('click', () => {
+            openPlaylistDetail(pl.id);
+          });
+          el.playlistsList.appendChild(item);
+        });
       }
-
-      const thumbEl = document.createElement('div');
-      thumbEl.className = 'playlist-item-thumb';
-      renderPlaylistCover(thumbEl, pl, 44);
-
-      const infoEl = document.createElement('div');
-      infoEl.className = 'playlist-item-info';
-      const trackCount = (pl.tracks || []).length;
-      infoEl.innerHTML = `
-        <span class="playlist-item-name">${escapeHtml(pl.name || 'untitled')}</span>
-        <span class="playlist-item-count">${trackCount} track${trackCount === 1 ? '' : 's'}</span>
-      `;
-
-      item.appendChild(thumbEl);
-      item.appendChild(infoEl);
-
-      item.addEventListener('click', () => {
-        openPlaylistDetail(pl.id);
-      });
-      el.playlistsList.appendChild(item);
-    });
+    }
     renderSidebarPins();
     renderLibraryPlaylists();
   }
@@ -8435,6 +8521,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function updatePlaylistsUI() {
     renderPlaylistsList();
+    renderSidebarPins();
+    renderLibraryPlaylists();
   }
 
   function createPlaylist(name, initialTracks = [], cover = '') {
@@ -8471,7 +8559,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.renderPlaylistsList = renderPlaylistsList;
 
   function openPlaylistDetail(playlistId) {
-    const pl = state.playlists.find(p => p.id === playlistId);
+    const pl = state.playlists.find(p => p.id === playlistId || p.name === playlistId);
     if (!pl) return;
     state.currentPlaylistId = playlistId;
     if (el.playlistDetailTitle) el.playlistDetailTitle.textContent = pl.name;
@@ -17698,6 +17786,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         rawPlaylists.forEach(pl => {
           if (!pl || !pl.name) return;
           const plName = pl.name.trim();
+          const plTracks = Array.isArray(pl.tracks) ? pl.tracks : [];
           if (delSet.has(plName)) {
             if (plTracks.length > 0) {
               delSet.delete(plName);
@@ -17706,7 +17795,6 @@ document.addEventListener('DOMContentLoaded', async () => {
               return;
             }
           }
-          const plTracks = Array.isArray(pl.tracks) ? pl.tracks : [];
           if (plName === 'Избранное' || plName === 'Любимые треки' || plName === 'Favorites') {
             const existingIds = new Set(state.favorites.map(t => String(t.id || t.title)));
             plTracks.forEach(t => {
@@ -17738,6 +17826,10 @@ document.addEventListener('DOMContentLoaded', async () => {
               state.playlists.push(found);
               modified = true;
             }
+            if (pl.cover && !found.cover) {
+              found.cover = pl.cover;
+              modified = true;
+            }
             const trkIds = new Set(found.tracks.map(t => String(t.id || t.title)));
             plTracks.forEach(t => {
               const trackObj = {
@@ -17760,6 +17852,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
       } else {
         Object.keys(rawPlaylists).forEach(key => {
+          const val = rawPlaylists[key];
+          const rawTracks = Array.isArray(val) ? val : (val && Array.isArray(val.tracks) ? val.tracks : []);
           if (delSet.has(key)) {
             if (rawTracks.length > 0) {
               delSet.delete(key);
@@ -17768,8 +17862,6 @@ document.addEventListener('DOMContentLoaded', async () => {
               return;
             }
           }
-          const val = rawPlaylists[key];
-          const rawTracks = Array.isArray(val) ? val : (val && Array.isArray(val.tracks) ? val.tracks : []);
           if (key === 'Избранное' || key === 'Любимые треки' || key === 'Favorites') {
             const existingIds = new Set(state.favorites.map(t => String(t.id || t.title)));
             rawTracks.forEach(t => {
@@ -17801,6 +17893,10 @@ document.addEventListener('DOMContentLoaded', async () => {
               state.playlists.push(found);
               modified = true;
             }
+            if (val && val.cover && !found.cover) {
+              found.cover = val.cover;
+              modified = true;
+            }
             const trkIds = new Set(found.tracks.map(t => String(t.id || t.title)));
             rawTracks.forEach(t => {
               const trackObj = {
@@ -17826,10 +17922,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (modified) {
         localStorage.setItem('devsize_favorites', JSON.stringify(state.favorites));
         localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
-        updatePlaylistsUI();
         if (state.currentView === 'favorites') renderFavoritesView();
         updateFavoriteIcon();
       }
+      updatePlaylistsUI();
     } finally {
       isCloudSyncApplying = false;
     }
@@ -17867,7 +17963,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (Array.isArray(blob.playlists) && blob.playlists.length > 0) {
         blob.playlists.forEach(p => {
-          if (!p || !p.name || delSet.has(p.name)) return;
+          if (!p || !p.name) return;
+          const pTracks = Array.isArray(p.tracks) ? p.tracks : [];
+          if (delSet.has(p.name)) {
+            if (pTracks.length > 0) {
+              delSet.delete(p.name);
+              try { localStorage.setItem('devsize_deleted_playlists', JSON.stringify([...delSet])); } catch (_) {}
+            } else {
+              return;
+            }
+          }
           let found = state.playlists.find(pl => pl.name === p.name || (p.id && pl.id === p.id));
           if (!found) {
             found = {
@@ -17879,8 +17984,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             state.playlists.push(found);
             modified = true;
           }
+          if (p.cover && !found.cover) {
+            found.cover = p.cover;
+            modified = true;
+          }
           const trkIds = new Set(found.tracks.map(t => String(t.id || t.title)));
-          (p.tracks || []).forEach(t => {
+          pTracks.forEach(t => {
             const trackObj = {
               id: t.id || t.trackId || ('tr_' + Math.random().toString(36).substr(2, 9)),
               title: t.t || t.title || 'Untitled',
@@ -17903,10 +18012,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (modified) {
         localStorage.setItem('devsize_favorites', JSON.stringify(state.favorites));
         localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
-        updatePlaylistsUI();
         if (state.currentView === 'favorites') renderFavoritesView();
         updateFavoriteIcon();
       }
+      updatePlaylistsUI();
     } finally {
       isCloudSyncApplying = false;
     }
@@ -17927,6 +18036,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   window.addEventListener('votify:auth-changed', async (e) => {
     const user = e.detail?.user;
+    mergeLocalLegacyPlaylists();
+    updatePlaylistsUI();
     if (user && !user.isAnonymous && typeof window.VotifyCloud?.pullState === 'function') {
       try {
         const data = await window.VotifyCloud.pullState();
@@ -17935,11 +18046,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         console.warn('[CloudSync] Pull error on auth change:', err);
       }
     }
+    updatePlaylistsUI();
   });
 
   // Check initial cloud user on startup
   if (typeof window.VotifyCloud === 'object' && window.VotifyCloud && typeof window.VotifyCloud.whenReady === 'function') {
     window.VotifyCloud.whenReady().then(async () => {
+      mergeLocalLegacyPlaylists();
+      updatePlaylistsUI();
       const user = (typeof window.VotifyCloud.getCurrentUser === 'function') ? window.VotifyCloud.getCurrentUser() : null;
       if (user && !user.isAnonymous && typeof window.VotifyCloud.pullState === 'function') {
         try {
@@ -17949,6 +18063,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           console.warn('[CloudSync] Startup pull notice:', err);
         }
       }
+      updatePlaylistsUI();
     }).catch(() => {});
   }
 

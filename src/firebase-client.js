@@ -334,6 +334,11 @@
             const effAbout = d.about || d.bio || cur.about || '';
             const effBanner = d.banner !== undefined ? d.banner : (cur.banner || '');
             const effFavTrack = d.favTrack !== undefined ? d.favTrack : (cur.favTrack || null);
+            const effTg = d.tg !== undefined ? d.tg : (cur.tg || '');
+            const effDs = d.ds !== undefined ? d.ds : (cur.ds || '');
+            const effSite = d.site !== undefined ? d.site : (cur.site || '');
+            const effStatus = d.status !== undefined ? d.status : (cur.status || '');
+            const effColor = d.color !== undefined ? d.color : (cur.color || '');
 
             state.profile = {
               ...cur,
@@ -346,6 +351,11 @@
               bio: effAbout,
               banner: effBanner,
               favTrack: effFavTrack,
+              tg: effTg,
+              ds: effDs,
+              site: effSite,
+              status: effStatus,
+              color: effColor,
             };
             try {
               localStorage.setItem('votifyLocalProfile', JSON.stringify(state.profile));
@@ -361,6 +371,13 @@
                   detail: { blob, updatedAt: d.updatedAt }
                 }));
               } catch (e) {}
+            }
+
+            // Real-time playlists check from profile/users doc
+            if (d.playlists) {
+              window.dispatchEvent(new CustomEvent('votify:cloud-library-updated', {
+                detail: { playlists: d.playlists, updatedAt: d.updatedAt }
+              }));
             }
           };
 
@@ -523,6 +540,11 @@
         showcaseTitle: d.showcaseTitle || '',
         showcaseText: d.showcaseText || '',
         favTrack: d.favTrack || null,
+        tg: d.tg || '',
+        ds: d.ds || '',
+        site: d.site || '',
+        status: d.status || '',
+        color: d.color || '',
         playlists,
       };
     } catch {
@@ -564,6 +586,12 @@
       showcaseTitle: data.showcaseTitle || '',
       showcaseText: data.showcaseText || '',
       favTrack: data.favTrack || null,
+      playlists: data.playlists || [],
+      tg: data.tg || '',
+      ds: data.ds || '',
+      site: data.site || '',
+      status: data.status || '',
+      color: data.color || '',
       createdAt: data.createdAt || window.firebase.firestore.FieldValue.serverTimestamp(),
       updatedAt: window.firebase.firestore.FieldValue.serverTimestamp(),
     };
@@ -1069,11 +1097,12 @@
 
   async function pullState() {
     const user = await requireUser();
-    const [settingsDoc, libraryDoc, historyDoc, userDoc] = await Promise.all([
+    const [settingsDoc, libraryDoc, historyDoc, userDoc, profDoc] = await Promise.all([
       syncRef(user.uid, 'settings').get().catch(() => null),
       syncRef(user.uid, 'library').get().catch(() => null),
       syncRef(user.uid, 'history').get().catch(() => null),
       profileRef(user.uid).get().catch(() => null),
+      firestoreProfileRef(user.uid).get().catch(() => null),
     ]);
     let playlists = (libraryDoc?.exists && libraryDoc.data()?.playlists) ? { ...libraryDoc.data().playlists } : {};
     // Merge Android SyncBlob from users/{uid}.sync so phone playlists and favorites are seamlessly imported
@@ -1134,6 +1163,50 @@
           console.warn('[CloudSync] Error parsing Android sync blob:', e);
         }
       }
+    }
+
+    // Merge playlists from userDoc and profDoc (where web/mobile user profiles mirror playlists)
+    const mergePlSource = (source) => {
+      if (!source) return;
+      if (Array.isArray(source)) {
+        source.forEach(p => {
+          if (!p || !p.name) return;
+          const pName = p.name.trim();
+          const pTracks = Array.isArray(p.tracks) ? p.tracks : [];
+          if (!playlists[pName]) {
+            playlists[pName] = {
+              id: p.id || ('pl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
+              name: pName,
+              cover: p.cover || (pTracks[0] && (pTracks[0].c || pTracks[0].cover || pTracks[0].thumbnail)) || '',
+              tracks: pTracks
+            };
+          } else {
+            const existing = playlists[pName];
+            const existingTracks = Array.isArray(existing) ? existing : (existing?.tracks || []);
+            if (existingTracks.length === 0 && pTracks.length > 0) {
+              if (Array.isArray(existing)) {
+                playlists[pName] = pTracks;
+              } else {
+                existing.tracks = pTracks;
+                if (!existing.cover && p.cover) existing.cover = p.cover;
+              }
+            }
+          }
+        });
+      } else if (typeof source === 'object') {
+        Object.keys(source).forEach(k => {
+          if (!playlists[k]) {
+            playlists[k] = source[k];
+          }
+        });
+      }
+    };
+
+    if (userDoc?.exists && userDoc.data()?.playlists) {
+      mergePlSource(userDoc.data().playlists);
+    }
+    if (profDoc?.exists && profDoc.data()?.playlists) {
+      mergePlSource(profDoc.data().playlists);
     }
     let history = historyDoc?.exists ? historyDoc.data()?.history || null : null;
     if ((!history || history.length === 0) && userDoc?.exists) {
@@ -1736,9 +1809,9 @@
     const c1 = document.getElementById('cn1');
     const c2 = document.getElementById('cn2');
     const c3 = document.getElementById('cn3');
-    if (fn && c1) c1.textContent = `${fn.value.length} / 32`;
-    if (fu && c2) c2.textContent = `${fu.value.length} / 20`;
-    if (fa && c3) c3.textContent = `${fa.value.length} / 160`;
+    if (fn && c1) c1.textContent = `${fn.value.length}/32`;
+    if (fu && c2) c2.textContent = `${fu.value.length}/12`;
+    if (fa && c3) c3.textContent = `${fa.value.length}/32`;
 
     // 2. Integration inputs
     const inTg = document.getElementById('profile-int-tg-input');
@@ -1754,15 +1827,15 @@
       const fav = profileDraft.favTrack;
       if (fav && fav.title) {
         slot.innerHTML = `
-          <div class="card2 flex items-center justify-between gap-3 p-3">
-            <div class="flex items-center gap-3 min-w-0">
-              <img class="cover h-12 w-12 flex-none !rounded-lg object-cover" src="${fav.cover || DEFAULT_TRACK_COVER}" alt="" />
-              <div class="min-w-0">
-                <div class="truncate text-sm font-medium text-white">${escapeHtml(fav.title)}</div>
-                <div class="truncate text-xs text-[#8E8E96]">${escapeHtml(fav.artist || 'Unknown')}</div>
-              </div>
+          <div class="pv2-pin-card">
+            <img class="pv2-pin-cover" src="${fav.cover || DEFAULT_TRACK_COVER}" alt="" />
+            <div class="pv2-pin-info">
+              <div class="pv2-pin-title">${escapeHtml(fav.title)}</div>
+              <div class="pv2-pin-artist">${escapeHtml(fav.artist || 'Unknown')}</div>
             </div>
-            <button class="btn !h-8 !px-3 text-xs !text-red-400" id="unpin" type="button">Очистить</button>
+            <button class="pv2-pin-remove" id="unpin" type="button" title="Удалить закреп">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
           </div>
         `;
         document.getElementById('unpin')?.addEventListener('click', () => {
@@ -1774,10 +1847,19 @@
         });
       } else {
         slot.innerHTML = `
-          <div class="card2 p-4 text-center text-sm text-[#8E8E96]">
-            Любимый трек не выбран. Нажмите «Поставить текущий трек».
+          <div class="pv2-pin-card pv2-pin-empty" id="pin-select-trigger" style="cursor:pointer;">
+            <div class="pv2-pin-empty-text">Нажмите, чтобы выбрать трек</div>
           </div>
         `;
+        document.getElementById('pin-select-trigger')?.addEventListener('click', () => {
+          if (window.currentTrack) {
+            profileDraft.favTrack = Object.assign({}, window.currentTrack);
+            pendingProfileFavTrack = profileDraft.favTrack;
+            refreshProfileEditUi();
+          } else {
+            showProfileToast('Сначала включите трек');
+          }
+        });
       }
     }
   }
@@ -1843,7 +1925,7 @@
     const v2 = document.getElementById('profile-v2');
     if (v1 && v2) {
       v1.classList.remove('hide');
-      v1.style.setProperty('display', 'block', 'important');
+      v1.style.setProperty('display', 'flex', 'important');
       v2.classList.add('hide');
       v2.style.setProperty('display', 'none', 'important');
     }
@@ -1953,18 +2035,106 @@
       let ch = '';
       if (profile.tg && profile.tg.trim()) {
         const tgClean = profile.tg.trim().replace(/^@/, '');
-        ch += `<a class="chip" target="_blank" rel="noopener" href="https://t.me/${encodeURIComponent(tgClean)}"><svg class="ico" viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z"/></svg><span>@${escapeHtml(tgClean)}</span></a>`;
+        ch += `<a class="chip chip-tg" target="_blank" rel="noopener" href="https://t.me/${encodeURIComponent(tgClean)}" title="Telegram: @${escapeHtml(tgClean)}"><svg class="ico" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/></svg><span>@${escapeHtml(tgClean)}</span></a>`;
       }
       if (profile.ds && profile.ds.trim()) {
-        ch += `<span class="chip"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="5"/><path d="M9 12h.01M15 12h.01"/></svg><span>${escapeHtml(profile.ds.trim())}</span></span>`;
+        const dsVal = profile.ds.trim();
+        ch += `<button class="chip chip-ds" type="button" title="Скопировать Discord: ${escapeHtml(dsVal)}" data-ds="${escapeHtml(dsVal)}"><svg class="ico" viewBox="0 0 24 24" fill="currentColor"><path d="M19.27 5.33C17.94 4.71 16.5 4.26 15 4a.09.09 0 0 0-.07.03c-.18.33-.39.76-.53 1.09a16.09 16.09 0 0 0-4.8 0c-.14-.34-.35-.76-.54-1.09-.01-.02-.04-.03-.07-.03-1.5.26-2.93.71-4.27 1.33-.01 0-.02.01-.03.02-2.72 4.07-3.47 8.03-3.1 11.95 0 .02.01.04.03.05 1.8 1.32 3.53 2.12 5.24 2.65.03.01.06 0 .07-.02.4-.55.76-1.13 1.07-1.74.02-.04 0-.08-.04-.09-.57-.22-1.11-.48-1.64-.78-.04-.02-.04-.08-.01-.11.11-.08.22-.17.33-.25.02-.02.05-.02.07-.01 3.44 1.57 7.15 1.57 10.55 0 .02-.01.05-.01.07.01.11.09.22.17.33.26.04.03.04.09-.01.11-.52.31-1.07.56-1.64.78-.04.01-.05.06-.04.09.32.61.68 1.19 1.07 1.74.03.01.06.02.09.01 1.72-.53 3.45-1.33 5.25-2.65.02-.01.03-.03.03-.05.44-4.53-.73-8.46-3.1-11.95-.01-.01-.02-.02-.04-.02zM8.52 14.91c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.84 2.12-1.89 2.12zm6.97 0c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.83 2.12-1.89 2.12z"/></svg><span>${escapeHtml(dsVal)}</span></button>`;
       }
       if (profile.site && profile.site.trim()) {
         let u = profile.site.trim();
         if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
         const displayUrl = u.replace(/^https?:\/\//, '').replace(/\/$/, '');
-        ch += `<a class="chip" target="_blank" rel="noopener" href="${u}"><svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg><span>${escapeHtml(displayUrl)}</span></a>`;
+        ch += `<a class="chip chip-site" target="_blank" rel="noopener" href="${u}" title="Сайт: ${escapeHtml(displayUrl)}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><span>${escapeHtml(displayUrl)}</span></a>`;
       }
       chipsEl.innerHTML = ch;
+      chipsEl.style.display = ch ? 'flex' : 'none';
+
+      chipsEl.querySelectorAll('.chip-ds').forEach(btn => {
+        btn.onclick = (e) => {
+          e.preventDefault();
+          const val = btn.dataset.ds;
+          if (val) {
+            navigator.clipboard?.writeText(val).then(() => {
+              if (typeof window.showToast === 'function') window.showToast('Discord скопирован: ' + val);
+            }).catch(() => {});
+          }
+        };
+      });
+    }
+
+    // Render integrations section in profile body
+    const intSec = document.getElementById('profile-v1-integrations-section');
+    const intList = document.getElementById('profile-v1-integrations-list');
+    if (intSec && intList) {
+      let cards = '';
+      if (profile.tg && profile.tg.trim()) {
+        const tgClean = profile.tg.trim().replace(/^@/, '');
+        cards += `
+          <a class="pv1-int-card" target="_blank" rel="noopener" href="https://t.me/${encodeURIComponent(tgClean)}" title="Открыть Telegram">
+            <div class="pv1-int-icon-circle pv1-int-tg">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.75-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/></svg>
+            </div>
+            <div class="pv1-int-info">
+              <div class="pv1-int-platform">Telegram</div>
+              <div class="pv1-int-value">@${escapeHtml(tgClean)}</div>
+            </div>
+            <div class="pv1-int-action-icon">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
+            </div>
+          </a>
+        `;
+      }
+      if (profile.ds && profile.ds.trim()) {
+        const dsVal = profile.ds.trim();
+        cards += `
+          <button class="pv1-int-card pv1-int-card-btn" type="button" data-ds="${escapeHtml(dsVal)}" title="Скопировать Discord">
+            <div class="pv1-int-icon-circle pv1-int-ds">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19.27 5.33C17.94 4.71 16.5 4.26 15 4a.09.09 0 0 0-.07.03c-.18.33-.39.76-.53 1.09a16.09 16.09 0 0 0-4.8 0c-.14-.34-.35-.76-.54-1.09-.01-.02-.04-.03-.07-.03-1.5.26-2.93.71-4.27 1.33-.01 0-.02.01-.03.02-2.72 4.07-3.47 8.03-3.1 11.95 0 .02.01.04.03.05 1.8 1.32 3.53 2.12 5.24 2.65.03.01.06 0 .07-.02.4-.55.76-1.13 1.07-1.74.02-.04 0-.08-.04-.09-.57-.22-1.11-.48-1.64-.78-.04-.02-.04-.08-.01-.11.11-.08.22-.17.33-.25.02-.02.05-.02.07-.01 3.44 1.57 7.15 1.57 10.55 0 .02-.01.05-.01.07.01.11.09.22.17.33.26.04.03.04.09-.01.11-.52.31-1.07.56-1.64.78-.04.01-.05.06-.04.09.32.61.68 1.19 1.07 1.74.03.01.06.02.09.01 1.72-.53 3.45-1.33 5.25-2.65.02-.01.03-.03.03-.05.44-4.53-.73-8.46-3.1-11.95-.01-.01-.02-.02-.04-.02zM8.52 14.91c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.84 2.12-1.89 2.12zm6.97 0c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.83 2.12-1.89 2.12z"/></svg>
+            </div>
+            <div class="pv1-int-info">
+              <div class="pv1-int-platform">Discord</div>
+              <div class="pv1-int-value">${escapeHtml(dsVal)}</div>
+            </div>
+            <div class="pv1-int-action-icon">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            </div>
+          </button>
+        `;
+      }
+      if (profile.site && profile.site.trim()) {
+        let u = profile.site.trim();
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        const displayUrl = u.replace(/^https?:\/\//, '').replace(/\/$/, '');
+        cards += `
+          <a class="pv1-int-card" target="_blank" rel="noopener" href="${u}" title="Открыть сайт">
+            <div class="pv1-int-icon-circle pv1-int-site">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+            </div>
+            <div class="pv1-int-info">
+              <div class="pv1-int-platform">Сайт</div>
+              <div class="pv1-int-value">${escapeHtml(displayUrl)}</div>
+            </div>
+            <div class="pv1-int-action-icon">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
+            </div>
+          </a>
+        `;
+      }
+      intList.innerHTML = cards;
+      intSec.style.display = cards ? 'block' : 'none';
+
+      intList.querySelectorAll('.pv1-int-card-btn').forEach(btn => {
+        btn.onclick = (e) => {
+          e.preventDefault();
+          const val = btn.dataset.ds;
+          if (val) {
+            navigator.clipboard?.writeText(val).then(() => {
+              if (typeof window.showToast === 'function') window.showToast('Discord скопирован: ' + val);
+            }).catch(() => {});
+          }
+        };
+      });
     }
 
     if (button) {
@@ -2090,11 +2260,11 @@
       const playBtn = document.getElementById(playBtnId);
       if (!sec) return;
       sec.style.display = 'block';
-      const contentEl = document.getElementById('profile-fav-track-content');
+      const contentEl = sec.querySelector('#profile-fav-track-content') || document.getElementById('profile-fav-track-content');
+      let emptyEl = sec.querySelector('#profile-fav-track-empty') || document.getElementById('profile-fav-track-empty');
       if (track && track.title) {
-        if (contentEl) contentEl.style.display = 'flex';
-        const emptyEl = document.getElementById('profile-fav-track-empty');
-        if (emptyEl) emptyEl.style.display = 'none';
+        if (contentEl) contentEl.style.setProperty('display', 'flex', 'important');
+        if (emptyEl) emptyEl.style.setProperty('display', 'none', 'important');
         if (coverEl) coverEl.src = track.cover || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72"><rect width="72" height="72" fill="%231b2836"/><path d="M30 22v22a8 8 0 1 0 4 7V30l14-4v14a8 8 0 1 0 4 7V22L30 26z" fill="%237d8494"/></svg>';
         
         const rawArtist = (track.artist && track.artist !== 'Unknown' && track.artist !== 'Неизвестный исполнитель') ? track.artist : '';
@@ -2108,24 +2278,35 @@
             window.playTrack(track);
             if (typeof window.showToast === 'function') window.showToast('Воспроизведение: ' + track.title);
           }
+          if (typeof closeProfile === 'function') {
+            closeProfile();
+          }
+          if (typeof window.openTvKaraoke === 'function') {
+            window.openTvKaraoke(true);
+          } else if (typeof window.openFullscreenPlayer === 'function') {
+            window.openFullscreenPlayer();
+          }
         };
         if (playBtn) playBtn.onclick = playAction;
+        if (contentEl) {
+          contentEl.onclick = playAction;
+          contentEl.style.cursor = 'pointer';
+        }
         const rowEl = sec.querySelector('.pc-fav-track-row');
         if (rowEl) {
           rowEl.onclick = playAction;
           applyFavTrackCoverBackground(rowEl, track.cover);
         }
       } else {
-        if (contentEl) contentEl.style.display = 'none';
-        let emptyEl = document.getElementById('profile-fav-track-empty');
+        if (contentEl) contentEl.style.setProperty('display', 'none', 'important');
         if (!emptyEl) {
           emptyEl = document.createElement('div');
           emptyEl.id = 'profile-fav-track-empty';
-          emptyEl.className = 'card2 grid place-items-center px-4 py-8 text-center text-sm text-[#8E8E96]';
+          emptyEl.className = 'm3p-pl-empty';
           emptyEl.innerHTML = 'Любимый трек не выбран.<br>Выберите его в режиме редактирования.';
           sec.appendChild(emptyEl);
         }
-        emptyEl.style.display = 'grid';
+        emptyEl.style.setProperty('display', 'grid', 'important');
       }
     };
     renderFavTrack('profile-fav-track-section', 'profile-fav-track-cover', 'profile-fav-track-title', 'profile-fav-track-artist', 'profile-fav-track-album', 'profile-fav-track-play-btn', profile.favTrack);
@@ -2167,6 +2348,16 @@
     const getAppPlaylists = () => {
       const result = [];
       const seenNames = new Set();
+
+      // 0. Check profile.playlists if any were loaded from cloud profile
+      if (profile && Array.isArray(profile.playlists)) {
+        profile.playlists.forEach(p => {
+          if (p && p.name && !seenNames.has(p.name)) {
+            seenNames.add(p.name);
+            result.push(p);
+          }
+        });
+      }
 
       // 1. Check window.state.playlists
       if (window.state && Array.isArray(window.state.playlists)) {
@@ -2224,6 +2415,32 @@
         }
       } catch (_) {}
 
+      // Keep window.state.playlists and devsize_playlists in sync with realPlaylists
+      if (window.state && Array.isArray(window.state.playlists)) {
+        let changed = false;
+        result.forEach(p => {
+          if (!p || !p.name || p.name === 'Избранное' || p.name === 'Любимые треки' || p.name === 'Favorites') return;
+          let match = window.state.playlists.find(sp => sp.name === p.name || (p.id && sp.id === p.id));
+          if (!match) {
+            window.state.playlists.push({
+              id: p.id || ('pl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
+              name: p.name,
+              tracks: Array.isArray(p.tracks) ? p.tracks : [],
+              cover: p.cover || ''
+            });
+            changed = true;
+          } else if (Array.isArray(p.tracks) && p.tracks.length > 0 && (!match.tracks || match.tracks.length === 0)) {
+            match.tracks = p.tracks;
+            if (!match.cover && p.cover) match.cover = p.cover;
+            changed = true;
+          }
+        });
+        if (changed) {
+          try { localStorage.setItem('devsize_playlists', JSON.stringify(window.state.playlists)); } catch (_) {}
+          if (typeof window.updatePlaylistsUI === 'function') window.updatePlaylistsUI();
+        }
+      }
+
       return result;
     };
 
@@ -2231,10 +2448,10 @@
     const renderPlCards = (container) => {
       if (!container) return;
       if (realPlaylists.length === 0) {
-        container.innerHTML = '<div style="font-size:12px; color:#737373; padding:12px 0;">Нет созданных плейлистов</div>';
+        container.innerHTML = '<div class="m3p-pl-empty">Нет созданных плейлистов</div>';
         return;
       }
-      const defaultCoverSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="16" fill="#242730"/><path d="M52 40v36.5a14 14 0 1 0 8 12.5V54l24-6v22.5a14 14 0 1 0 8 12.5V40L52 46z" fill="#7d8494"/></svg>');
+      const defaultCoverSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#1b1b22"/><path d="M52 40v36.5a14 14 0 1 0 8 12.5V54l24-6v22.5a14 14 0 1 0 8 12.5V40L52 46z" fill="#8b8b96"/></svg>');
       container.innerHTML = realPlaylists.map(pl => {
         const name = pl.name || 'Плейлист';
         const tracks = Array.isArray(pl.tracks) ? pl.tracks : [];
@@ -2245,10 +2462,15 @@
         const safeName = String(name).replace(/"/g, '&quot;');
         const safeId = String(pl.id || name).replace(/"/g, '&quot;');
         return `
-          <div class="pl pc-playlist-card" data-pl-id="${safeId}" data-pl="${safeName}" style="cursor:pointer;">
-            <div class="cover pc-pl-cover-wrap" style="background: url('${cover}') center/cover no-repeat, #242730; aspect-ratio: 1; border-radius: 14px;"></div>
-            <div class="mt-2.5 truncate text-sm font-medium text-white pc-pl-name">${safeName}</div>
-            <div class="text-xs text-[#8E8E96] pc-pl-count">${countStr}</div>
+          <div class="pl pc-playlist-card" data-pl-id="${safeId}" data-pl="${safeName}">
+            <div class="art pc-pl-cover-wrap">
+              <img class="pc-pl-cover-img" src="${cover}" alt="${safeName}" onerror="this.onerror=null;this.src='${defaultCoverSvg}';" />
+              <button class="pc-pl-play-btn" title="Воспроизвести" type="button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 5 18 12 7 19"></polygon></svg>
+              </button>
+            </div>
+            <b class="pc-pl-name">${safeName}</b>
+            <span class="pc-pl-count">${countStr}</span>
           </div>
         `;
       }).join('');
@@ -2816,9 +3038,12 @@
         const newHandle = document.getElementById('profile-handle')?.value?.trim();
         const newAbout = document.getElementById('profile-about')?.value?.trim();
         const newStatus = document.getElementById('profile-status')?.value?.trim();
-        const newTg = (document.getElementById('profile-int-tg-input')?.value?.trim() || profileDraft.tg || state.profile?.tg || '').trim();
-        const newDs = (document.getElementById('profile-int-ds-input')?.value?.trim() || profileDraft.ds || state.profile?.ds || '').trim();
-        const newSite = (document.getElementById('profile-int-site-input')?.value?.trim() || profileDraft.site || state.profile?.site || '').trim();
+        const tgInput = document.getElementById('profile-int-tg-input');
+        const dsInput = document.getElementById('profile-int-ds-input');
+        const siteInput = document.getElementById('profile-int-site-input');
+        const newTg = tgInput ? tgInput.value.trim() : (profileDraft.tg !== undefined ? profileDraft.tg : (state.profile?.tg || ''));
+        const newDs = dsInput ? dsInput.value.trim() : (profileDraft.ds !== undefined ? profileDraft.ds : (state.profile?.ds || ''));
+        const newSite = siteInput ? siteInput.value.trim() : (profileDraft.site !== undefined ? profileDraft.site : (state.profile?.site || ''));
         const newColor = profileDraft.color !== undefined ? profileDraft.color : (state.profile?.color || '');
         const bannerUrlVal = document.getElementById('profile-banner-url')?.value?.trim() || '';
         const newBanner = pendingProfileBanner !== undefined ? pendingProfileBanner : (bannerUrlVal || state.profile?.banner || '');
@@ -3421,8 +3646,21 @@
               window.playTrack(user.favTrack);
               if (typeof window.showToast === 'function') window.showToast('Воспроизведение: ' + user.favTrack.title);
             }
+            if (typeof closeUserProfile === 'function') {
+              closeUserProfile();
+            }
+            if (typeof window.openTvKaraoke === 'function') {
+              window.openTvKaraoke(true);
+            } else if (typeof window.openFullscreenPlayer === 'function') {
+              window.openFullscreenPlayer();
+            }
           };
           if (otherFavPlayBtn) otherFavPlayBtn.onclick = playAction;
+          const otherFavContent = otherFavSec.querySelector('#other-profile-fav-track-content');
+          if (otherFavContent) {
+            otherFavContent.onclick = playAction;
+            otherFavContent.style.cursor = 'pointer';
+          }
           const rowEl = otherFavSec.querySelector('.pc-fav-track-row');
           if (rowEl) {
             rowEl.onclick = playAction;
