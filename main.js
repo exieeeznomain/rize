@@ -198,6 +198,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       backgroundThrottling: false,
+      webSecurity: false,
     },
     icon: path.join(__dirname, 'src/icon.png'),
     show: false,
@@ -377,18 +378,15 @@ function setupAutoUpdater() {
 }
 
 async function checkGitHubForUpdates() {
-  // Optional update check if custom endpoint is provided via RIZE_UPDATE_URL
-  const updateUrl = process.env.RIZE_UPDATE_URL;
-  if (!updateUrl) return;
+  // Fallback for dev or when electron-updater not available — check GitHub releases API
   try {
     const https = require('https');
     const currentVersion = app.getVersion();
-    const parsed = new URL(updateUrl);
     const options = {
-      hostname: parsed.hostname,
-      path: parsed.pathname + parsed.search,
+      hostname: 'api.github.com',
+      path: '/repos/exieeez/RIZE/releases/latest',
       method: 'GET',
-      headers: { 'User-Agent': 'RIZE-Updater', 'Accept': 'application/json' }
+      headers: { 'User-Agent': 'RIZE-Updater', 'Accept': 'application/vnd.github.v3+json' }
     };
     const req = https.request(options, res => {
       let data = '';
@@ -512,7 +510,8 @@ ipcMain.handle('pick-media', async () => {
     ]
   });
   if (result.canceled || !result.filePaths || !result.filePaths.length) return null;
-  return pathToFileURL(result.filePaths[0]).href;
+  const filePath = result.filePaths[0];
+  return `/api/local-media?file=${encodeURIComponent(filePath)}`;
 });
 
 // --- Download folder (папка для локального сохранения треков) ---

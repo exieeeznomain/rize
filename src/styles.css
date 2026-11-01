@@ -8738,8 +8738,48 @@ body.perf .home-out, body.perf .home-in {
 #cover-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; display: none; }
 body.cover-bg-on #cover-bg { display: block; }
 body.cover-bg-on #custom-bg, body.cover-bg-on .bg-mesh-layer { display: none; }
-body.has-custom-bg #custom-bg { display: block !important; }
-body.has-custom-bg #cover-bg { display: none !important; }
+body.has-custom-bg {
+  background: transparent !important;
+}
+html:has(body.has-custom-bg) {
+  background: #0f1012 !important;
+}
+body.has-custom-bg #custom-bg {
+  display: block !important;
+  z-index: 0 !important;
+}
+body.has-custom-bg #cover-bg,
+body.has-custom-bg .bg-mesh-layer,
+body.has-custom-bg .m3-organic-bg {
+  display: none !important;
+}
+body.has-custom-bg .main-content {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-low-solid, #1A1B1E) min(var(--ui-alpha, 60%), 82%), transparent) !important;
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+}
+body.has-custom-bg .sidebar {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-solid, #1E1F22) min(var(--ui-alpha, 60%), 85%), transparent) !important;
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+}
+body.has-custom-bg .right-panel {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-low-solid, #1A1B1E) min(var(--ui-alpha, 60%), 82%), transparent) !important;
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+}
+body.has-custom-bg .rail-drawer {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-solid, #1E1F22) min(var(--ui-alpha, 60%), 85%), transparent) !important;
+}
+body.has-custom-bg .playbar,
+body.has-custom-bg .bottom-player {
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-solid, #1E1F22) min(var(--ui-alpha, 70%), 88%), transparent) !important;
+  backdrop-filter: blur(20px) saturate(1.2);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+}
+body.has-custom-bg .home-ambient {
+  opacity: 0.25 !important;
+}
 .cover-bg-layer { position: absolute; inset: -15%; background-size: cover; background-position: center; filter: blur(90px) saturate(1.3); opacity: 0; transition: opacity 700ms ease; will-change: opacity; }
 .cover-bg-layer.on { opacity: var(--cover-bg-brightness, .45); }
 body.perf #cover-bg { display: none; }

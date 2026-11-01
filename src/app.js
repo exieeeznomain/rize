@@ -10447,13 +10447,50 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('visibilitychange', syncBgVideoPlayback);
   if (window.electronAPI && window.electronAPI.onWindowVisibility) window.electronAPI.onWindowVisibility(() => syncBgVideoPlayback());
 
+  function resolveCustomBgMediaUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (!trimmed) return '';
+    if (
+      trimmed.startsWith('data:') ||
+      trimmed.startsWith('blob:') ||
+      trimmed.startsWith('/api/local-media') ||
+      trimmed.startsWith('/api/local-file') ||
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://')
+    ) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('file://')) {
+      try {
+        let localPath = decodeURIComponent(new URL(trimmed).pathname);
+        if (/^\/[a-zA-Z]:/.test(localPath)) {
+          localPath = localPath.replace(/^\//, '');
+        }
+        return `/api/local-media?file=${encodeURIComponent(localPath)}`;
+      } catch (_) {
+        let stripped = trimmed.replace(/^file:\/\//, '');
+        if (/^\/[a-zA-Z]:/.test(stripped)) stripped = stripped.replace(/^\//, '');
+        return `/api/local-media?file=${encodeURIComponent(decodeURIComponent(stripped))}`;
+      }
+    }
+    if (trimmed.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(trimmed)) {
+      return `/api/local-media?file=${encodeURIComponent(trimmed)}`;
+    }
+    return trimmed;
+  }
+  if (typeof window !== 'undefined') {
+    window.resolveCustomBgMediaUrl = resolveCustomBgMediaUrl;
+  }
+
   function updateCustomBg() {
-    const bgUrl = localStorage.getItem('riff_bg_url') || '';
+    const rawBgUrl = localStorage.getItem('riff_bg_url') || '';
+    const resolvedUrl = resolveCustomBgMediaUrl(rawBgUrl);
     const opacityVal = parseInt(localStorage.getItem('riff_bg_opacity') ?? '100', 10);
     const blurVal = parseInt(localStorage.getItem('riff_bg_blur') ?? '0', 10);
-    const isVideo = /\.(mp4|webm)($|\?)/i.test(bgUrl);
-    document.body.classList.toggle('has-video-bg', isVideo && !!bgUrl);
-    document.body.classList.toggle('has-custom-bg', !!bgUrl);
+    const isVideo = /\.(mp4|webm)($|\?)/i.test(rawBgUrl) || /\.(mp4|webm)($|\?)/i.test(resolvedUrl);
+    document.body.classList.toggle('has-video-bg', isVideo && !!resolvedUrl);
+    document.body.classList.toggle('has-custom-bg', !!resolvedUrl);
 
     if (sliderBgOpacity) sliderBgOpacity.value = opacityVal;
     if (valBgOpacity) valBgOpacity.textContent = `${opacityVal}%`;
@@ -10463,7 +10500,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const customBg = document.getElementById('custom-bg');
     if (!customBg) return;
 
-    if (!bgUrl) {
+    if (!resolvedUrl) {
       customBg.innerHTML = '';
       customBg.style.display = 'none';
       if (btnRemoveCustomBg) btnRemoveCustomBg.disabled = true;
@@ -10479,11 +10516,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const currentMedia = customBg.firstElementChild;
     const tag = isVideo ? 'VIDEO' : 'IMG';
 
-    if (!currentMedia || currentMedia.tagName !== tag || currentMedia.src !== bgUrl) {
+    if (!currentMedia || currentMedia.tagName !== tag || currentMedia.dataset.rawSrc !== rawBgUrl) {
       customBg.innerHTML = '';
       if (isVideo) {
         const vid = document.createElement('video');
-        vid.src = bgUrl;
+        vid.dataset.rawSrc = rawBgUrl;
+        vid.src = resolvedUrl;
         vid.preload = 'auto';
         vid.autoplay = true;
         vid.loop = true;
@@ -10496,11 +10534,18 @@ document.addEventListener('DOMContentLoaded', async () => {
             showToast('This background video is larger than 1080p and may stutter. A 1080p file plays smoother.', 'info');
           }
         }, { once: true });
+        vid.addEventListener('error', (e) => {
+          console.warn('[custom-bg] Failed to load background video:', resolvedUrl, e);
+        });
         vid.play().catch(() => {});
         customBg.appendChild(vid);
       } else {
         const img = document.createElement('img');
-        img.src = bgUrl;
+        img.dataset.rawSrc = rawBgUrl;
+        img.src = resolvedUrl;
+        img.addEventListener('error', (e) => {
+          console.warn('[custom-bg] Failed to load background image:', resolvedUrl, e);
+        });
         customBg.appendChild(img);
       }
     }
@@ -10518,7 +10563,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function currentUiAlpha() { return Number(document.getElementById('slider-ui-alpha')?.value || localStorage.getItem('riff_ui_alpha') || 100); }
-  function setUiAlphaViaSlider(v) { const s = document.getElementById('slider-ui-alpha'); if (!s) return; s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); }
+  function setUiAlphaViaSlider(v) {
+    const clamped = Math.max(20, Math.min(100, Math.round(v)));
+    const s = document.getElementById('slider-ui-alpha');
+    if (s) {
+      s.value = clamped;
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      document.documentElement.style.setProperty('--ui-alpha', `${clamped}%`);
+      localStorage.setItem('riff_ui_alpha', clamped.toString());
+      if (typeof refreshCachedThemeColors === 'function') refreshCachedThemeColors();
+    }
+  }
   function backgroundActive() { return !!localStorage.getItem('riff_bg_url') || getAdv('cover_bg', true); }
   function onBackgroundChanged(kind, enabled) {
     // Preserve user's configured transparency on startup and background switches

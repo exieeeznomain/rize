@@ -1641,6 +1641,7 @@ module.exports = {
   scImportPlaylist,
   // static UI
   serveStatic,
+  STATIC_MIME_TYPES,
 };
 
 // Pre-warm resolver daemon on server startup for fast instant playback
