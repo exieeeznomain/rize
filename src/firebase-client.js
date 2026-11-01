@@ -287,10 +287,15 @@
         console.warn('[Firebase] fetch config error:', e);
       }
 
-      if (!config || !config.apiKey) {
-        console.info('[Firebase] Firebase not configured; running in local/offline mode.');
-        state.available = false;
-        return;
+      if (!config) {
+        config = {
+          apiKey: 'AIzaSyBSRslJWfFlpgX3Sm3_RbXEILtj2PL0A-k',
+          authDomain: 'votify-f461a.firebaseapp.com',
+          projectId: 'votify-f461a',
+          storageBucket: 'votify-f461a.firebasestorage.app',
+          messagingSenderId: '283427548411',
+          appId: '1:283427548411:web:dc7c5cfa55240448d6d45e',
+        };
       }
 
       const app = window.firebase.apps.length

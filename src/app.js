@@ -3704,6 +3704,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function loadSyncedLyrics(title, artist, token) {
     if (el.lyricsContainer) {
+      el.lyricsContainer.innerHTML = '';
       el.lyricsContainer.scrollTop = 0;
       el.lyricsContainer.style.transition = 'opacity 200ms cubic-bezier(0.2, 0, 0, 1)';
       el.lyricsContainer.style.opacity = '0';
@@ -3813,8 +3814,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderLyricsView() {
     if (!el.lyricsContainer) return;
-    if (state.syncedLyrics.length === 0) return;
     el.lyricsContainer.innerHTML = '';
+    if (state.syncedLyrics.length === 0) {
+      updateLyricsPadding();
+      return;
+    }
 
     state.syncedLyrics.forEach((line, index) => {
       const div = document.createElement('div');
@@ -4385,9 +4389,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.querySelectorAll('.lyric-line').forEach((lineEl, idx) => {
       if (lineChanged) lineEl.style.setProperty('--dist', activeIndex >= 0 ? Math.abs(idx - activeIndex) : 0);
-      if (idx === activeIndex) {
-        if (!lineEl.classList.contains('active')) lineEl.classList.add('active');
-
+      const isCur = idx === activeIndex;
+      lineEl.classList.toggle('active', isCur);
+      lineEl.classList.toggle('on', isCur);
+      if (isCur) {
         if (isGradientMode()) {
           updateActiveGradient();
           startGradientLoop();
@@ -8926,38 +8931,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (tvkBtn) {
-      const isTvkPlaying = tvkBtn.classList.contains('playing');
       if (tvkBtn._morphAnim) {
         try { tvkBtn._morphAnim.cancel(); } catch (e) {}
         tvkBtn._morphAnim = null;
       }
-      const H = 56;
-      const pausedW = H;
-      const pausedR = H / 2;
-      const playingW = Math.round(H * 1.39);
-      const playingR = 20;
-
+      tvkBtn.style.width = '';
+      tvkBtn.style.height = '';
+      tvkBtn.style.borderRadius = '';
       tvkBtn.classList.toggle('playing', !!playing);
-
-      if (animate && isTvkPlaying !== !!playing) {
-        const cs = window.getComputedStyle(tvkBtn);
-        const curW = parseFloat(cs.width) || (isTvkPlaying ? playingW : pausedW);
-        const curR = parseFloat(cs.borderRadius) || (isTvkPlaying ? playingR : pausedR);
-
-        const targetW = playing ? playingW : pausedW;
-        const targetR = playing ? playingR : pausedR;
-        const mid1W = playing ? targetW * 1.10 : targetW * 0.90;
-        const mid2W = playing ? targetW * 0.97 : targetW * 1.03;
-
-        const keyframes = [
-          { width: `${curW}px`, borderRadius: `${curR}px`, easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
-          { width: `${mid1W}px`, borderRadius: `${targetR}px`, easing: 'cubic-bezier(0.3, 0, 0.2, 1)', offset: 0.45 },
-          { width: `${mid2W}px`, borderRadius: `${targetR}px`, easing: 'cubic-bezier(0.3, 0, 0.2, 1)', offset: 0.72 },
-          { width: `${targetW}px`, borderRadius: `${targetR}px`, offset: 1 }
-        ];
-
-        tvkBtn._morphAnim = tvkBtn.animate(keyframes, { duration: 340, easing: 'linear' });
-      }
+      tvkBtn.classList.toggle('on', !!playing);
     }
 
     if (!btn) return;

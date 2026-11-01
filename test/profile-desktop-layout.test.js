@@ -7,82 +7,55 @@ test('Profile desktop and responsive layout sizing and constraints', () => {
   const root = path.join(__dirname, '..');
   const stylesCss = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
   const indexHtml = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
+  const clientJs = fs.readFileSync(path.join(root, 'src/firebase-client.js'), 'utf8');
 
-  // 1. Profile avatar circle & wrapper strictly constrained (never unconstrained / huge)
+  // 1. Profile container has max-width and clean centering
   assert.match(
     stylesCss,
-    /#profile-overlay\s+\.m3p-avatar-circle[\s\S]*?width:\s*112px\s*!important/
-  );
-  assert.match(
-    stylesCss,
-    /#profile-overlay\s+\.m3p-avatar-circle[\s\S]*?height:\s*112px\s*!important/
-  );
-  assert.match(
-    stylesCss,
-    /#profile-overlay\s+\.m3p-avatar-circle[\s\S]*?max-width:\s*112px\s*!important/
-  );
-  assert.match(
-    stylesCss,
-    /#profile-overlay\s+\.m3p-avatar-circle[\s\S]*?max-height:\s*112px\s*!important/
+    /#profile-overlay\s+\.pv-container\s*\{[\s\S]*?max-width:\s*1200px\s*!important/
   );
 
-  // 2. Profile avatar image constrained to 100% of circle with border-radius: 50%
+  // 2. Profile topbar aligned inside container
   assert.match(
     stylesCss,
-    /#profile-overlay\s+\.m3p-avatar-img[\s\S]*?border-radius:\s*50%\s*!important/
+    /#profile-overlay\s+\.top\s*\{[\s\S]*?display:\s*flex\s*!important;/
   );
 
-  // 3. Responsive 760px window constrains avatar to 96px
+  // 3. Settings buttons are removed from profile topbars
+  assert.ok(!indexHtml.includes('id="profile-settings-btn"'), 'profile-settings-btn should not be present in profile-v1');
+  assert.ok(!indexHtml.includes('id="profile-edit-settings-btn"'), 'profile-edit-settings-btn should not be present in profile-v2');
+
+  // 4. Pinned track play action closes profile and opens fullscreen player
   assert.match(
-    stylesCss,
-    /@media\s*\(max-width:\s*760px\)[\s\S]*?\.m3p-avatar-circle[\s\S]*?width:\s*96px\s*!important/
+    clientJs,
+    /closeProfile\(\);[\s\S]*?openTvKaraoke\(true\);/
   );
 
-  // 4. Hero card is centered and styled cleanly
+  // 5. Integrations section exists in HTML
+  assert.ok(indexHtml.includes('id="profile-v1-integrations-section"'), 'profile-v1-integrations-section must exist');
+  assert.ok(indexHtml.includes('id="profile-v1-integrations-list"'), 'profile-v1-integrations-list must exist');
+
+  // 6. Integrations cards and chips styled cleanly in styles.css
   assert.match(
     stylesCss,
-    /#profile-overlay\s+\.m3p-hero-card\s*\{[\s\S]*?display:\s*flex\s*!important;[\s\S]*?align-items:\s*center\s*!important/
+    /#profile-overlay\s+\.pv1-integrations-row\s*\{/
+  );
+  assert.match(
+    stylesCss,
+    /#profile-overlay\s+\.pv1-int-card\s*\{/
+  );
+  assert.match(
+    stylesCss,
+    /#profile-overlay\s+\.chip-tg\s+svg/
+  );
+  assert.match(
+    stylesCss,
+    /#profile-overlay\s+\.chip-ds\s+svg/
   );
 
-  // 5. Favorite track card has clean layout with right-aligned play button
-  assert.match(
-    stylesCss,
-    /#profile-overlay\s+\.m3p-fav-card\s*\{[\s\S]*?display:\s*flex\s*!important;[\s\S]*?align-items:\s*center\s*!important/
-  );
-  assert.match(
-    stylesCss,
-    /#profile-overlay\s+\.m3p-fav-play-btn\s*\{[\s\S]*?width:\s*40px\s*!important/
-  );
-
-  // 6. Profile container has max-width
-  assert.match(
-    stylesCss,
-    /#profile-overlay\s+\.pv-container\s*\{[\s\S]*?max-width:\s*760px\s*!important/
-  );
-
-  // 7. HTML elements exist
-  assert.ok(indexHtml.includes('id="profile-avatar-wrapper"'));
-  assert.ok(indexHtml.includes('id="profile-avatar-image"'));
-  assert.ok(indexHtml.includes('class="m3p-hero-card"'));
-  assert.ok(indexHtml.includes('class="m3p-fav-card"'));
-
-  // 8. Top bar is aligned inside container, avoiding edge stretching
-  assert.match(
-    indexHtml,
-    /<div id="profile-v1" class="pv1 m3p">[\s\S]*?<div class="pv-container">[\s\S]*?<div class="pv-topbar">/
-  );
-  assert.match(
-    stylesCss,
-    /#profile-overlay\s+\.pv-topbar\s*\{[\s\S]*?max-width:\s*100%\s*!important;/
-  );
-
-  // 9. Display none overrides prevent overlapping elements in pinned track & playlist empty states
-  assert.match(
-    stylesCss,
-    /#profile-overlay #profile-fav-track-content\[style\*="display: none"\][\s\S]*?display:\s*none\s*!important;/
-  );
-  assert.match(
-    stylesCss,
-    /#profile-overlay \.m3p-pl-empty\s*\{[\s\S]*?display:\s*grid\s*!important;/
-  );
+  // 7. Client JS preserves and renders tg, ds, site integrations
+  assert.match(clientJs, /profile-v1-integrations-list/);
+  assert.match(clientJs, /pv1-int-tg/);
+  assert.match(clientJs, /pv1-int-ds/);
+  assert.match(clientJs, /pv1-int-site/);
 });

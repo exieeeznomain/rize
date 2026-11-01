@@ -13306,31 +13306,23 @@ window.addEventListener('message', (e) => {
       window.electronAPI.checkForUpdates();
     }
 
-    if (window.RIZE_UPDATE_URL) {
-      fetch(window.RIZE_UPDATE_URL)
-        .then(r => r.json())
-        .then(release => {
-          const latest = (release.tag_name || release.name || '').replace(/^v/, '');
-          const isNewer = latest && latest.localeCompare(currentAppVersion, undefined, { numeric: true }) > 0;
-          if (isNewer) {
-            availableInfo = {
-              version: latest,
-              changelog: release.body || 'Студийный эквалайзер, перевод текстов и оффлайн-треки'
-            };
-            showBanner(`Доступно обновление ${latest}`, 'Обновить');
-            showToast(`🔔 Найдено обновление RIZE ${latest}! Нажмите «Обновить» в шапке`);
-          } else if (force) {
-            hideBanner();
-            showToast(`Вы используете актуальную версию RIZE ${currentAppVersion}`);
-          }
-        })
-        .catch(() => {
-          if (force) hideBanner();
-        });
-    } else if (force) {
-      hideBanner();
-      showToast(`Вы используете актуальную версию RIZE ${currentAppVersion}`);
-    }
+    fetch('https://api.github.com/repos/exieeez/RIZE/releases/latest?t=' + Date.now())
+      .then(r => r.json())
+      .then(release => {
+        const latest = (release.tag_name || release.name || '').replace(/^v/, '');
+        const isNewer = latest && latest.localeCompare(currentAppVersion, undefined, { numeric: true }) > 0;
+        if (isNewer) {
+          availableInfo = {
+            version: latest,
+            changelog: release.body || 'Студийный эквалайзер, перевод текстов и оффлайн-треки'
+          };
+          showBanner(`Доступно обновление ${latest}`, 'Обновить');
+          showToast(`🔔 Найдено обновление RIZE ${latest}! Нажмите «Обновить» в шапке`);
+        } else if (force) {
+          hideBanner();
+          showToast(`Вы используете актуальную версию RIZE ${currentAppVersion}`);
+        }
+      })
       .catch(() => {
         if (force) {
           hideBanner();

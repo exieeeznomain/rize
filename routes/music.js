@@ -914,9 +914,17 @@ async function getDeezerArtistData(name) {
       const pExtractedArtist = primaryArtist(extractedArtist);
       const pCleanArtist = primaryArtist(cleanArtist);
 
+      const matchTitle = (r, target) => {
+        if (!r || !target) return false;
+        const nt = normStr(r.trackName || r.name || '');
+        const tg = normStr(target);
+        if (!nt || !tg) return false;
+        return nt === tg || nt.includes(tg) || tg.includes(nt);
+      };
+
       let plainFallback = null;
       const savePlain = d => {
-        if (!plainFallback && d && typeof d === 'object' && d.plainLyrics && d.plainLyrics.trim().length > 0) {
+        if (!plainFallback && d && typeof d === 'object' && d.plainLyrics && d.plainLyrics.trim().length > 0 && matchTitle(d, searchTrack)) {
           plainFallback = {
             success: true,
             lyrics: d.plainLyrics,
@@ -983,7 +991,7 @@ async function getDeezerArtistData(name) {
         const url3 = `https://lrclib.net/api/search?track_name=${encodeURIComponent(searchTrack)}${searchArtist ? '&artist_name=' + encodeURIComponent(searchArtist) : ''}`;
         const res3 = await httpGet(url3, 6000);
         if (Array.isArray(res3) && res3.length > 0) {
-          const syncedMatch = res3.find(r => r && r.syncedLyrics && r.syncedLyrics.trim().length > 0);
+          const syncedMatch = res3.find(r => r && r.syncedLyrics && r.syncedLyrics.trim().length > 0 && matchTitle(r, searchTrack));
           if (syncedMatch) {
             sendSynced(syncedMatch);
             return true;
@@ -996,7 +1004,7 @@ async function getDeezerArtistData(name) {
         }
       }
 
-      // Attempt 4: Search query (prioritizing synced results)
+      // Attempt 4: Search query (prioritizing synced results with matching title)
       const primaryQuery = (pExtractedArtist && extractedTitle)
         ? `${pExtractedArtist} ${extractedTitle}`
         : ((pCleanArtist && cleanTrack) ? `${pCleanArtist} ${cleanTrack}` : searchTrack);
@@ -1005,7 +1013,7 @@ async function getDeezerArtistData(name) {
         const urlQ = `https://lrclib.net/api/search?q=${encodeURIComponent(primaryQuery)}`;
         const resQ = await httpGet(urlQ, 6000);
         if (Array.isArray(resQ) && resQ.length > 0) {
-          const syncedMatchQ = resQ.find(r => r && r.syncedLyrics && r.syncedLyrics.trim().length > 0);
+          const syncedMatchQ = resQ.find(r => r && r.syncedLyrics && r.syncedLyrics.trim().length > 0 && matchTitle(r, searchTrack));
           if (syncedMatchQ) {
             sendSynced(syncedMatchQ);
             return true;
