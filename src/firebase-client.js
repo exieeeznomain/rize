@@ -372,6 +372,13 @@
                 }));
               } catch (e) {}
             }
+
+            // Real-time playlists check from profile/users doc
+            if (d.playlists) {
+              window.dispatchEvent(new CustomEvent('votify:cloud-library-updated', {
+                detail: { playlists: d.playlists, updatedAt: d.updatedAt }
+              }));
+            }
           };
 
           try {
@@ -579,6 +586,7 @@
       showcaseTitle: data.showcaseTitle || '',
       showcaseText: data.showcaseText || '',
       favTrack: data.favTrack || null,
+      playlists: data.playlists || [],
       tg: data.tg || '',
       ds: data.ds || '',
       site: data.site || '',
@@ -1089,11 +1097,12 @@
 
   async function pullState() {
     const user = await requireUser();
-    const [settingsDoc, libraryDoc, historyDoc, userDoc] = await Promise.all([
+    const [settingsDoc, libraryDoc, historyDoc, userDoc, profDoc] = await Promise.all([
       syncRef(user.uid, 'settings').get().catch(() => null),
       syncRef(user.uid, 'library').get().catch(() => null),
       syncRef(user.uid, 'history').get().catch(() => null),
       profileRef(user.uid).get().catch(() => null),
+      firestoreProfileRef(user.uid).get().catch(() => null),
     ]);
     let playlists = (libraryDoc?.exists && libraryDoc.data()?.playlists) ? { ...libraryDoc.data().playlists } : {};
     // Merge Android SyncBlob from users/{uid}.sync so phone playlists and favorites are seamlessly imported
@@ -1154,6 +1163,50 @@
           console.warn('[CloudSync] Error parsing Android sync blob:', e);
         }
       }
+    }
+
+    // Merge playlists from userDoc and profDoc (where web/mobile user profiles mirror playlists)
+    const mergePlSource = (source) => {
+      if (!source) return;
+      if (Array.isArray(source)) {
+        source.forEach(p => {
+          if (!p || !p.name) return;
+          const pName = p.name.trim();
+          const pTracks = Array.isArray(p.tracks) ? p.tracks : [];
+          if (!playlists[pName]) {
+            playlists[pName] = {
+              id: p.id || ('pl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
+              name: pName,
+              cover: p.cover || (pTracks[0] && (pTracks[0].c || pTracks[0].cover || pTracks[0].thumbnail)) || '',
+              tracks: pTracks
+            };
+          } else {
+            const existing = playlists[pName];
+            const existingTracks = Array.isArray(existing) ? existing : (existing?.tracks || []);
+            if (existingTracks.length === 0 && pTracks.length > 0) {
+              if (Array.isArray(existing)) {
+                playlists[pName] = pTracks;
+              } else {
+                existing.tracks = pTracks;
+                if (!existing.cover && p.cover) existing.cover = p.cover;
+              }
+            }
+          }
+        });
+      } else if (typeof source === 'object') {
+        Object.keys(source).forEach(k => {
+          if (!playlists[k]) {
+            playlists[k] = source[k];
+          }
+        });
+      }
+    };
+
+    if (userDoc?.exists && userDoc.data()?.playlists) {
+      mergePlSource(userDoc.data().playlists);
+    }
+    if (profDoc?.exists && profDoc.data()?.playlists) {
+      mergePlSource(profDoc.data().playlists);
     }
     let history = historyDoc?.exists ? historyDoc.data()?.history || null : null;
     if ((!history || history.length === 0) && userDoc?.exists) {
@@ -2296,6 +2349,16 @@
       const result = [];
       const seenNames = new Set();
 
+      // 0. Check profile.playlists if any were loaded from cloud profile
+      if (profile && Array.isArray(profile.playlists)) {
+        profile.playlists.forEach(p => {
+          if (p && p.name && !seenNames.has(p.name)) {
+            seenNames.add(p.name);
+            result.push(p);
+          }
+        });
+      }
+
       // 1. Check window.state.playlists
       if (window.state && Array.isArray(window.state.playlists)) {
         window.state.playlists.forEach(p => {
@@ -2351,6 +2414,32 @@
           });
         }
       } catch (_) {}
+
+      // Keep window.state.playlists and devsize_playlists in sync with realPlaylists
+      if (window.state && Array.isArray(window.state.playlists)) {
+        let changed = false;
+        result.forEach(p => {
+          if (!p || !p.name || p.name === 'Избранное' || p.name === 'Любимые треки' || p.name === 'Favorites') return;
+          let match = window.state.playlists.find(sp => sp.name === p.name || (p.id && sp.id === p.id));
+          if (!match) {
+            window.state.playlists.push({
+              id: p.id || ('pl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
+              name: p.name,
+              tracks: Array.isArray(p.tracks) ? p.tracks : [],
+              cover: p.cover || ''
+            });
+            changed = true;
+          } else if (Array.isArray(p.tracks) && p.tracks.length > 0 && (!match.tracks || match.tracks.length === 0)) {
+            match.tracks = p.tracks;
+            if (!match.cover && p.cover) match.cover = p.cover;
+            changed = true;
+          }
+        });
+        if (changed) {
+          try { localStorage.setItem('devsize_playlists', JSON.stringify(window.state.playlists)); } catch (_) {}
+          if (typeof window.updatePlaylistsUI === 'function') window.updatePlaylistsUI();
+        }
+      }
 
       return result;
     };
