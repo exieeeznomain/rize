@@ -2,6 +2,11 @@ const { app, BrowserWindow, shell, ipcMain, Tray, Menu, screen, globalShortcut, 
 const { pathToFileURL } = require('url');
 
 app.setName('RIZE');
+try {
+  process.title = 'rize';
+} catch (e) {
+  // Ignore if unsupported
+}
 if (process.platform === 'win32') {
   app.setAppUserModelId('app.rize.desktop');
 } else if (process.platform === 'linux') {
