@@ -6487,12 +6487,12 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   --card: #1D2024;
   --on: #E0E2E8;
   --var: #C3C7CF;
-  --pri: #A5C8FF;
-  --on-pri: #00315E;
-  --pri-c: #004785;
-  --on-pri-c: #D3E3FF;
-  --sec-c: #3C4858;
-  --on-sec-c: #D7E3F8;
+  --pri: var(--tvk-accent, var(--md-sys-color-primary, #A5C8FF));
+  --on-pri: var(--tvk-on-accent, var(--md-sys-color-on-primary, #00315E));
+  --pri-c: var(--tvk-accent-container, var(--md-sys-color-primary-container, #004785));
+  --on-pri-c: var(--tvk-on-accent-container, var(--md-sys-color-on-primary-container, #D3E3FF));
+  --sec-c: var(--tvk-sec, var(--md-sys-color-secondary-container, #3C4858));
+  --on-sec-c: var(--tvk-on-sec, var(--md-sys-color-on-secondary-container, #D7E3F8));
   --track: rgba(255, 255, 255, .2);
   color-scheme: dark;
   position: fixed;
@@ -6527,18 +6527,19 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   filter: blur(110px);
   opacity: .55;
   animation: tvk-float 18s ease-in-out infinite alternate;
+  transition: background 0.8s ease;
 }
 .tv-karaoke .bg i:nth-child(1) {
   width: 60vmax;
   height: 60vmax;
-  background: #1b6fa8;
+  background: var(--tvk-orb-1, #1b6fa8);
   left: -15vmax;
   top: -10vmax;
 }
 .tv-karaoke .bg i:nth-child(2) {
   width: 50vmax;
   height: 50vmax;
-  background: #3a4bd6;
+  background: var(--tvk-orb-2, #3a4bd6);
   right: -12vmax;
   bottom: -18vmax;
   animation-delay: -6s;
@@ -6546,7 +6547,7 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 .tv-karaoke .bg i:nth-child(3) {
   width: 35vmax;
   height: 35vmax;
-  background: #0fa3a3;
+  background: var(--tvk-orb-3, #0fa3a3);
   left: 35%;
   top: 40%;
   opacity: .3;
@@ -6739,11 +6740,15 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 /* Timeline & Seeker */
 .tvk-timeline-bar {
   width: 100% !important;
+  max-width: 320px !important;
   display: flex !important;
   flex-direction: column !important;
   gap: 6px !important;
-  margin: 0 !important;
-  max-width: 100% !important;
+  margin: 4px auto 0 auto !important;
+  box-sizing: border-box !important;
+  padding: 0 !important;
+  z-index: 5 !important;
+  user-select: none !important;
 }
 
 .tvk-scrubber-track-container {
@@ -6937,11 +6942,12 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   align-items: center !important;
   gap: 12px !important;
   color: var(--var, #C3C7CF) !important;
-  padding: 0 8px !important;
+  padding: 0 !important;
   width: 100% !important;
   max-width: 320px !important;
-  margin: 0 auto !important;
+  margin: 2px auto 0 auto !important;
   justify-content: center !important;
+  box-sizing: border-box !important;
 }
 .tvk-volume-bar svg {
   width: 22px !important;
@@ -6961,6 +6967,14 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   cursor: pointer !important;
   padding: 0 !important;
   flex: none !important;
+}
+.tvk-volume-bar > svg:last-child {
+  width: 32px !important;
+  height: 32px !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 5px !important;
+  box-sizing: border-box !important;
 }
 .tv-karaoke .slim {
   height: 20px !important;
@@ -7459,7 +7473,8 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 .tv-karaoke.tv-player-centered .tvk-timeline-bar,
 .tv-karaoke.tv-nolyrics .tvk-timeline-bar {
   margin: 4px auto 0 auto !important;
-  max-width: clamp(260px, 28vw, 420px) !important;
+  max-width: 320px !important;
+  width: 100% !important;
   justify-content: center !important;
 }
 
@@ -7467,6 +7482,7 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 .tv-karaoke.tv-nolyrics .tvk-volume-bar {
   margin: 2px auto 0 auto !important;
   max-width: 320px !important;
+  width: 100% !important;
   justify-content: center !important;
 }
 
@@ -7480,17 +7496,6 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   pointer-events: none !important;
 }
 
-.tvk-timeline-bar {
-  display: flex !important;
-  align-items: center !important;
-  gap: 12px !important;
-  width: 100% !important;
-  max-width: clamp(260px, 24vw, 380px) !important;
-  margin-top: 4px !important;
-  z-index: 5 !important;
-  user-select: none !important;
-}
-
 .tvk-time-label {
   font-size: 13px !important;
   font-weight: 500 !important;
@@ -7498,61 +7503,6 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   font-variant-numeric: tabular-nums !important;
   min-width: 36px !important;
   text-align: center !important;
-}
-
-.tvk-scrubber-track-container {
-  flex: 1 !important;
-  height: 24px !important;
-  display: flex !important;
-  align-items: center !important;
-  position: relative !important;
-  cursor: pointer !important;
-  touch-action: none !important;
-}
-
-.tvk-scrubber-rail {
-  width: 100% !important;
-  height: 4px !important;
-  background: rgba(255, 255, 255, 0.22) !important;
-  border-radius: 9999px !important;
-  position: relative !important;
-  overflow: hidden !important;
-  transition: height 0.15s ease !important;
-}
-
-.tvk-scrubber-track-container:hover .tvk-scrubber-rail,
-.tvk-scrubber-track-container.dragging .tvk-scrubber-rail {
-  height: 6px !important;
-}
-
-.tvk-scrubber-fill {
-  position: absolute !important;
-  left: 0 !important;
-  top: 0 !important;
-  bottom: 0 !important;
-  width: 0%;
-  background: var(--md-sys-color-primary, #a8c7fa) !important;
-  border-radius: 9999px !important;
-  pointer-events: none !important;
-}
-
-.tvk-scrubber-thumb {
-  position: absolute !important;
-  left: 0%;
-  top: 50% !important;
-  width: 14px !important;
-  height: 14px !important;
-  border-radius: 50% !important;
-  background: #ffffff !important;
-  transform: translate(-50%, -50%) !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45) !important;
-  pointer-events: none !important;
-  transition: transform 0.15s ease !important;
-}
-
-.tvk-scrubber-track-container:hover .tvk-scrubber-thumb,
-.tvk-scrubber-track-container.dragging .tvk-scrubber-thumb {
-  transform: translate(-50%, -50%) scale(1.25) !important;
 }
 
 .tvk-output {
