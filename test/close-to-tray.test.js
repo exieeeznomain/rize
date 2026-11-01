@@ -41,4 +41,16 @@ test('renderer defaults closeToTray to true and wires player actions', () => {
 
   // Verify onPlayerAction listener triggers playback controls
   assert.match(srcMainJs, /window\.electronAPI\.onPlayerAction/);
+
+  // Also verify src/app.js wires handlePlayerAction and onPlayerAction for production bundle
+  const appJsPath = path.join(__dirname, '..', 'src', 'app.js');
+  const appJs = fs.readFileSync(appJsPath, 'utf8');
+  assert.match(appJs, /function handlePlayerAction\(action\)/);
+  assert.match(appJs, /window\.electronAPI\.onPlayerAction\(handlePlayerAction\)/);
+
+  // Verify tauri-bridge provides onPlayerAction and handlePlayerAction
+  const tauriBridgePath = path.join(__dirname, '..', 'src', 'tauri-bridge.js');
+  const tauriBridge = fs.readFileSync(tauriBridgePath, 'utf8');
+  assert.match(tauriBridge, /onPlayerAction:\s*\(cb\)\s*=>/);
+  assert.match(tauriBridge, /window\.handlePlayerAction\s*=\s*function/);
 });

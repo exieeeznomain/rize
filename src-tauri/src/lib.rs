@@ -16,46 +16,30 @@ fn ensure_server() {
         return;
     }
 
-    let candidates = [
-        PathBuf::from("server.js"),
-        PathBuf::from("../server.js"),
-        PathBuf::from("../../server.js"),
-    ];
-
-    let mut found_dir = None;
-    for c in &candidates {
-        if c.exists() {
-            found_dir = c.parent().map(|p| p.to_path_buf());
-            break;
-        }
-    }
-
-    if found_dir.is_none() {
-        if let Ok(exe) = env::current_exe() {
-            if let Some(parent) = exe.parent() {
-                for ancestor in parent.ancestors().take(6) {
-                    let candidate = ancestor.join("server.js");
-                    if candidate.exists() {
-                        found_dir = Some(ancestor.to_path_buf());
-                        break;
-                    }
-                }
-            }
-        }
-    }
+    let repo_dir: Option<PathBuf> = if PathBuf::from("server.js").exists() {
+        Some(env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+    } else if PathBuf::from("../server.js").exists() {
+        Some(PathBuf::from(".."))
+    } else if let Ok(exe) = env::current_exe() {
+        exe.parent().and_then(|p| {
+            p.ancestors().find(|a| a.join("server.js").exists()).map(|a| a.to_path_buf())
+        })
+    } else {
+        None
+    };
 
     let mut cmd = Command::new("node");
     cmd.arg("server.js").env("VOTIFY_PORT", "17217");
-    if let Some(dir) = found_dir {
+    if let Some(ref dir) = repo_dir {
         cmd.current_dir(dir);
     }
 
-    let _ = cmd.spawn();
-
-    for _ in 0..60 {
-        thread::sleep(Duration::from_millis(100));
-        if TcpStream::connect(addr).is_ok() {
-            break;
+    if let Ok(_child) = cmd.spawn() {
+        for _ in 0..80 {
+            thread::sleep(Duration::from_millis(100));
+            if TcpStream::connect(addr).is_ok() {
+                break;
+            }
         }
     }
 }
@@ -78,25 +62,39 @@ pub fn run() {
             }
 
             // System Tray setup
-            let show_item = MenuItem::with_id(app, "show", "Показать RIZE", true, None::<&str>)?;
-            let hide_item = MenuItem::with_id(app, "hide", "Скрыть в трей", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", "Открыть RIZE", true, None::<&str>)?;
+            let play_item = MenuItem::with_id(app, "play_pause", "Воспроизведение / Пауза", true, None::<&str>)?;
+            let next_item = MenuItem::with_id(app, "next", "Следующий трек", true, None::<&str>)?;
+            let prev_item = MenuItem::with_id(app, "prev", "Предыдущий трек", true, None::<&str>)?;
+            let sep = tauri::menu::PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &hide_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&show_item, &play_item, &next_item, &prev_item, &sep, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
-                .tooltip("RIZE Music Player")
+                .tooltip("RIZE")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.show();
+                            let _ = window.unminimize();
                             let _ = window.set_focus();
                         }
                     }
-                    "hide" => {
+                    "play_pause" => {
                         if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.hide();
+                            let _ = window.eval("if (typeof window.handlePlayerAction === 'function') window.handlePlayerAction('play-pause'); else if (typeof window.togglePlayPause === 'function') window.togglePlayPause();");
+                        }
+                    }
+                    "next" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.eval("if (typeof window.handlePlayerAction === 'function') window.handlePlayerAction('next'); else if (typeof window.playNext === 'function') window.playNext();");
+                        }
+                    }
+                    "prev" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.eval("if (typeof window.handlePlayerAction === 'function') window.handlePlayerAction('prev'); else if (typeof window.playPrev === 'function') window.playPrev();");
                         }
                     }
                     "quit" => {
@@ -118,6 +116,7 @@ pub fn run() {
                                     let _ = window.hide();
                                 } else {
                                     let _ = window.show();
+                                    let _ = window.unminimize();
                                     let _ = window.set_focus();
                                 }
                             }

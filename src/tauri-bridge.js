@@ -122,7 +122,14 @@
     setTrayOnClose: (enabled) => {},
     getMultiInstance: () => Promise.resolve(false),
     setMultiInstance: (v) => {},
-    onMediaCommand: (cb) => {},
+    onPlayerAction: (cb) => {
+      window._tauriPlayerActionCallbacks = window._tauriPlayerActionCallbacks || [];
+      window._tauriPlayerActionCallbacks.push(cb);
+    },
+    onMediaCommand: (cb) => {
+      window._tauriPlayerActionCallbacks = window._tauriPlayerActionCallbacks || [];
+      window._tauriPlayerActionCallbacks.push(cb);
+    },
     toggleMiniWindow: () => {},
     isWindows: navigator.userAgent.indexOf('Windows') !== -1,
     setMediaKeys: (v) => {},
@@ -166,6 +173,25 @@
 
   window.electronAPI = bridge;
   window.isTauriEnvironment = true;
+
+  window.handlePlayerAction = function (action) {
+    try {
+      if ((action === 'play-pause' || action === 'toggle') && typeof window.togglePlayPause === 'function') {
+        window.togglePlayPause();
+      } else if (action === 'next' && typeof window.playNext === 'function') {
+        window.playNext();
+      } else if (action === 'prev' && typeof window.playPrev === 'function') {
+        window.playPrev();
+      }
+    } catch (e) {
+      console.warn('[tauri-bridge] handlePlayerAction error:', e);
+    }
+    if (window._tauriPlayerActionCallbacks) {
+      window._tauriPlayerActionCallbacks.forEach(cb => {
+        try { cb(action); } catch (_) {}
+      });
+    }
+  };
 
   // Listen for message from iframe (welcome onboarding modal)
   window.addEventListener('message', (event) => {

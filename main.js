@@ -255,7 +255,10 @@ function createWindow() {
 function createTray() {
   if (tray) return;
   try {
-    tray = new Tray(path.join(__dirname, 'src/icon.png'));
+    const trayIconFile = fs.existsSync(path.join(__dirname, 'src/tray-icon.png'))
+      ? path.join(__dirname, 'src/tray-icon.png')
+      : path.join(__dirname, 'src/icon.png');
+    tray = new Tray(trayIconFile);
     tray.setToolTip('RIZE');
 
     const showWindow = () => {

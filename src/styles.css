@@ -8744,8 +8744,8 @@ body.has-custom-bg {
 html:has(body.has-custom-bg) {
   background: #0f1012 !important;
 }
+body.has-custom-bg #custom-bg { display: block !important; }
 body.has-custom-bg #custom-bg {
-  display: block !important;
   z-index: 0 !important;
 }
 body.has-custom-bg #cover-bg,
@@ -10911,6 +10911,20 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
   background: rgba(255, 255, 255, 0.12) !important;
   border-color: rgba(255, 255, 255, 0.2) !important;
   transform: scale(1.06) !important;
+}
+
+.sidebar-pin.pin-playlist.active {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.12) !important;
+  transform: scale(1.04) !important;
+}
+
+.sidebar-pin.pin-liked.active {
+  background: rgba(255, 255, 255, 0.2) !important;
+  border-color: rgba(255, 255, 255, 0.4) !important;
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.15) !important;
+  transform: scale(1.04) !important;
 }
 
 .sidebar-pin.pin-playlist svg,

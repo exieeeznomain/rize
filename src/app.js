@@ -3301,21 +3301,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   function updateSidebarPlayingTrack(track) {
     if (!track) return;
     try {
-      const thumb = getTrackThumbUrl(track);
-      if (!thumb) return;
       const pins = document.querySelectorAll('.sidebar-pin[data-playlist-id]');
+      const activePlId = state.currentPlaylistId || state.activePlaybackPlaylistId;
       pins.forEach(pin => {
         const plId = pin.getAttribute('data-playlist-id');
-        if (state.currentPlaylistId && String(state.currentPlaylistId) === String(plId)) {
-          let img = pin.querySelector('img');
-          if (!img) {
-            pin.innerHTML = '';
-            img = document.createElement('img');
-            img.alt = '';
-            pin.appendChild(img);
-          }
-          img.src = thumb;
-        }
+        const isCurrent = activePlId && String(activePlId) === String(plId);
+        pin.classList.toggle('is-playing-source', Boolean(isCurrent && state.isPlaying));
       });
     } catch (_) {}
   }
@@ -6043,8 +6034,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function togglePlayPause() {
     if (!state.currentTrack) {
-      if (state.queue.length > 0) playTrack(state.queue[0]);
-      else if (el.nativeAudio && el.nativeAudio.src) {
+      if (state.queue.length > 0) {
+        playTrack(state.queue[0]);
+      } else if (state.favorites && state.favorites.length > 0) {
+        playTrack(state.favorites[0], state.favorites, 0);
+      } else if (state.playlists && state.playlists[0]?.tracks?.length > 0) {
+        playTrack(state.playlists[0].tracks[0], state.playlists[0].tracks, 0);
+      } else if (el.nativeAudio && el.nativeAudio.src) {
         if (state.isPlaying) pauseSmooth();
         else playSmooth();
       }
@@ -6151,6 +6147,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.queueIndex = prevIdx;
     state.queueHistory = [prevIdx];
     playTrack(state.queue[prevIdx]);
+  }
+
+  function handlePlayerAction(action) {
+    try {
+      if (action === 'play-pause' || action === 'toggle') {
+        togglePlayPause();
+      } else if (action === 'next') {
+        playNext();
+      } else if (action === 'prev') {
+        playPrev();
+      }
+    } catch (e) {
+      console.warn('Tray player action error:', e);
+    }
+  }
+
+  window.handlePlayerAction = handlePlayerAction;
+  window.togglePlayPause = togglePlayPause;
+  window.playNext = playNext;
+  window.playPrev = playPrev;
+
+  if (window.electronAPI && typeof window.electronAPI.onPlayerAction === 'function') {
+    window.electronAPI.onPlayerAction(handlePlayerAction);
   }
 
   if (el.nativeAudio) {
@@ -8073,7 +8092,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const img = document.createElement('img');
         img.className = 'cover-single-img';
         img.alt = playlist?.name || '';
-        img.loading = 'lazy';
+        img.loading = size > 48 ? 'lazy' : 'eager';
+        img.decoding = 'async';
         img.style.objectFit = 'cover';
         img.onerror = () => {
           try { img.remove(); } catch (_) {}
@@ -8100,7 +8120,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       const img = document.createElement('img');
       img.className = 'cover-single-img';
       img.alt = playlist.name || '';
-      img.loading = 'lazy';
+      img.loading = size > 48 ? 'lazy' : 'eager';
+      img.decoding = 'async';
       img.style.objectFit = 'cover';
       img.onerror = () => {
         try { img.remove(); } catch (_) {}
@@ -8170,14 +8191,37 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (modal) openModal(modal);
   }
 
-  function renderSidebarPins() {
+  function updateActiveSidebarPin() {
+    const pins = document.querySelectorAll('.sidebar-pin[data-playlist-id]');
+    pins.forEach(pin => {
+      const plId = pin.getAttribute('data-playlist-id');
+      const isActive = state.currentView === 'playlist-detail' && String(state.currentPlaylistId) === String(plId);
+      pin.classList.toggle('active', Boolean(isActive));
+    });
+    const likedPin = document.querySelector('.sidebar-pin.pin-liked');
+    if (likedPin) {
+      likedPin.classList.toggle('active', state.currentView === 'favorites');
+    }
+  }
+
+  function renderSidebarPins(force = false) {
     const wrap = document.getElementById('sidebar-pins');
     if (!wrap) return;
+
+    const existingPins = [...wrap.querySelectorAll('.sidebar-pin[data-playlist-id]')];
+    const existingIds = existingPins.map(p => p.getAttribute('data-playlist-id')).join(',');
+    const currentIds = (state.playlists || []).map(p => String(p.id)).join(',');
+
+    if (!force && existingPins.length > 0 && existingIds === currentIds) {
+      updateActiveSidebarPin();
+      return;
+    }
+
     wrap.innerHTML = '';
 
     // 1. Liked Tracks Pin - Large prominent button, entire tile clickable
     const likedPin = document.createElement('div');
-    likedPin.className = 'sidebar-pin pin-liked';
+    likedPin.className = `sidebar-pin pin-liked${state.currentView === 'favorites' ? ' active' : ''}`;
     likedPin.title = 'Любимые треки';
     likedPin.setAttribute('aria-label', 'Любимые треки');
     likedPin.innerHTML = `
@@ -8200,7 +8244,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 2. Playlist Pins - Below, compact icon style
     (state.playlists || []).forEach(pl => {
       const pin = document.createElement('div');
-      pin.className = 'sidebar-pin pin-playlist';
+      const isActive = state.currentView === 'playlist-detail' && String(state.currentPlaylistId) === String(pl.id);
+      pin.className = `sidebar-pin pin-playlist${isActive ? ' active' : ''}`;
       pin.title = pl.name || 'Плейлист';
       pin.setAttribute('data-playlist-id', pl.id);
 
@@ -8986,6 +9031,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
 
           updateNavIndicator(true);
+          updateActiveSidebarPin();
 
           highlightPlayingRow();
           if (typeof syncHomeAmbientVisibility === 'function') syncHomeAmbientVisibility();
