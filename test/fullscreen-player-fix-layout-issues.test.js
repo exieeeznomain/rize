@@ -27,9 +27,12 @@ test('Fullscreen player layout bugfixes and lyrics matching verification', async
     assert.doesNotMatch(appJs, /const pausedW = H;\s*\n\s*const pausedR = H \/ 2;\s*\n\s*const playingW = Math\.round\(H \* 1\.39\);/);
   });
 
-  await t.test('2. Photo background hidden so ambient mesh background shines through', () => {
-    // .tv-bg and #tv-bg are hidden
-    assert.match(stylesCss, /\.tv-bg,\s*\n#tv-bg\s*\{[^}]*display:\s*none\s*!important/);
+  await t.test('2. Very blurred and darkened cover background enabled, gradient mesh hidden', () => {
+    // #tv-bg is displayed with heavily blurred and darkened cover layer
+    assert.match(stylesCss, /#tv-bg\s*\{[^}]*display:\s*block\s*!important/);
+    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*brightness\(0\.35\)/);
+    // Gradient mesh is hidden per user request
+    assert.match(stylesCss, /#tvk-ambient-bg\s*\{[^}]*display:\s*none\s*!important/);
   });
 
   await t.test('3. Volume bar centered with max-width: 320px and clean slim slider', () => {

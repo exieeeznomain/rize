@@ -4570,7 +4570,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let activeTvLayerIdx = 0;
   let tvBannerTransitionTimer = null;
 
-  function syncTvBanner() {
+  function syncTvBanner(forcedCoverUrl) {
     const tvBg = el.tvBg || document.getElementById('tv-bg');
     if (!tvBg) return;
 
@@ -4584,39 +4584,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       activeTvBannerKey = '';
     }
 
-    const banner = document.getElementById('right-panel-banner');
-    let bannerType = 'none';
-    let bannerSrc = '';
-
-    if (banner && banner.style.display !== 'none' && banner.style.opacity !== '0') {
-      const bannerImg = banner.querySelector('.banner-image');
-      const video = banner.querySelector('video');
-      const img = banner.querySelector('img');
-      if (video && video.src) {
-        bannerType = 'video';
-        bannerSrc = video.src;
-      } else if (img && img.src) {
-        bannerType = 'img';
-        bannerSrc = img.src;
-      } else if (bannerImg && bannerImg.style.backgroundImage && bannerImg.style.backgroundImage !== 'none') {
-        bannerType = 'bg';
-        bannerSrc = bannerImg.style.backgroundImage;
-      } else if (banner.style.backgroundImage && banner.style.backgroundImage !== 'none') {
-        bannerType = 'bg';
-        bannerSrc = banner.style.backgroundImage;
+    const curTrack = state.currentTrack;
+    let coverSrc = forcedCoverUrl || (curTrack ? (getTrackThumbUrl(curTrack) || curTrack.cover || curTrack.thumbnail || curTrack.image || curTrack.artworkUrl) : '') || '';
+    if (!coverSrc) {
+      const coverEl = el.tvCover || document.getElementById('tv-cover');
+      if (coverEl && coverEl.src && !coverEl.src.includes('placeholder')) {
+        coverSrc = coverEl.src;
       }
     }
 
-    if (bannerType === 'none') {
-      const thumb = getTrackThumbUrl(state.currentTrack);
-      if (thumb) {
-        bannerType = 'fallback';
-        bannerSrc = thumb;
-      }
-    }
-
-    const newKey = `${bannerType}:${bannerSrc}`;
-    if (newKey === activeTvBannerKey) return;
+    const newKey = coverSrc || '__none__';
+    if (newKey === activeTvBannerKey && activeTvBannerKey !== '') return;
 
     const layers = [layerA, layerB];
     const prevLayer = layers[activeTvLayerIdx];
@@ -4630,7 +4608,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     nextLayer.innerHTML = '';
     nextLayer.style.backgroundImage = '';
-    nextLayer.classList.remove('fallback');
 
     let transitionDone = false;
     const activateNext = () => {
@@ -4644,46 +4621,23 @@ document.addEventListener('DOMContentLoaded', async () => {
       tvBannerTransitionTimer = setTimeout(() => {
         prevLayer.innerHTML = '';
         prevLayer.style.backgroundImage = '';
-        prevLayer.classList.remove('fallback');
         tvBannerTransitionTimer = null;
-      }, 550);
+      }, 800);
     };
 
-    if (bannerType === 'video') {
-      const vid = document.createElement('video');
-      vid.autoplay = true;
-      vid.loop = true;
-      vid.muted = true;
-      vid.playsInline = true;
-      vid.src = bannerSrc;
-      vid.onloadeddata = () => {
-        vid.play().catch(() => {});
-        activateNext();
-      };
-      vid.onerror = () => activateNext();
-      nextLayer.appendChild(vid);
-    } else if (bannerType === 'img') {
-      const img = document.createElement('img');
-      img.onload = () => activateNext();
-      img.onerror = () => activateNext();
-      img.src = bannerSrc;
-      nextLayer.appendChild(img);
-    } else if (bannerType === 'bg') {
-      nextLayer.style.backgroundImage = bannerSrc;
-      activateNext();
-    } else if (bannerType === 'fallback') {
-      nextLayer.classList.add('fallback');
+    if (coverSrc) {
       const img = new Image();
       img.onload = () => {
-        nextLayer.style.backgroundImage = `url("${bannerSrc}")`;
+        nextLayer.style.backgroundImage = `url(${JSON.stringify(coverSrc)})`;
         activateNext();
       };
       img.onerror = () => {
-        nextLayer.style.backgroundImage = `url("${bannerSrc}")`;
+        nextLayer.style.backgroundImage = `url(${JSON.stringify(coverSrc)})`;
         activateNext();
       };
-      img.src = bannerSrc;
+      img.src = coverSrc;
     } else {
+      nextLayer.style.backgroundImage = '';
       activateNext();
     }
   }
@@ -4725,78 +4679,29 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   let lastTvCoverThemeKey = '';
-  async function applyTvKaraokeCoverTheme(coverUrl) {
+  function applyTvKaraokeCoverTheme(coverUrl) {
     const tvEl = el.tvKaraoke || document.getElementById('tv-karaoke');
-    if (!tvEl) return;
-    const cacheKey = coverUrl || '__default__';
-    if (lastTvCoverThemeKey === cacheKey) return;
-    lastTvCoverThemeKey = cacheKey;
-
-    try {
-      let analysis = null;
-      if (coverUrl) {
-        analysis = await analyzeCover(coverUrl);
-      }
-
-      const defaultAccent = document.documentElement.style.getPropertyValue('--md-sys-color-primary')?.trim() || state.themeAccent || '#6750A4';
-      const defaultAccent2 = document.documentElement.style.getPropertyValue('--md-sys-color-secondary')?.trim() || '#9A82DB';
-
-      const accHex = (analysis && analysis.accent) ? analysis.accent : defaultAccent;
-      const acc2Hex = (analysis && analysis.accent2) ? analysis.accent2 : defaultAccent2;
-
-      const rgb1 = hexToRgb(accHex);
-      const hsl1 = rgbToHsl(rgb1.r, rgb1.g, rgb1.b);
-
-      const rgb2 = hexToRgb(acc2Hex);
-      const hsl2 = rgbToHsl(rgb2.r, rgb2.g, rgb2.b);
-
-      const isMono = (hsl1.s < 0.12);
-      let priHex, onPriHex, secContainerHex, onSecContainerHex, orb1, orb2, orb3;
-
-      if (isMono) {
-        priHex = '#E0E2EC';
-        onPriHex = '#191C20';
-        secContainerHex = '#2D3138';
-        onSecContainerHex = '#E0E2EC';
-        orb1 = '#28303C';
-        orb2 = '#1E242C';
-        orb3 = '#141820';
-      } else {
-        const priSat = Math.max(45, Math.min(85, Math.round(hsl1.s * 100)));
-        priHex = hslToHex(hsl1.h, priSat, 75);
-        onPriHex = hslToHex(hsl1.h, Math.min(55, priSat), 16);
-
-        const secHue = Math.abs(hsl2.h - hsl1.h) > 20 ? hsl2.h : (hsl1.h + 35) % 360;
-        const secSat = Math.max(16, Math.min(45, Math.round(hsl2.s * 100 * 0.5)));
-        secContainerHex = hslToHex(secHue, secSat, 26);
-        onSecContainerHex = hslToHex(secHue, Math.min(50, secSat + 20), 88);
-
-        orb1 = hslToHex(hsl1.h, Math.max(50, Math.min(90, Math.round(hsl1.s * 100))), 42);
-        orb2 = hslToHex(secHue, Math.max(50, Math.min(85, Math.round(hsl2.s * 100))), 38);
-        const tertHue = (hsl1.h + 160) % 360;
-        orb3 = hslToHex(tertHue, 55, 32);
-      }
-
-      tvEl.style.setProperty('--tvk-accent', priHex);
-      tvEl.style.setProperty('--tvk-on-accent', onPriHex);
-      tvEl.style.setProperty('--tvk-sec', secContainerHex);
-      tvEl.style.setProperty('--tvk-on-sec', onSecContainerHex);
-      tvEl.style.setProperty('--tvk-orb-1', orb1);
-      tvEl.style.setProperty('--tvk-orb-2', orb2);
-      tvEl.style.setProperty('--tvk-orb-3', orb3);
-
-      tvEl.style.setProperty('--pri', priHex);
-      tvEl.style.setProperty('--on-pri', onPriHex);
-      tvEl.style.setProperty('--sec-c', secContainerHex);
-      tvEl.style.setProperty('--on-sec-c', onSecContainerHex);
+    if (tvEl) {
+      // Clean up inline overrides so the fullscreen player uses the exact
+      // Material 3 colors from the application (--md-sys-color-primary, etc.)
+      tvEl.style.removeProperty('--tvk-accent');
+      tvEl.style.removeProperty('--tvk-on-accent');
+      tvEl.style.removeProperty('--tvk-sec');
+      tvEl.style.removeProperty('--tvk-on-sec');
+      tvEl.style.removeProperty('--tvk-orb-1');
+      tvEl.style.removeProperty('--tvk-orb-2');
+      tvEl.style.removeProperty('--tvk-orb-3');
+      tvEl.style.removeProperty('--pri');
+      tvEl.style.removeProperty('--on-pri');
+      tvEl.style.removeProperty('--sec-c');
+      tvEl.style.removeProperty('--on-sec-c');
 
       const seekEl = document.getElementById('tvk-seek');
-      if (seekEl) seekEl.style.setProperty('--pri', priHex);
+      if (seekEl) seekEl.style.removeProperty('--pri');
       const volEl = document.getElementById('tvk-volume-slider');
-      if (volEl) volEl.style.setProperty('--pri', priHex);
-    } catch (err) {
-      console.warn('[TvKaraoke] applyTvKaraokeCoverTheme failed:', err);
+      if (volEl) volEl.style.removeProperty('--pri');
     }
+    syncTvBanner(coverUrl);
   }
 
   let lastTvMetaTrackKey = '';
