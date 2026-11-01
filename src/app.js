@@ -4934,6 +4934,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     syncTvBanner();
     syncTvLayout();
     el.tvKaraoke.classList.remove('hidden');
+    document.body.classList.add('tv-karaoke-open');
     applyTvk();
     syncTvkUI();
     resetTvIdleTimer();
@@ -4990,6 +4991,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     el.tvKaraoke.classList.remove('tv-idle');
     el.tvKaraoke.classList.add('hidden');
+    document.body.classList.remove('tv-karaoke-open');
 
     const targetParent = (lyricsContainerParent && lyricsContainerParent.isConnected)
       ? lyricsContainerParent
