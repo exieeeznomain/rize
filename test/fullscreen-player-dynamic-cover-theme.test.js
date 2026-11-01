@@ -100,4 +100,28 @@ test('Fullscreen Player theme tokens and heavily blurred cover background verifi
     assert.match(stylesCss, /\.pc-profile-overlay\s*\{[^}]*color-mix\(in srgb, var\(--sl, #121316\) var\(--ui-alpha, 100%\), transparent\)/);
     assert.match(stylesCss, /#profile-overlay\s*\{[^}]*color-mix\(in srgb, var\(--bg\) var\(--ui-alpha, 100%\), transparent\)/);
   });
+
+  await t.test('9. Fullscreen player is 100% opaque to prevent main window from showing through', () => {
+    // Both .tv-karaoke and #tv-bg must have solid opaque background
+    assert.match(stylesCss, /\.tv-karaoke\s*\{[^}]*background:\s*#080a0e\s*!important/);
+    assert.match(stylesCss, /#tv-bg\s*\{[^}]*background:\s*#080a0e\s*!important/);
+    // Underlying main window elements are hidden while player is open
+    assert.match(stylesCss, /body\.tv-karaoke-open\s+\.app-layout,[^}]*visibility:\s*hidden\s*!important/);
+    assert.match(appJs, /document\.body\.classList\.add\('tv-karaoke-open'\)/);
+    assert.match(appJs, /document\.body\.classList\.remove\('tv-karaoke-open'\)/);
+  });
+
+  await t.test('10. Fullscreen lyrics visualization appearance matches side player', () => {
+    // Distance blur and opacity falloff
+    assert.match(stylesCss, /\.tv-karaoke-content \.lyric-line\s*\{[^}]*opacity:\s*max\(\.25,\s*calc\(1\s*-\s*var\(--dist,\s*0\)\s*\*\s*\.2\)\)\s*!important/);
+    assert.match(stylesCss, /\.tv-karaoke-content \.lyric-line\s*\{[^}]*filter:\s*blur\(calc\(min\(var\(--dist,\s*0\),\s*4\)\s*\*\s*\.8px\)\)\s*!important/);
+    // Active line scale and highlight
+    assert.match(stylesCss, /\.tv-karaoke-content \.lyric-line\.active,\s*\n\.tv-karaoke-content \.lyric-line\.on\s*\{[^}]*transform:\s*scale\(1\.04\)\s*!important/);
+    // Word-by-word karaoke active word highlight
+    assert.match(stylesCss, /\.tv-karaoke-content \.lyric-line \.lyric-word\.active-word\s*\{[^}]*color:\s*var\(--pri,/);
+    // Gradient line fill support
+    assert.match(stylesCss, /\.tv-karaoke-content \.lyric-line\.gradient-line \.lyric-fill\s*\{[^}]*-webkit-background-clip:\s*text\s*!important/);
+    // Smooth distance bokeh animation override
+    assert.match(stylesCss, /\.tv-karaoke\[data-tvk-anim="smooth"\] \.lyric-line\s*\{[^}]*opacity:\s*max\(\.25,\s*calc\(1\s*-\s*var\(--dist,\s*0\)\s*\*\s*\.2\)\)\s*!important/);
+  });
 });

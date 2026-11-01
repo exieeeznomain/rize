@@ -6393,7 +6393,7 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   position: fixed;
   inset: 0;
   z-index: 99999;
-  background: var(--md-sys-color-background, #080a0e);
+  background: #080a0e !important;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -6402,6 +6402,18 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 .tv-karaoke.hidden {
   display: none !important;
 }
+
+/* Hide underlying main application views when fullscreen player is active */
+body.tv-karaoke-open .app-layout,
+body.tv-karaoke-open .top-nav,
+body.tv-karaoke-open .playbar,
+body.tv-karaoke-open #custom-bg,
+body.tv-karaoke-open #cover-bg,
+body.tv-karaoke-open .bg-mesh-layer {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 .tv-bg,
 #tv-bg {
   position: fixed !important;
@@ -6411,7 +6423,7 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
   pointer-events: none !important;
   display: block !important;
   opacity: 1 !important;
-  background: var(--md-sys-color-background, #080a0e) !important;
+  background: #080a0e !important;
 }
 .tv-bg-layer {
   position: absolute !important;
@@ -7047,34 +7059,78 @@ body.intensity-zero .lyric-word.active-word { opacity: 1; color: var(--md-sys-co
 }
 
 .tv-karaoke-content .lyric-line {
-  --base: clamp(22px, 2.6vw, 38px);
+  --base: clamp(20px, 2.3vw, 32px);
   font-size: calc(var(--base) * var(--fs, 1)) !important;
-  font-weight: var(--fw, 500) !important;
-  line-height: 1.25 !important;
-  padding: 0 !important;
-  margin: 0 0 var(--gap, 12px) 0 !important;
-  color: rgba(255, 255, 255, .2) !important;
-  opacity: 1 !important;
-  filter: blur(.5px) !important;
+  font-weight: var(--fw, 600) !important;
+  line-height: 1.45 !important;
+  padding: 8px 16px !important;
+  border-radius: 14px !important;
+  margin: 0 0 var(--gap, 8px) 0 !important;
+  color: var(--md-sys-color-on-surface, #ffffff) !important;
+  opacity: max(.25, calc(1 - var(--dist, 0) * .2)) !important;
+  filter: blur(calc(min(var(--dist, 0), 4) * .8px)) !important;
   cursor: pointer !important;
   transform-origin: var(--to, left center) !important;
-  transition: color .25s, transform .25s, opacity .25s, filter .25s !important;
+  transform: scale(calc(1 - min(var(--dist, 0), 4) * 0.015)) !important;
+  transition: opacity var(--lyric-duration, 0.45s) var(--lyric-ease, cubic-bezier(0.65, 0, 0.35, 1)),
+              filter var(--lyric-duration, 0.45s) var(--lyric-ease, cubic-bezier(0.65, 0, 0.35, 1)),
+              transform var(--lyric-duration, 0.45s) var(--lyric-ease, cubic-bezier(0.65, 0, 0.35, 1)),
+              background-color 0.2s ease !important;
   width: 100% !important;
+  box-sizing: border-box !important;
 }
 .tv-karaoke-content .lyric-line:hover {
-  color: rgba(255, 255, 255, .6) !important;
+  opacity: 1 !important;
   filter: none !important;
+  background: rgba(255, 255, 255, 0.07) !important;
 }
 .tv-karaoke-content .lyric-line.active,
 .tv-karaoke-content .lyric-line.on {
   opacity: 1 !important;
-  color: #fff !important;
-  transform: scale(1.08) !important;
   filter: none !important;
+  color: var(--md-sys-color-on-surface, #ffffff) !important;
+  font-weight: 700 !important;
+  transform: scale(1.04) !important;
+  background: transparent !important;
+}
+.tv-karaoke-content .lyric-line .lyric-word {
+  display: inline-block;
+  margin-right: 4px;
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+.tv-karaoke-content .lyric-line .lyric-word.past-word {
+  color: var(--md-sys-color-on-surface, #ffffff) !important;
+  opacity: 0.95 !important;
+}
+.tv-karaoke-content .lyric-line .lyric-word.active-word {
+  color: var(--pri, var(--md-sys-color-primary, #a8c7fa)) !important;
+  font-weight: 700 !important;
+  opacity: 1 !important;
+  text-shadow: 0 0 16px color-mix(in srgb, var(--pri, #a8c7fa) 45%, transparent) !important;
+}
+.tv-karaoke-content .lyric-line.active .lyric-word:not(.past-word):not(.active-word) {
+  opacity: 0.55 !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+.tv-karaoke-content .lyric-line.gradient-line .lyric-fill {
+  --k: 0;
+  background-image: linear-gradient(var(--lyric-sweep, 90deg), var(--lyric-sung, var(--md-sys-color-on-surface, #ffffff)) calc(var(--k) * (100% + var(--lyric-fw, 2%)) - var(--lyric-fw, 2%)), var(--lyric-unsung, color-mix(in srgb, var(--md-sys-color-on-surface, #ffffff) 38%, transparent)) calc(var(--k) * (100% + var(--lyric-fw, 2%))));
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  padding-block: 0.14em;
 }
 .tv-karaoke-content .lyric-line.gap {
   letter-spacing: .3em;
   margin-bottom: 28px !important;
+}
+.tv-karaoke-content .lyric-translation {
+  font-size: 0.65em !important;
+  opacity: 0.75 !important;
+  margin-top: 4px !important;
+  font-weight: 400 !important;
+  color: var(--md-sys-color-on-surface-variant, rgba(255, 255, 255, 0.7)) !important;
 }
 
 .tv-karaoke[data-tvk-anim="slide"] .lyric-line {
@@ -9159,16 +9215,16 @@ body.no-clip-fx .sidebar { background: color-mix(in srgb, var(--md-sys-color-sur
 }
 
 .tv-karaoke-content .lyric-line {
-  font-size: calc(clamp(1.8rem, 3.2vw, 2.8rem) * var(--tvk-scale, 1));
-  font-weight: var(--tvk-weight, 700);
-  margin: var(--tvk-gap, 16px) 0;
+  font-size: calc(clamp(20px, 2.3vw, 32px) * var(--tvk-scale, 1));
+  font-weight: var(--tvk-weight, 600);
+  margin: var(--tvk-gap, 8px) 0;
 }
 .tv-karaoke-content .lyric-translation {
-  font-size: 0.55em;
+  font-size: 0.65em;
 }
 @media (max-width: 700px) {
   .tv-karaoke-content .lyric-line {
-    font-size: calc(clamp(1.4rem, 4vw, 1.8rem) * var(--tvk-scale, 1));
+    font-size: calc(clamp(16px, 4vw, 22px) * var(--tvk-scale, 1));
   }
 }
 
@@ -9179,17 +9235,18 @@ body.no-clip-fx .sidebar { background: color-mix(in srgb, var(--md-sys-color-sur
 }
 
 .tv-karaoke[data-tvk-anim="smooth"] .lyric-line {
-  transform: scale(0.92);
-  opacity: 0.45;
-  filter: blur(1.5px);
-  transition: transform var(--tvk-speed, 350ms) cubic-bezier(.2,0,0,1),
-              opacity var(--tvk-speed, 350ms) cubic-bezier(.2,0,0,1),
-              filter var(--tvk-speed, 350ms) cubic-bezier(.2,0,0,1);
+  opacity: max(.25, calc(1 - var(--dist, 0) * .2)) !important;
+  filter: blur(calc(min(var(--dist, 0), 4) * .8px)) !important;
+  transform: scale(calc(1 - min(var(--dist, 0), 4) * 0.015)) !important;
+  transition: opacity var(--tvk-speed, 400ms) cubic-bezier(0.65, 0, 0.35, 1),
+              filter var(--tvk-speed, 400ms) cubic-bezier(0.65, 0, 0.35, 1),
+              transform var(--tvk-speed, 400ms) cubic-bezier(0.65, 0, 0.35, 1),
+              background-color 0.2s ease !important;
 }
 .tv-karaoke[data-tvk-anim="smooth"] .lyric-line.active {
-  transform: scale(1);
-  opacity: 1;
-  filter: blur(0);
+  opacity: 1 !important;
+  filter: none !important;
+  transform: scale(1.04) !important;
 }
 
 .tv-karaoke[data-tvk-anim="slide"] .lyric-line {
