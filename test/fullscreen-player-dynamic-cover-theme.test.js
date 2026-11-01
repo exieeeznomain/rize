@@ -22,10 +22,10 @@ test('Fullscreen Player theme tokens and heavily blurred cover background verifi
   });
 
   await t.test('2. Heavily blurred and darkened album cover background with cross-fade', () => {
-    // Backdrop is displayed with 90px blur and 1.3 saturation over app background, no radial gradients
+    // Backdrop is displayed with 90px blur, brightness(0.6), and darkened opacity over app background
     assert.match(stylesCss, /#tv-bg\s*\{[^}]*display:\s*block\s*!important/);
-    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*saturate\(1\.3\)/);
-    assert.match(stylesCss, /\.tv-bg-layer\.active\s*\{[^}]*opacity:\s*var\(--cover-bg-brightness,\s*0\.45\)\s*!important/);
+    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*brightness\(0\.6\)\s*saturate\(1\.25\)/);
+    assert.match(stylesCss, /\.tv-bg-layer\.active\s*\{[^}]*opacity:\s*calc\(var\(--cover-bg-brightness,\s*0\.45\)\s*\*\s*0\.75\)\s*!important/);
     assert.match(stylesCss, /\.tv-bg::after\s*\{[^}]*display:\s*none\s*!important/);
     // Ambient gradient mesh orbs are hidden
     assert.match(stylesCss, /#tvk-ambient-bg\s*\{[^}]*display:\s*none\s*!important/);
@@ -81,5 +81,23 @@ test('Fullscreen Player theme tokens and heavily blurred cover background verifi
     assert.match(stylesCss, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*height:\s*20px\s*!important/);
     assert.match(stylesCss, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*margin-top:\s*-6px\s*!important/);
     assert.match(stylesCss, /#volume-slider::-webkit-slider-thumb\s*\{[^}]*border-radius:\s*2px\s*!important/);
+  });
+
+  await t.test('7. Cover artwork shadow is unclipped (.tv-side overflow: visible, smooth dual shadow)', () => {
+    assert.match(stylesCss, /\.tv-side\s*\{[^}]*overflow:\s*visible\s*!important/);
+    assert.match(stylesCss, /\.tv-side \.head\s*\{[^}]*overflow:\s*visible\s*!important/);
+    assert.match(stylesCss, /\.tv-cover-container\s*\{[^}]*box-shadow:\s*0 16px 36px/);
+  });
+
+  await t.test('8. UI transparency persistence across restart and custom backgrounds', () => {
+    // onBackgroundChanged must not clobber user opacity
+    assert.match(appJs, /function onBackgroundChanged\(kind, enabled\)\s*\{[^}]*return;/);
+    // sliderUiAlpha initializes from saved localStorage
+    assert.match(appJs, /const savedUiAlpha = localStorage\.getItem\('riff_ui_alpha'\)/);
+    // enhanceSliders preserves range input value during DOM moves
+    assert.match(appJs, /const currentVal = input\.value;/);
+    // Profile overlay honors --ui-alpha
+    assert.match(stylesCss, /\.pc-profile-overlay\s*\{[^}]*color-mix\(in srgb, var\(--sl, #121316\) var\(--ui-alpha, 100%\), transparent\)/);
+    assert.match(stylesCss, /#profile-overlay\s*\{[^}]*color-mix\(in srgb, var\(--bg\) var\(--ui-alpha, 100%\), transparent\)/);
   });
 });

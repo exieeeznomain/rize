@@ -10253,11 +10253,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   }, 50);
 
   if (el.sliderUiAlpha) {
+    const savedUiAlpha = localStorage.getItem('riff_ui_alpha') || '100';
+    el.sliderUiAlpha.value = savedUiAlpha;
+    if (el.valUiAlpha) el.valUiAlpha.textContent = `${savedUiAlpha}%`;
     el.sliderUiAlpha.addEventListener('input', (e) => {
       const val = Math.max(20, Math.min(100, parseInt(e.target.value, 10) || 100));
       if (el.valUiAlpha) el.valUiAlpha.textContent = `${val}%`;
       document.documentElement.style.setProperty('--ui-alpha', `${val}%`);
       localStorage.setItem('riff_ui_alpha', val.toString());
+      localStorage.removeItem('riff_ui_alpha_auto');
+      localStorage.removeItem('riff_ui_alpha_prev');
       refreshCachedThemeColors();
     });
   }
@@ -10422,19 +10427,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     syncBgVideoPlayback();
   }
 
-  function currentUiAlpha() { return Number(document.getElementById('slider-ui-alpha').value); }
+  function currentUiAlpha() { return Number(document.getElementById('slider-ui-alpha')?.value || localStorage.getItem('riff_ui_alpha') || 100); }
   function setUiAlphaViaSlider(v) { const s = document.getElementById('slider-ui-alpha'); if (!s) return; s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); }
   function backgroundActive() { return !!localStorage.getItem('riff_bg_url') || getAdv('cover_bg', true); }
   function onBackgroundChanged(kind, enabled) {
-    if (!getAdv('ui_alpha_auto', true)) return;
-    if (enabled) {
-      const now = currentUiAlpha();
-      if (now > 50) { localStorage.setItem('riff_ui_alpha_prev', String(now)); setUiAlphaViaSlider(50); localStorage.setItem('riff_ui_alpha_auto', '50'); }
-    } else if (!backgroundActive()) {
-      const auto = localStorage.getItem('riff_ui_alpha_auto'), prev = localStorage.getItem('riff_ui_alpha_prev');
-      if (auto !== null && prev !== null && currentUiAlpha() === Number(auto)) setUiAlphaViaSlider(Number(prev));
-      localStorage.removeItem('riff_ui_alpha_auto'); localStorage.removeItem('riff_ui_alpha_prev');
-    }
+    // Preserve user's configured transparency on startup and background switches
+    return;
   }
 
   if (btnChooseCustomBg) {
@@ -10919,11 +10917,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         input.id === 'tvk-volume-slider'
       ) return;
       input.classList.add('sl-done');
+      const currentVal = input.value;
       const wrap = document.createElement('div');
       wrap.className = 'sl';
       wrap.innerHTML = '<div class="sl-active"></div><div class="sl-inactive"></div>';
       input.parentNode.insertBefore(wrap, input);
       wrap.appendChild(input);
+      if (currentVal !== undefined && currentVal !== '') {
+        input.value = currentVal;
+      }
       const sync = () => {
         const min = input.min === '' ? 0 : parseFloat(input.min);
         const max = input.max === '' ? 100 : parseFloat(input.max);
