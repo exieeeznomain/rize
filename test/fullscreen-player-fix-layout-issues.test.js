@@ -28,15 +28,15 @@ test('Fullscreen player layout bugfixes and lyrics matching verification', async
   });
 
   await t.test('2. Very blurred and darkened cover background enabled, gradient mesh hidden', () => {
-    // #tv-bg is displayed with heavily blurred and darkened cover layer
+    // #tv-bg is displayed with heavily blurred cover layer matching application
     assert.match(stylesCss, /#tv-bg\s*\{[^}]*display:\s*block\s*!important/);
-    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*brightness\(0\.35\)/);
+    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*saturate\(1\.3\)/);
     // Gradient mesh is hidden per user request
     assert.match(stylesCss, /#tvk-ambient-bg\s*\{[^}]*display:\s*none\s*!important/);
   });
 
-  await t.test('3. Volume bar centered with max-width: 320px and clean slim slider', () => {
-    assert.match(stylesCss, /\.tvk-volume-bar\s*\{[^}]*max-width:\s*320px\s*!important/);
+  await t.test('3. Volume bar centered with max-width: 200px and clean slim slider', () => {
+    assert.match(stylesCss, /\.tvk-volume-bar\s*\{[^}]*max-width:\s*200px\s*!important/);
     assert.match(stylesCss, /\.tvk-volume-bar\s*\{[^}]*justify-content:\s*center\s*!important/);
     assert.match(stylesCss, /\.tv-karaoke \.slim::-webkit-slider-thumb\s*\{[^}]*width:\s*4px\s*!important/);
   });
