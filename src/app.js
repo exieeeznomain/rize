@@ -1,4 +1,23 @@
 
+// Provide electronAPI compatibility bridge when running in Tauri
+if (typeof window !== 'undefined' && !window.electronAPI && window.__TAURI__) {
+  const getTauriWin = () => (window.__TAURI__.window ? window.__TAURI__.window.getCurrentWindow() : null);
+  window.electronAPI = {
+    minimize: () => getTauriWin()?.minimize(),
+    maximize: () => getTauriWin()?.toggleMaximize(),
+    close: () => getTauriWin()?.close(),
+    minimizeWindow: () => getTauriWin()?.minimize(),
+    maximizeWindow: () => getTauriWin()?.toggleMaximize(),
+    closeWindow: () => getTauriWin()?.close(),
+    isMaximized: async () => (getTauriWin() ? await getTauriWin().isMaximized() : false),
+    getServerPort: () => Promise.resolve(17217),
+    openExternal: (url) => {
+      if (window.__TAURI__.shell) window.__TAURI__.shell.open(url);
+      else window.open(url, '_blank');
+    }
+  };
+}
+
 (() => {
   try {
     if (typeof window === 'undefined' || window.__riffFetchPatched) return;
@@ -60,7 +79,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function apiBaseUrl() {
     try {
-      return `http://127.0.0.1:${state.serverPort}`;
+      if (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http')) {
+        return window.location.origin;
+      }
+      return `http://127.0.0.1:${(state && state.serverPort) || 17217}`;
     } catch (e) {
       return 'http://127.0.0.1:17217';
     }
@@ -16343,7 +16365,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       let uniqueTracks = [];
 
       try {
-        const recRes = await fetch(`http://127.0.0.1:${state.serverPort}/api/recommendations?limit=16`);
+        const base = apiBaseUrl();
+        const recRes = await fetch(`${base}/api/recommendations?limit=16`);
         const recData = await recRes.json();
         if (recData && Array.isArray(recData.tracks) && recData.tracks.length > 0) {
           uniqueTracks = recData.tracks.map(t => ({
@@ -16363,7 +16386,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (uniqueTracks.length < 5) {
         try {
-          const hotRes = await fetch(`http://127.0.0.1:${state.serverPort}/api/hot?limit=12`);
+          const base = apiBaseUrl();
+          const hotRes = await fetch(`${base}/api/hot?limit=12`);
           const hotData = await hotRes.json();
           if (hotData && hotData.success && Array.isArray(hotData.tracks) && hotData.tracks.length > 0) {
             uniqueTracks = hotData.tracks;
@@ -16375,6 +16399,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (uniqueTracks.length < 5) {
         try {
+          const base = apiBaseUrl();
           const profile = await computeTasteProfile();
           const vibePayload = {
             history: (state.history || []).slice(0, 30),
@@ -16388,7 +16413,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           if (isRefresh) {
             vibePayload.refresh = true;
           }
-          const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/vibe`, {
+          const res = await fetch(`${base}/api/vibe`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(vibePayload)
@@ -16413,7 +16438,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (uniqueTracks.length < 5) {
         try {
-          const hotRes = await fetch(`http://127.0.0.1:${state.serverPort}/api/hot?limit=12`);
+          const base = apiBaseUrl();
+          const hotRes = await fetch(`${base}/api/hot?limit=12`);
           const hotData = await hotRes.json();
           if (hotData && hotData.success && Array.isArray(hotData.tracks) && hotData.tracks.length > 0) {
             uniqueTracks = hotData.tracks;
