@@ -30,7 +30,7 @@ test('Fullscreen player layout bugfixes and lyrics matching verification', async
   await t.test('2. Very blurred and darkened cover background enabled, gradient mesh hidden', () => {
     // #tv-bg is displayed with heavily blurred cover layer matching application
     assert.match(stylesCss, /#tv-bg\s*\{[^}]*display:\s*block\s*!important/);
-    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*saturate\(1\.3\)/);
+    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*brightness\(0\.6\)\s*saturate\(1\.25\)/);
     // Gradient mesh is hidden per user request
     assert.match(stylesCss, /#tvk-ambient-bg\s*\{[^}]*display:\s*none\s*!important/);
   });
