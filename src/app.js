@@ -4724,6 +4724,81 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  let lastTvCoverThemeKey = '';
+  async function applyTvKaraokeCoverTheme(coverUrl) {
+    const tvEl = el.tvKaraoke || document.getElementById('tv-karaoke');
+    if (!tvEl) return;
+    const cacheKey = coverUrl || '__default__';
+    if (lastTvCoverThemeKey === cacheKey) return;
+    lastTvCoverThemeKey = cacheKey;
+
+    try {
+      let analysis = null;
+      if (coverUrl) {
+        analysis = await analyzeCover(coverUrl);
+      }
+
+      const defaultAccent = document.documentElement.style.getPropertyValue('--md-sys-color-primary')?.trim() || state.themeAccent || '#6750A4';
+      const defaultAccent2 = document.documentElement.style.getPropertyValue('--md-sys-color-secondary')?.trim() || '#9A82DB';
+
+      const accHex = (analysis && analysis.accent) ? analysis.accent : defaultAccent;
+      const acc2Hex = (analysis && analysis.accent2) ? analysis.accent2 : defaultAccent2;
+
+      const rgb1 = hexToRgb(accHex);
+      const hsl1 = rgbToHsl(rgb1.r, rgb1.g, rgb1.b);
+
+      const rgb2 = hexToRgb(acc2Hex);
+      const hsl2 = rgbToHsl(rgb2.r, rgb2.g, rgb2.b);
+
+      const isMono = (hsl1.s < 0.12);
+      let priHex, onPriHex, secContainerHex, onSecContainerHex, orb1, orb2, orb3;
+
+      if (isMono) {
+        priHex = '#E0E2EC';
+        onPriHex = '#191C20';
+        secContainerHex = '#2D3138';
+        onSecContainerHex = '#E0E2EC';
+        orb1 = '#28303C';
+        orb2 = '#1E242C';
+        orb3 = '#141820';
+      } else {
+        const priSat = Math.max(45, Math.min(85, Math.round(hsl1.s * 100)));
+        priHex = hslToHex(hsl1.h, priSat, 75);
+        onPriHex = hslToHex(hsl1.h, Math.min(55, priSat), 16);
+
+        const secHue = Math.abs(hsl2.h - hsl1.h) > 20 ? hsl2.h : (hsl1.h + 35) % 360;
+        const secSat = Math.max(16, Math.min(45, Math.round(hsl2.s * 100 * 0.5)));
+        secContainerHex = hslToHex(secHue, secSat, 26);
+        onSecContainerHex = hslToHex(secHue, Math.min(50, secSat + 20), 88);
+
+        orb1 = hslToHex(hsl1.h, Math.max(50, Math.min(90, Math.round(hsl1.s * 100))), 42);
+        orb2 = hslToHex(secHue, Math.max(50, Math.min(85, Math.round(hsl2.s * 100))), 38);
+        const tertHue = (hsl1.h + 160) % 360;
+        orb3 = hslToHex(tertHue, 55, 32);
+      }
+
+      tvEl.style.setProperty('--tvk-accent', priHex);
+      tvEl.style.setProperty('--tvk-on-accent', onPriHex);
+      tvEl.style.setProperty('--tvk-sec', secContainerHex);
+      tvEl.style.setProperty('--tvk-on-sec', onSecContainerHex);
+      tvEl.style.setProperty('--tvk-orb-1', orb1);
+      tvEl.style.setProperty('--tvk-orb-2', orb2);
+      tvEl.style.setProperty('--tvk-orb-3', orb3);
+
+      tvEl.style.setProperty('--pri', priHex);
+      tvEl.style.setProperty('--on-pri', onPriHex);
+      tvEl.style.setProperty('--sec-c', secContainerHex);
+      tvEl.style.setProperty('--on-sec-c', onSecContainerHex);
+
+      const seekEl = document.getElementById('tvk-seek');
+      if (seekEl) seekEl.style.setProperty('--pri', priHex);
+      const volEl = document.getElementById('tvk-volume-slider');
+      if (volEl) volEl.style.setProperty('--pri', priHex);
+    } catch (err) {
+      console.warn('[TvKaraoke] applyTvKaraokeCoverTheme failed:', err);
+    }
+  }
+
   let lastTvMetaTrackKey = '';
   function updateTvKaraokeMeta() {
     const curTrack = state.currentTrack;
@@ -4790,6 +4865,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         coverEl.style.display = 'none';
         coverEl.removeAttribute('src');
         if (coverFallback) coverFallback.classList.remove('hidden');
+        applyTvKaraokeCoverTheme(null);
       }
 
       function tryLoadCandidate(idx) {
@@ -4815,6 +4891,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               coverEl.style.opacity = '1';
               coverEl.style.transform = 'scale(1)';
             }, 60);
+            applyTvKaraokeCoverTheme(candidateUrl);
           }
         };
         preImg.onerror = () => {
@@ -4829,6 +4906,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       };
 
       if (thumbCandidates.length > 0) {
+        applyTvKaraokeCoverTheme(thumbCandidates[0]);
         tryLoadCandidate(0);
       } else {
         showFallbackCover();
@@ -5043,6 +5121,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.openTvKaraoke = openTvKaraoke;
   window.closeTvKaraoke = closeTvKaraoke;
   window.setTvLyricsVisible = setTvLyricsVisible;
+  window.applyTvKaraokeCoverTheme = applyTvKaraokeCoverTheme;
 
   const btnTvkLyrics = document.getElementById('btn-tvk-lyrics');
   if (btnTvkLyrics) {
