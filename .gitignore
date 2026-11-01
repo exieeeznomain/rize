@@ -1,0 +1,73 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs & Installers
+dist/
+out/
+build/
+*.AppImage
+*.deb
+*.rpm
+*.exe
+*.apk
+*.aab
+*.zip
+*.tar.gz
+
+# Precompiled Binaries (downloaded automatically on postinstall)
+bin/yt-dlp
+bin/yt-dlp.exe
+bin/*
+!bin/.gitkeep
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Android build artifacts & Machine settings
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/app/build/
+android/build/
+android/keystore/*.p12
+android/keystore/*.jks
+android/keystore/*.keystore
+!android/keystore/.gitkeep
+
+# Sensitive Credentials & Private Configurations (NEVER COMMIT)
+firebase-config.json
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+.jwt-secret
+client_secret*.json
+
+# Logs & Diagnostics
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Development Scratch & Temporary Dumps
+scratch/
+.zwork/
+brag-output/
+*.tmp
+*.bak
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
