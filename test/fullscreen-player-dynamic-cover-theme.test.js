@@ -7,48 +7,35 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-test('Fullscreen Player dynamic cover theme and 50% window alignment verification', async (t) => {
+test('Fullscreen Player theme tokens and heavily blurred cover background verification', async (t) => {
   const root = path.join(__dirname, '..');
   const stylesCss = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
   const indexHtml = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
   const appJs = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
 
-  await t.test('1. Fullscreen player CSS variables support dynamic cover adaptation', () => {
-    // Check .tv-karaoke variables
-    assert.match(stylesCss, /--pri:\s*var\(--tvk-accent,/);
-    assert.match(stylesCss, /--on-pri:\s*var\(--tvk-on-accent,/);
-    assert.match(stylesCss, /--sec-c:\s*var\(--tvk-sec,/);
-    assert.match(stylesCss, /--on-sec-c:\s*var\(--tvk-on-sec,/);
-
-    // Check ambient mesh orbs use dynamic variables
-    assert.match(stylesCss, /\.tv-karaoke \.bg i:nth-child\(1\)\s*\{[^}]*background:\s*var\(--tvk-orb-1,/);
-    assert.match(stylesCss, /\.tv-karaoke \.bg i:nth-child\(2\)\s*\{[^}]*background:\s*var\(--tvk-orb-2,/);
-    assert.match(stylesCss, /\.tv-karaoke \.bg i:nth-child\(3\)\s*\{[^}]*background:\s*var\(--tvk-orb-3,/);
-    assert.match(stylesCss, /\.tv-karaoke \.bg i\s*\{[^}]*transition:\s*background 0\.8s ease;/);
+  await t.test('1. Fullscreen player uses application Material 3 system tokens for colors', () => {
+    // Check .tv-karaoke variables resolve to app tokens
+    assert.match(stylesCss, /--pri:\s*var\(--md-sys-color-primary/);
+    assert.match(stylesCss, /--on-pri:\s*var\(--md-sys-color-on-primary/);
+    assert.match(stylesCss, /--sec-c:\s*var\(--md-sys-color-secondary-container/);
+    assert.match(stylesCss, /--on-sec-c:\s*var\(--md-sys-color-on-secondary-container/);
   });
 
-  await t.test('2. applyTvKaraokeCoverTheme is implemented and wired in app.js', () => {
-    // Function exists in app.js
-    assert.match(appJs, /async function applyTvKaraokeCoverTheme\(coverUrl\)/);
-    // Analyzes cover using analyzeCover
-    assert.match(appJs, /analysis = await analyzeCover\(coverUrl\)/);
-    // Sets CSS variables on tv-karaoke
-    assert.match(appJs, /tvEl\.style\.setProperty\('--tvk-accent'/);
-    assert.match(appJs, /tvEl\.style\.setProperty\('--tvk-on-accent'/);
-    assert.match(appJs, /tvEl\.style\.setProperty\('--tvk-sec'/);
-    assert.match(appJs, /tvEl\.style\.setProperty\('--tvk-orb-1'/);
-    assert.match(appJs, /tvEl\.style\.setProperty\('--tvk-orb-2'/);
-    assert.match(appJs, /tvEl\.style\.setProperty\('--tvk-orb-3'/);
-    // Called when candidate loads and on fallback
-    assert.match(appJs, /applyTvKaraokeCoverTheme\(candidateUrl\)/);
-    assert.match(appJs, /applyTvKaraokeCoverTheme\(thumbCandidates\[0\]\)/);
-    assert.match(appJs, /applyTvKaraokeCoverTheme\(null\)/);
-    // Exported on window
+  await t.test('2. Heavily blurred and darkened album cover background with cross-fade', () => {
+    // Backdrop is displayed with 90px blur, 0.35 brightness and 1.3 saturation
+    assert.match(stylesCss, /#tv-bg\s*\{[^}]*display:\s*block\s*!important/);
+    assert.match(stylesCss, /\.tv-bg-layer\s*\{[^}]*filter:\s*blur\(90px\)\s*brightness\(0\.35\)\s*saturate\(1\.3\)/);
+    assert.match(stylesCss, /\.tv-bg-layer\.active\s*\{[^}]*opacity:\s*1\s*!important/);
+    // Ambient gradient mesh orbs are hidden
+    assert.match(stylesCss, /#tvk-ambient-bg\s*\{[^}]*display:\s*none\s*!important/);
+    // syncTvBanner and applyTvKaraokeCoverTheme are exported and wired
+    assert.match(appJs, /function syncTvBanner\(forcedCoverUrl\)/);
+    assert.match(appJs, /function applyTvKaraokeCoverTheme\(coverUrl\)/);
     assert.match(appJs, /window\.applyTvKaraokeCoverTheme = applyTvKaraokeCoverTheme;/);
   });
 
-  await t.test('3. Controls, seek bar, and volume slider use --pri from album cover', () => {
-    // Play button uses --pri
+  await t.test('3. Controls, seek bar, and volume slider use standard primary color', () => {
+    // Play button uses --pri / --md-sys-color-primary
     assert.match(stylesCss, /\.tvk-controls \.play\s*\{[^}]*background:\s*var\(--pri,/);
     assert.match(stylesCss, /\.tvk-controls \.btn-play-pause\s*\{[^}]*background:\s*var\(--pri,/);
     // Prev / Next tonal buttons use --sec-c
