@@ -3,35 +3,39 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-test('Fullscreen / TV Karaoke Player Half-Window Layout Verification', async (t) => {
+test('Fullscreen / TV Karaoke Player Material 3 Layout Verification', async (t) => {
   const stylesPath = path.join(__dirname, '..', 'src', 'styles.css');
   const styles = fs.readFileSync(stylesPath, 'utf8');
 
-  await t.test('1. When lyrics are active, 50% window (< 1024px) keeps 2-column row layout (no vertical tower squashing lyrics)', () => {
+  await t.test('1. Two-column grid layout for fullscreen player (340px min card, 1.5fr lyrics)', () => {
     assert.match(
       styles,
-      /\.tv-karaoke:not\(\.tv-player-centered\):not\(\.tv-nolyrics\)\s+\.tv-karaoke-layout\s*\{[^}]*flex-direction:\s*row\s*!important/
+      /\.tv-karaoke-layout\s*\{[^}]*grid-template-columns:\s*minmax\(340px,\s*1fr\)\s*1\.5fr/
     );
   });
 
-  await t.test('2. When lyrics are active, .tv-side is compact and proportional in half-window', () => {
+  await t.test('2. Left player card .tv-side is proportional and centered (max-width: 420px)', () => {
     assert.match(
       styles,
-      /\.tv-karaoke:not\(\.tv-player-centered\):not\(\.tv-nolyrics\)\s+\.tv-side\s*\{[^}]*width:\s*clamp\(160px,\s*24vw,\s*240px\)\s*!important/
+      /\.tv-side\s*\{[^}]*max-width:\s*420px/
     );
   });
 
-  await t.test('2b. Cover artwork is made noticeably smaller in 50% window', () => {
+  await t.test('2b. Cover artwork is prominent and unconstrained (max-width: 340px, aspect-ratio 1)', () => {
     assert.match(
       styles,
-      /\.tv-karaoke:not\(\.tv-player-centered\):not\(\.tv-nolyrics\)\s+\.tv-cover-container\s*\{[^}]*width:\s*clamp\(110px,\s*15vw,\s*170px\)\s*!important/
+      /\.tv-cover-container\s*\{[^}]*max-width:\s*340px/
+    );
+    assert.match(
+      styles,
+      /\.tv-cover-container\s*\{[^}]*aspect-ratio:\s*1/
     );
   });
 
-  await t.test('3. When lyrics are active, .tv-karaoke-content gets full height flex: 1 for smooth lyrics scrolling', () => {
+  await t.test('3. When lyrics are active, .tv-karaoke-content gets vertical fade mask', () => {
     assert.match(
       styles,
-      /\.tv-karaoke:not\(\.tv-player-centered\):not\(\.tv-nolyrics\)\s+\.tv-karaoke-content\s*\{[^}]*flex:\s*1\s*!important/
+      /\.tv-karaoke-content\s*\{[^}]*-webkit-mask-image:\s*linear-gradient\(transparent,\s*#000\s*16%,\s*#000\s*84%,\s*transparent\)/
     );
   });
 

@@ -5046,6 +5046,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  const btnTvkFs = document.getElementById('btn-tvk-fs');
+  if (btnTvkFs) {
+    btnTvkFs.addEventListener('click', () => {
+      try {
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+        } else {
+          document.documentElement.requestFullscreen();
+        }
+      } catch (_) {}
+    });
+  }
+
   if (el.btnTvKaraoke) {
     el.btnTvKaraoke.addEventListener('click', () => openTvKaraoke(true));
   }
@@ -5071,16 +5084,53 @@ document.addEventListener('DOMContentLoaded', async () => {
     const durLabel = document.getElementById('tvk-time-duration');
     const fill = document.getElementById('tvk-scrubber-fill');
     const thumb = document.getElementById('tvk-scrubber-thumb');
+    const seekInput = document.getElementById('tvk-seek');
     if (durTime > 0) {
       const pct = Math.max(0, Math.min(100, (curTime / durTime) * 100));
       if (fill) fill.style.setProperty('width', pct + '%', 'important');
       if (thumb) thumb.style.setProperty('left', pct + '%', 'important');
+      if (seekInput && !isDraggingTvkScrubber) {
+        seekInput.value = pct;
+        seekInput.style.setProperty('--p', pct + '%');
+      }
     } else {
       if (fill) fill.style.setProperty('width', '0%', 'important');
       if (thumb) thumb.style.setProperty('left', '0%', 'important');
+      if (seekInput && !isDraggingTvkScrubber) {
+        seekInput.value = '0';
+        seekInput.style.setProperty('--p', '0%');
+      }
     }
     if (curLabel) curLabel.textContent = formatDuration(curTime);
     if (durLabel) durLabel.textContent = formatDuration(durTime);
+  }
+
+  const tvkSeekInput = document.getElementById('tvk-seek');
+  if (tvkSeekInput) {
+    tvkSeekInput.addEventListener('input', (e) => {
+      isDraggingTvkScrubber = true;
+      const pct = parseFloat(e.target.value) || 0;
+      tvkSeekInput.style.setProperty('--p', pct + '%');
+      const dur = (el.nativeAudio && Number.isFinite(el.nativeAudio.duration) && el.nativeAudio.duration > 0)
+        ? el.nativeAudio.duration
+        : (state.currentTrack && Number.isFinite(state.currentTrack.duration) ? state.currentTrack.duration : 0);
+      const target = (pct / 100) * dur;
+      const curLabel = document.getElementById('tvk-time-current');
+      if (curLabel) curLabel.textContent = formatDuration(target);
+    });
+    const commitTvkSeek = (e) => {
+      isDraggingTvkScrubber = false;
+      const pct = parseFloat(e.target.value) || 0;
+      const dur = (el.nativeAudio && Number.isFinite(el.nativeAudio.duration) && el.nativeAudio.duration > 0)
+        ? el.nativeAudio.duration
+        : (state.currentTrack && Number.isFinite(state.currentTrack.duration) ? state.currentTrack.duration : 0);
+      const target = (pct / 100) * dur;
+      if (Number.isFinite(target) && el.nativeAudio) {
+        el.nativeAudio.currentTime = target;
+        if (typeof updateMediaPositionState === 'function') updateMediaPositionState();
+      }
+    };
+    tvkSeekInput.addEventListener('change', commitTvkSeek);
   }
 
   function handleTvkScrubFromEvent(e) {
@@ -5135,6 +5185,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       tvkVolSlider.value = String(state.volume);
       const pct = Math.round(state.volume * 100);
       tvkVolSlider.style.setProperty('--volume-pct', pct + '%');
+      tvkVolSlider.style.setProperty('--p', pct + '%');
     }
     if (tvkVolIcon && tvkVolMutedIcon) {
       if (state.isMuted || state.volume === 0) {
@@ -5153,6 +5204,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     tvkVolSlider.addEventListener('input', (e) => {
       state.volume = parseFloat(e.target.value);
       state.isMuted = false;
+      const pct = Math.round(state.volume * 100);
+      tvkVolSlider.style.setProperty('--volume-pct', pct + '%');
+      tvkVolSlider.style.setProperty('--p', pct + '%');
       if (el.volumeSlider) el.volumeSlider.value = String(state.volume);
       if (el.volumeIcon) el.volumeIcon.classList.remove('hidden');
       if (el.volumeMutedIcon) el.volumeMutedIcon.classList.add('hidden');
@@ -5186,13 +5240,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const TVK_DEFAULTS = {
-    font: 'inherit',
-    align: 'center',
+    font: '',
+    align: 'left',
     size: 100,
-    weight: 700,
-    gap: 16,
-    anim: 'slide',
-    speed: 900
+    weight: 500,
+    gap: 12,
+    anim: 'smooth',
+    speed: 500,
+    v1: true,
+    v2: false,
+    vo: 85
   };
 
   const TVK_FONTS = {
@@ -5201,14 +5258,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     'sf': SF_FONT_STACK,
     'SF Pro': SF_FONT_STACK,
     [SF_FONT_STACK]: SF_FONT_STACK,
-    'serif': "Georgia, 'Times New Roman', serif",
-    "Georgia, 'Times New Roman', serif": "Georgia, 'Times New Roman', serif",
-    'rounded': "ui-rounded, 'Nunito', system-ui, sans-serif",
-    "ui-rounded, 'Nunito', system-ui, sans-serif": "ui-rounded, 'Nunito', system-ui, sans-serif",
-    'mono': "ui-monospace, 'JetBrains Mono', monospace",
-    "ui-monospace, 'JetBrains Mono', monospace": "ui-monospace, 'JetBrains Mono', monospace",
-    'condensed': "'Arial Narrow', 'Roboto Condensed', sans-serif",
-    "'Arial Narrow', 'Roboto Condensed', sans-serif": "'Arial Narrow', 'Roboto Condensed', sans-serif"
+    'serif': "Georgia, serif",
+    "Georgia, serif": "Georgia, serif",
+    'rounded': "ui-rounded, Nunito, system-ui, sans-serif",
+    "ui-rounded, Nunito, system-ui, sans-serif": "ui-rounded, Nunito, system-ui, sans-serif",
+    'mono': "'Roboto Mono', ui-monospace, monospace",
+    "'Roboto Mono', ui-monospace, monospace": "'Roboto Mono', ui-monospace, monospace"
   };
 
   function getTvk() {
@@ -5222,8 +5277,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           size: Number(parsed.size) || TVK_DEFAULTS.size,
           weight: Number(parsed.weight) || TVK_DEFAULTS.weight,
           gap: (parsed.gap !== undefined && !isNaN(Number(parsed.gap))) ? Number(parsed.gap) : TVK_DEFAULTS.gap,
-          anim: parsed.anim || TVK_DEFAULTS.anim,
-          speed: Number(parsed.speed) || TVK_DEFAULTS.speed
+          anim: ['smooth', 'slide', 'fade', 'pop', 'none'].includes(parsed.anim) ? parsed.anim : TVK_DEFAULTS.anim,
+          speed: Number(parsed.speed) || TVK_DEFAULTS.speed,
+          v1: parsed.v1 !== undefined ? !!parsed.v1 : TVK_DEFAULTS.v1,
+          v2: parsed.v2 !== undefined ? !!parsed.v2 : TVK_DEFAULTS.v2,
+          vo: Number(parsed.vo) || TVK_DEFAULTS.vo
         };
       }
     } catch (_) {}
@@ -5243,14 +5301,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (tv) {
       tv.classList.toggle('no-tvk-visualizer', !on);
     }
-    const btnTvkVis = document.getElementById('btn-tvk-visualizer');
-    if (btnTvkVis) btnTvkVis.classList.toggle('active', on);
-    const btnTvkVisSetting = document.getElementById('btn-tvk-visualizer-setting');
-    if (btnTvkVisSetting) btnTvkVisSetting.classList.toggle('active', on);
-    if (on && state.isPlaying) {
-      if (audioEngine && audioEngine.setAnalyserEnabled) audioEngine.setAnalyserEnabled(true);
-      startVisualizers();
-    }
   }
 
   function updateTvkVisualizerLyricsSetting(enabled) {
@@ -5259,14 +5309,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const tv = document.getElementById('tv-karaoke');
     if (tv) {
       tv.classList.toggle('tvk-show-lyrics-visualizer', on);
-    }
-    const btnTvkVisLyrics = document.getElementById('btn-tvk-visualizer-lyrics');
-    if (btnTvkVisLyrics) btnTvkVisLyrics.classList.toggle('active', on);
-    const btnTvkVisLyricsSetting = document.getElementById('btn-tvk-visualizer-lyrics-setting');
-    if (btnTvkVisLyricsSetting) btnTvkVisLyricsSetting.classList.toggle('active', on);
-    if (on && state.isPlaying) {
-      if (audioEngine && audioEngine.setAnalyserEnabled) audioEngine.setAnalyserEnabled(true);
-      startVisualizers();
     }
   }
 
@@ -5279,133 +5321,118 @@ document.addEventListener('DOMContentLoaded', async () => {
     const norm = (val / 100).toFixed(2);
     const tv = document.getElementById('tv-karaoke');
     if (tv) {
-      tv.style.setProperty('--tvk-vis-opacity', norm);
+      tv.style.setProperty('--vo', norm);
     }
 
     const sliderPanel = document.getElementById('tvk-vis-opacity');
-    if (sliderPanel && parseInt(sliderPanel.value, 10) !== val) sliderPanel.value = val;
+    if (sliderPanel && parseInt(sliderPanel.value, 10) !== val) {
+      sliderPanel.value = val;
+      sliderPanel.style.setProperty('--p', ((val - sliderPanel.min) / (sliderPanel.max - sliderPanel.min) * 100) + '%');
+    }
     const valPanel = document.getElementById('val-tvk-vis-opacity');
     if (valPanel) valPanel.textContent = `${val}%`;
-
-    const sliderSetting = document.getElementById('slider-tvk-vis-opacity-setting');
-    if (sliderSetting && parseInt(sliderSetting.value, 10) !== val) sliderSetting.value = val;
-    const valSetting = document.getElementById('val-tvk-vis-opacity-setting');
-    if (valSetting) valSetting.textContent = `${val}%`;
   }
 
   function applyTvk() {
     const tv = document.getElementById('tv-karaoke');
     if (!tv) return;
     const s = getTvk();
-    const font = TVK_FONTS[s.font] || s.font || 'inherit';
+    const font = TVK_FONTS[s.font] || s.font || '';
     if (s.font === 'sf' || font.includes('SF Pro')) {
       ensureSfFontLoaded();
     }
-    const align = ['left', 'center', 'right'].includes(s.align) ? s.align : 'center';
+    const align = ['left', 'center', 'right'].includes(s.align) ? s.align : 'left';
     const scale = (Number(s.size) || 100) / 100;
-    const weight = Number(s.weight) || 700;
-    const gap = (s.gap !== undefined && !isNaN(Number(s.gap))) ? Number(s.gap) : 16;
-    const speed = Number(s.speed) || 900;
-    const anim = ['smooth', 'slide', 'fade', 'pop', 'none'].includes(s.anim) ? s.anim : 'slide';
+    const weight = Number(s.weight) || 500;
+    const gap = (s.gap !== undefined && !isNaN(Number(s.gap))) ? Number(s.gap) : 12;
+    const speed = Number(s.speed) || 500;
+    const anim = ['smooth', 'slide', 'fade', 'pop', 'none'].includes(s.anim) ? s.anim : 'smooth';
+    const vo = (Number(s.vo) || 85) / 100;
 
-    tv.style.setProperty('--tvk-font', font);
-    tv.style.setProperty('--tvk-scale', String(scale));
-    tv.style.setProperty('--tvk-weight', String(weight));
-    tv.style.setProperty('--tvk-gap', `${gap}px`);
-    tv.style.setProperty('--tvk-speed', `${speed}ms`);
+    if (font && font !== 'inherit') {
+      tv.style.setProperty('--ff', font);
+    } else {
+      tv.style.removeProperty('--ff');
+    }
+    tv.style.setProperty('--al', align);
+    tv.style.setProperty('--to', align === 'center' ? 'center' : align + ' center');
+    tv.style.setProperty('--fs', String(scale));
+    tv.style.setProperty('--fw', String(weight));
+    tv.style.setProperty('--gap', `${gap}px`);
+    tv.style.setProperty('--dur', `${speed}ms`);
+    tv.style.setProperty('--vo', String(vo));
     tv.setAttribute('data-tvk-anim', anim);
     tv.setAttribute('data-tvk-align', align);
-
-    const tvkVisOn = localStorage.getItem('riff_tvk_visualizer') !== 'false';
-    tv.classList.toggle('no-tvk-visualizer', !tvkVisOn);
-    const tvkVisLyricsOn = localStorage.getItem('riff_tvk_visualizer_lyrics') === 'true';
-    tv.classList.toggle('tvk-show-lyrics-visualizer', tvkVisLyricsOn);
-    const visOpacity = parseInt(localStorage.getItem('riff_tvk_visualizer_opacity') || '85', 10);
-    tv.style.setProperty('--tvk-vis-opacity', (Math.max(10, Math.min(100, visOpacity)) / 100).toFixed(2));
+    tv.classList.toggle('nobg', !s.v1);
+    tv.classList.toggle('glow', !!s.v2);
   }
 
   function syncTvkUI() {
     const s = getTvk();
     const selFont = document.getElementById('tvk-font');
+    const segSa = document.getElementById('tvk-sa');
     const sliderSize = document.getElementById('tvk-size');
     const sliderWeight = document.getElementById('tvk-weight');
     const sliderGap = document.getElementById('tvk-gap');
-    const selAnim = document.getElementById('tvk-anim');
+    const segSn = document.getElementById('tvk-sn');
     const sliderSpeed = document.getElementById('tvk-speed');
+    const btnV1 = document.getElementById('tvk-v1');
+    const btnV2 = document.getElementById('tvk-v2');
+    const sliderVo = document.getElementById('tvk-vis-opacity');
 
     const valSize = document.getElementById('val-tvk-size');
     const valWeight = document.getElementById('val-tvk-weight');
     const valGap = document.getElementById('val-tvk-gap');
     const valSpeed = document.getElementById('val-tvk-speed');
+    const valVo = document.getElementById('val-tvk-vis-opacity');
 
-    const fontVal = TVK_FONTS[s.font] || s.font;
-    if (selFont) {
-      selFont.value = fontVal;
-      if (!selFont.value) selFont.value = s.font;
-    }
-    const fontLabel = document.getElementById('tvk-font-label');
-    const fontMenu = document.getElementById('tvk-font-menu');
-    if (fontMenu) {
-      const options = fontMenu.querySelectorAll('.m3-dropdown-option');
-      let matched = false;
-      options.forEach(opt => {
-        const isMatch = opt.dataset.value === s.font || opt.dataset.value === fontVal;
-        opt.classList.toggle('selected', isMatch);
-        if (isMatch) {
-          if (fontLabel) fontLabel.textContent = opt.textContent;
-          matched = true;
-        }
-      });
-      if (!matched && fontLabel) fontLabel.textContent = 'Default';
-    }
+    if (selFont) selFont.value = s.font || 'inherit';
 
-    const alignGroup = document.getElementById('tvk-align-group');
-    if (alignGroup) {
-      alignGroup.querySelectorAll('.tvk-pill-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.value === s.align);
+    if (segSa) {
+      segSa.querySelectorAll('button').forEach(btn => {
+        const isMatch = btn.getAttribute('data-v') === s.align;
+        btn.classList.toggle('on', isMatch);
+        btn.classList.toggle('active', isMatch);
       });
     }
 
-    const animGroup = document.getElementById('tvk-anim-group');
-    if (animGroup) {
-      animGroup.querySelectorAll('.tvk-pill-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.value === s.anim);
+    if (segSn) {
+      segSn.querySelectorAll('button').forEach(btn => {
+        const isMatch = btn.getAttribute('data-v') === s.anim;
+        btn.classList.toggle('on', isMatch);
+        btn.classList.toggle('active', isMatch);
       });
     }
-    if (selAnim) selAnim.value = s.anim;
 
-    if (sliderSize) sliderSize.value = s.size;
-    if (sliderWeight) sliderWeight.value = s.weight;
-    if (sliderGap) sliderGap.value = s.gap;
-    if (sliderSpeed) sliderSpeed.value = s.speed;
+    if (sliderSize) {
+      sliderSize.value = s.size;
+      sliderSize.style.setProperty('--p', ((s.size - sliderSize.min) / (sliderSize.max - sliderSize.min) * 100) + '%');
+    }
+    if (sliderWeight) {
+      sliderWeight.value = s.weight;
+      sliderWeight.style.setProperty('--p', ((s.weight - sliderWeight.min) / (sliderWeight.max - sliderWeight.min) * 100) + '%');
+    }
+    if (sliderGap) {
+      sliderGap.value = s.gap;
+      sliderGap.style.setProperty('--p', ((s.gap - sliderGap.min) / (sliderGap.max - sliderGap.min) * 100) + '%');
+    }
+    if (sliderSpeed) {
+      sliderSpeed.value = s.speed;
+      sliderSpeed.style.setProperty('--p', ((s.speed - sliderSpeed.min) / (sliderSpeed.max - sliderSpeed.min) * 100) + '%');
+    }
+    if (sliderVo) {
+      sliderVo.value = s.vo;
+      sliderVo.style.setProperty('--p', ((s.vo - sliderVo.min) / (sliderVo.max - sliderVo.min) * 100) + '%');
+    }
 
     if (valSize) valSize.textContent = `${s.size}%`;
     if (valWeight) valWeight.textContent = `${s.weight}`;
     if (valGap) valGap.textContent = `${s.gap}px`;
     if (valSpeed) valSpeed.textContent = `${s.speed}ms`;
+    if (valVo) valVo.textContent = `${s.vo}%`;
 
-    const tvkVisOn = localStorage.getItem('riff_tvk_visualizer') !== 'false';
-    const btnTvkVis = document.getElementById('btn-tvk-visualizer');
-    if (btnTvkVis) btnTvkVis.classList.toggle('active', tvkVisOn);
-    const btnTvkVisSetting = document.getElementById('btn-tvk-visualizer-setting');
-    if (btnTvkVisSetting) btnTvkVisSetting.classList.toggle('active', tvkVisOn);
-
-    const tvkVisLyricsOn = localStorage.getItem('riff_tvk_visualizer_lyrics') === 'true';
-    const btnTvkVisLyrics = document.getElementById('btn-tvk-visualizer-lyrics');
-    if (btnTvkVisLyrics) btnTvkVisLyrics.classList.toggle('active', tvkVisLyricsOn);
-    const btnTvkVisLyricsSetting = document.getElementById('btn-tvk-visualizer-lyrics-setting');
-    if (btnTvkVisLyricsSetting) btnTvkVisLyricsSetting.classList.toggle('active', tvkVisLyricsOn);
-
-    const visOpacity = parseInt(localStorage.getItem('riff_tvk_visualizer_opacity') || '85', 10);
-    const sliderTvkVisOpacity = document.getElementById('tvk-vis-opacity');
-    if (sliderTvkVisOpacity) sliderTvkVisOpacity.value = visOpacity;
-    const valTvkVisOpacity = document.getElementById('val-tvk-vis-opacity');
-    if (valTvkVisOpacity) valTvkVisOpacity.textContent = `${visOpacity}%`;
-
-    const sliderTvkVisOpacitySetting = document.getElementById('slider-tvk-vis-opacity-setting');
-    if (sliderTvkVisOpacitySetting) sliderTvkVisOpacitySetting.value = visOpacity;
-    const valTvkVisOpacitySetting = document.getElementById('val-tvk-vis-opacity-setting');
-    if (valTvkVisOpacitySetting) valTvkVisOpacitySetting.textContent = `${visOpacity}%`;
+    if (btnV1) btnV1.classList.toggle('on', !!s.v1);
+    if (btnV2) btnV2.classList.toggle('on', !!s.v2);
   }
 
   function initTvk() {
@@ -5417,158 +5444,114 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnReset = document.getElementById('btn-tvk-reset');
 
     const selFont = document.getElementById('tvk-font');
-    const fontDropdown = document.getElementById('tvk-font-dropdown');
-    const fontTrigger = document.getElementById('tvk-font-trigger');
-    const fontMenu = document.getElementById('tvk-font-menu');
-
-    const alignGroup = document.getElementById('tvk-align-group');
-    const animGroup = document.getElementById('tvk-anim-group');
-
+    const segSa = document.getElementById('tvk-sa');
+    const segSn = document.getElementById('tvk-sn');
     const sliderSize = document.getElementById('tvk-size');
     const sliderWeight = document.getElementById('tvk-weight');
     const sliderGap = document.getElementById('tvk-gap');
-    const selAnim = document.getElementById('tvk-anim');
     const sliderSpeed = document.getElementById('tvk-speed');
-
-    const valSize = document.getElementById('val-tvk-size');
-    const valWeight = document.getElementById('val-tvk-weight');
-    const valGap = document.getElementById('val-tvk-gap');
-    const valSpeed = document.getElementById('val-tvk-speed');
+    const btnV1 = document.getElementById('tvk-v1');
+    const btnV2 = document.getElementById('tvk-v2');
+    const sliderVo = document.getElementById('tvk-vis-opacity');
 
     if (btnSettings && panel) {
       btnSettings.addEventListener('click', (e) => {
         e.stopPropagation();
-        const isOpen = panel.classList.contains('open');
-        if (!isOpen) {
-          panel.classList.add('open');
-          btnSettings.classList.add('open');
-          if (el.tvKaraoke) el.tvKaraoke.classList.remove('tv-idle');
-          clearTimeout(tvIdleTimer);
-        } else {
-          panel.classList.remove('open');
-          btnSettings.classList.remove('open');
-          if (fontDropdown) fontDropdown.classList.remove('open');
-          resetTvIdleTimer();
-        }
+        panel.classList.toggle('open');
+        btnSettings.classList.toggle('open', panel.classList.contains('open'));
       });
     }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && panel && panel.classList.contains('open')) {
+        panel.classList.remove('open');
+        if (btnSettings) btnSettings.classList.remove('open');
+      }
+    });
 
     document.addEventListener('click', (e) => {
       if (!panel || !panel.classList.contains('open')) return;
       if (!panel.contains(e.target) && (!btnSettings || !btnSettings.contains(e.target))) {
         panel.classList.remove('open');
         if (btnSettings) btnSettings.classList.remove('open');
-        if (fontDropdown) fontDropdown.classList.remove('open');
-        resetTvIdleTimer();
       }
     });
 
-    if (fontTrigger && fontDropdown) {
-      fontTrigger.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fontDropdown.classList.toggle('open');
+    if (selFont) {
+      selFont.addEventListener('change', () => {
+        const cur = getTvk();
+        cur.font = selFont.value;
+        saveTvk(cur);
+        applyTvk();
+        syncTvkUI();
       });
     }
 
-    if (fontMenu) {
-      fontMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-        opt.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const val = opt.dataset.value;
-          if (selFont) selFont.value = val;
-          const current = getTvk();
-          current.font = val;
-          saveTvk(current);
-          applyTvk();
-          syncTvkUI();
-          if (fontDropdown) fontDropdown.classList.remove('open');
-        });
-      });
-    }
-
-    if (alignGroup) {
-      alignGroup.querySelectorAll('.tvk-pill-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const val = btn.dataset.value;
-          const current = getTvk();
-          current.align = val;
-          saveTvk(current);
+    if (segSa) {
+      segSa.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cur = getTvk();
+          cur.align = btn.getAttribute('data-v');
+          saveTvk(cur);
           applyTvk();
           syncTvkUI();
         });
       });
     }
 
-    if (animGroup) {
-      animGroup.querySelectorAll('.tvk-pill-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const val = btn.dataset.value;
-          if (selAnim) selAnim.value = val;
-          const current = getTvk();
-          current.anim = val;
-          saveTvk(current);
+    if (segSn) {
+      segSn.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cur = getTvk();
+          cur.anim = btn.getAttribute('data-v');
+          saveTvk(cur);
           applyTvk();
           syncTvkUI();
         });
       });
     }
 
-    const onTvkInput = () => {
-      const current = getTvk();
-      const tvk = {
-        font: (selFont && selFont.value) || current.font || 'inherit',
-        align: current.align || 'center',
-        size: Number(sliderSize && sliderSize.value) || 100,
-        weight: Number(sliderWeight && sliderWeight.value) || 700,
-        gap: (sliderGap && sliderGap.value !== undefined) ? Number(sliderGap.value) : 16,
-        anim: (selAnim && selAnim.value) || current.anim || 'smooth',
-        speed: Number(sliderSpeed && sliderSpeed.value) || 350
-      };
-      saveTvk(tvk);
+    const onRangeInput = () => {
+      const cur = getTvk();
+      if (sliderSize) cur.size = Number(sliderSize.value);
+      if (sliderWeight) cur.weight = Number(sliderWeight.value);
+      if (sliderGap) cur.gap = Number(sliderGap.value);
+      if (sliderSpeed) cur.speed = Number(sliderSpeed.value);
+      if (sliderVo) cur.vo = Number(sliderVo.value);
+      saveTvk(cur);
       applyTvk();
-      if (valSize) valSize.textContent = `${tvk.size}%`;
-      if (valWeight) valWeight.textContent = `${tvk.weight}`;
-      if (valGap) valGap.textContent = `${tvk.gap}px`;
-      if (valSpeed) valSpeed.textContent = `${tvk.speed}ms`;
+      syncTvkUI();
     };
 
-    [selFont, sliderSize, sliderWeight, sliderGap, selAnim, sliderSpeed].forEach(input => {
-      if (!input) return;
-      input.addEventListener('input', onTvkInput);
-      input.addEventListener('change', onTvkInput);
+    [sliderSize, sliderWeight, sliderGap, sliderSpeed, sliderVo].forEach(s => {
+      if (!s) return;
+      s.addEventListener('input', onRangeInput);
+      s.addEventListener('change', onRangeInput);
     });
 
-    const btnTvkVis = document.getElementById('btn-tvk-visualizer');
-    if (btnTvkVis) {
-      btnTvkVis.addEventListener('click', () => {
-        const cur = localStorage.getItem('riff_tvk_visualizer') !== 'false';
-        updateTvkVisualizerSetting(!cur);
-      });
-    }
-    const btnTvkVisLyrics = document.getElementById('btn-tvk-visualizer-lyrics');
-    if (btnTvkVisLyrics) {
-      btnTvkVisLyrics.addEventListener('click', () => {
-        const cur = localStorage.getItem('riff_tvk_visualizer_lyrics') === 'true';
-        updateTvkVisualizerLyricsSetting(!cur);
+    if (btnV1) {
+      btnV1.addEventListener('click', () => {
+        const cur = getTvk();
+        cur.v1 = !cur.v1;
+        saveTvk(cur);
+        applyTvk();
+        syncTvkUI();
       });
     }
 
-    const sliderTvkVisOpacity = document.getElementById('tvk-vis-opacity');
-    if (sliderTvkVisOpacity) {
-      const onOpInput = (e) => {
-        updateTvkVisualizerOpacity(e.target.value);
-      };
-      sliderTvkVisOpacity.addEventListener('input', onOpInput);
-      sliderTvkVisOpacity.addEventListener('change', onOpInput);
+    if (btnV2) {
+      btnV2.addEventListener('click', () => {
+        const cur = getTvk();
+        cur.v2 = !cur.v2;
+        saveTvk(cur);
+        applyTvk();
+        syncTvkUI();
+      });
     }
+
     if (btnReset) {
       btnReset.addEventListener('click', () => {
         saveTvk(TVK_DEFAULTS);
-        updateTvkVisualizerSetting(true);
-        updateTvkVisualizerLyricsSetting(false);
-        updateTvkVisualizerOpacity(85);
         applyTvk();
         syncTvkUI();
       });
@@ -12368,31 +12351,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.electronAPI.checkForUpdates();
       }
 
-      if (window.RIZE_UPDATE_URL) {
-        fetch(window.RIZE_UPDATE_URL)
-          .then(r => r.json())
-          .then(release => {
-            const latest = (release.tag_name || release.name || '').replace(/^v/, '');
-            const isNewer = latest && latest.localeCompare(currentAppVersion, undefined, { numeric: true }) > 0;
-            if (isNewer) {
-              availableInfo = {
-                version: latest,
-                changelog: release.body || 'Новые иконки приложения, улучшенное автообновление и медиатека'
-              };
-              showBanner(`Доступно обновление ${latest}`, 'Обновить');
-              showToast(`🔔 Найдено обновление RIZE ${latest}! Нажмите «Обновить» в шапке`);
-            } else if (force) {
-              hideBanner();
-              showToast(`Вы используете актуальную версию RIZE ${currentAppVersion}`);
-            }
-          })
-          .catch(() => {
-            if (force) hideBanner();
-          });
-      } else if (force) {
-        hideBanner();
-        showToast(`Вы используете актуальную версию RIZE ${currentAppVersion}`);
-      }
+      fetch('https://api.github.com/repos/exieeez/RIZE/releases/latest?t=' + Date.now())
+        .then(r => r.json())
+        .then(release => {
+          const latest = (release.tag_name || release.name || '').replace(/^v/, '');
+          const isNewer = latest && latest.localeCompare(currentAppVersion, undefined, { numeric: true }) > 0;
+          if (isNewer) {
+            availableInfo = {
+              version: latest,
+              changelog: release.body || 'Новые иконки приложения, улучшенное автообновление и медиатека'
+            };
+            showBanner(`Доступно обновление ${latest}`, 'Обновить');
+            showToast(`🔔 Найдено обновление RIZE ${latest}! Нажмите «Обновить» в шапке`);
+          } else if (force) {
+            hideBanner();
+            showToast(`Вы используете актуальную версию RIZE ${currentAppVersion}`);
+          }
+        })
         .catch(() => {
           if (force) {
             hideBanner();

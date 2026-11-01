@@ -2475,223 +2475,128 @@
   </div>
 
   <div class="tv-karaoke hidden" id="tv-karaoke">
+    <div class="bg" id="tvk-ambient-bg"><i></i><i></i><i></i></div>
     <div class="tv-bg" id="tv-bg">
       <div class="tv-bg-layer active" id="tv-bg-layer-a"></div>
       <div class="tv-bg-layer" id="tv-bg-layer-b"></div>
     </div>
-    <button class="tv-karaoke-close" id="btn-tvk-lyrics" title="Текст песни (текст / плеер)" aria-label="Текст песни" data-i18n-title="tvk.lyricsBtn" data-i18n-aria="tvk.lyricsBtn">
+    <button class="fs lyrics-btn tv-karaoke-close" id="btn-tvk-lyrics" title="Текст песни (текст / плеер)" aria-label="Текст песни" data-i18n-title="tvk.lyricsBtn" data-i18n-aria="tvk.lyricsBtn">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
         <line x1="8" y1="9" x2="16" y2="9"></line>
         <line x1="8" y1="13" x2="14" y2="13"></line>
       </svg>
     </button>
-    <button class="tv-karaoke-close" id="btn-tvk-settings" title="Customize lyrics" aria-label="Customize lyrics" data-i18n-title="tvk.customize" data-i18n-aria="tvk.customize">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3"></circle>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+    <button class="fs gear tv-karaoke-close" id="btn-tvk-settings" title="Customize lyrics" aria-label="Customize lyrics" data-i18n-title="tvk.customize" data-i18n-aria="tvk.customize">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>
       </svg>
     </button>
-    <button class="tv-karaoke-close" id="btn-close-tv-karaoke" title="Close (Esc)" aria-label="Close">
+    <button class="fs expand tv-karaoke-close" id="btn-tvk-fs" title="Во весь экран" aria-label="Во весь экран">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M5 5h5v2H7v3H5V5zm9 0h5v5h-2V7h-3V5zM5 14h2v3h3v2H5v-5zm12 0h2v3h-5v-2h3v-3z"/>
+      </svg>
+    </button>
+    <button class="fs close tv-karaoke-close" id="btn-close-tv-karaoke" title="Close (Esc)" aria-label="Close">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <line x1="18" y1="6" x2="6" y2="18"></line>
         <line x1="6" y1="6" x2="18" y2="18"></line>
       </svg>
     </button>
-    <div class="tvk-panel" id="tvk-panel">
-      <div class="tvk-row">
-        <label class="tvk-label" data-i18n="tvk.font">Font</label>
-        <select class="pill-select" id="tvk-font" style="display:none">
-          <option value="inherit">Default</option>
-          <option value="-apple-system, BlinkMacSystemFont, &quot;SF Pro Display&quot;, &quot;SF Pro Text&quot;, &quot;Helvetica Neue&quot;, sans-serif">SF Pro</option>
-          <option value="Georgia, 'Times New Roman', serif">Serif</option>
-          <option value="ui-rounded, 'Nunito', system-ui, sans-serif">Rounded</option>
-          <option value="ui-monospace, 'JetBrains Mono', monospace">Mono</option>
-          <option value="'Arial Narrow', 'Roboto Condensed', sans-serif">Condensed</option>
-        </select>
-        <div class="m3-dropdown" id="tvk-font-dropdown">
-          <button class="m3-dropdown-trigger" id="tvk-font-trigger" type="button">
-            <span class="m3-dropdown-label" id="tvk-font-label">Default</span>
-            <svg class="m3-dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </button>
-          <div class="m3-dropdown-menu" id="tvk-font-menu">
-            <button class="m3-dropdown-option selected" data-value="inherit" type="button">Default</button>
-            <button class="m3-dropdown-option" data-value="-apple-system, BlinkMacSystemFont, &quot;SF Pro Display&quot;, &quot;SF Pro Text&quot;, &quot;Helvetica Neue&quot;, sans-serif" type="button">SF Pro</button>
-            <button class="m3-dropdown-option" data-value="Georgia, 'Times New Roman', serif" type="button">Serif</button>
-            <button class="m3-dropdown-option" data-value="ui-rounded, 'Nunito', system-ui, sans-serif" type="button">Rounded</button>
-            <button class="m3-dropdown-option" data-value="ui-monospace, 'JetBrains Mono', monospace" type="button">Mono</button>
-            <button class="m3-dropdown-option" data-value="'Arial Narrow', 'Roboto Condensed', sans-serif" type="button">Condensed</button>
-          </div>
-        </div>
+    <div class="pn tvk-panel" id="tvk-panel">
+      <div class="r"><span>Шрифт</span></div>
+      <select id="tvk-font" class="pill-select">
+        <option value="inherit">Default</option>
+        <option value="Georgia, serif">Serif</option>
+        <option value="'Roboto Mono', ui-monospace, monospace">Mono</option>
+        <option value="ui-rounded, Nunito, system-ui, sans-serif">Rounded</option>
+      </select>
+      <div class="r"><span>Выравнивание</span></div>
+      <div class="seg" id="tvk-sa">
+        <button type="button" data-v="left" aria-label="По левому краю"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm0 4h12v2H3zm0 4h18v2H3zm0 4h12v2H3z"/></svg></button>
+        <button type="button" data-v="center" class="on active" aria-label="По центру"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm3 4h12v2H6zm-3 4h18v2H3zm3 4h12v2H6z"/></svg></button>
+        <button type="button" data-v="right" aria-label="По правому краю"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm6 4h12v2H9zm-6 4h18v2H3zm6 4h12v2H9z"/></svg></button>
       </div>
-      <div class="tvk-row">
-        <span class="tvk-label" data-i18n="tvk.alignment">Alignment</span>
-        <div class="tvk-pill-group" id="tvk-align-group">
-          <button type="button" class="tvk-pill-btn" data-value="left" title="Align left" aria-label="Align left" data-i18n-title="tvk.alignLeft" data-i18n-aria="tvk.alignLeft">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="17" y1="10" x2="3" y2="10"></line>
-              <line x1="21" y1="6" x2="3" y2="6"></line>
-              <line x1="21" y1="14" x2="3" y2="14"></line>
-              <line x1="17" y1="18" x2="3" y2="18"></line>
-            </svg>
-          </button>
-          <button type="button" class="tvk-pill-btn active" data-value="center" title="Align center" aria-label="Align center" data-i18n-title="tvk.alignCenter" data-i18n-aria="tvk.alignCenter">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="10" x2="6" y2="10"></line>
-              <line x1="21" y1="6" x2="3" y2="6"></line>
-              <line x1="21" y1="14" x2="3" y2="14"></line>
-              <line x1="18" y1="18" x2="6" y2="18"></line>
-            </svg>
-          </button>
-          <button type="button" class="tvk-pill-btn" data-value="right" title="Align right" aria-label="Align right" data-i18n-title="tvk.alignRight" data-i18n-aria="tvk.alignRight">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="21" y1="10" x2="7" y2="10"></line>
-              <line x1="21" y1="6" x2="3" y2="6"></line>
-              <line x1="21" y1="14" x2="3" y2="14"></line>
-              <line x1="21" y1="18" x2="7" y2="18"></line>
-            </svg>
-          </button>
-        </div>
+      <div class="r"><span>Размер</span><b id="val-tvk-size">100%</b></div>
+      <input class="slim pill-range" type="range" id="tvk-size" min="50" max="150" step="5" value="100">
+      <div class="r"><span>Жирность</span><b id="val-tvk-weight">500</b></div>
+      <input class="slim pill-range" type="range" id="tvk-weight" min="300" max="900" step="100" value="500">
+      <div class="r"><span>Межстрочный интервал</span><b id="val-tvk-gap">12px</b></div>
+      <input class="slim pill-range" type="range" id="tvk-gap" min="4" max="32" step="1" value="12">
+      <div class="r"><span>Анимация</span></div>
+      <div class="seg" id="tvk-sn">
+        <button type="button" data-v="smooth" class="on active">Smooth</button>
+        <button type="button" data-v="slide">Slide</button>
+        <button type="button" data-v="fade">Fade</button>
+        <button type="button" data-v="pop">Pop</button>
+        <button type="button" data-v="none">None</button>
       </div>
-      <div class="tvk-row">
-        <div class="tvk-row-header">
-          <span class="tvk-label" data-i18n="tvk.size">Size</span>
-          <span class="tvk-val" id="val-tvk-size">100%</span>
-        </div>
-        <input type="range" class="pill-range" id="tvk-size" min="60" max="160" step="5" value="100">
-      </div>
-      <div class="tvk-row">
-        <div class="tvk-row-header">
-          <span class="tvk-label" data-i18n="tvk.weight">Weight</span>
-          <span class="tvk-val" id="val-tvk-weight">700</span>
-        </div>
-        <input type="range" class="pill-range" id="tvk-weight" min="400" max="900" step="100" value="700">
-      </div>
-      <div class="tvk-row">
-        <div class="tvk-row-header">
-          <span class="tvk-label" data-i18n="tvk.lineSpacing">Line spacing</span>
-          <span class="tvk-val" id="val-tvk-gap">16px</span>
-        </div>
-        <input type="range" class="pill-range" id="tvk-gap" min="4" max="40" step="1" value="16">
-      </div>
-      <div class="tvk-row">
-        <span class="tvk-label" data-i18n="tvk.animation">Animation</span>
-        <select class="pill-select" id="tvk-anim" style="display:none">
-          <option value="smooth">Smooth</option>
-          <option value="slide">Slide</option>
-          <option value="fade">Fade</option>
-          <option value="pop">Pop</option>
-          <option value="none">None</option>
-        </select>
-        <div class="tvk-pill-group" id="tvk-anim-group">
-          <button type="button" class="tvk-pill-btn" data-value="smooth">Smooth</button>
-          <button type="button" class="tvk-pill-btn active" data-value="slide">Slide</button>
-          <button type="button" class="tvk-pill-btn" data-value="fade">Fade</button>
-          <button type="button" class="tvk-pill-btn" data-value="pop">Pop</button>
-          <button type="button" class="tvk-pill-btn" data-value="none">None</button>
-        </div>
-      </div>
-      <div class="tvk-row">
-        <div class="tvk-row-header">
-          <span class="tvk-label" data-i18n="tvk.animSpeed">Animation speed</span>
-          <span class="tvk-val" id="val-tvk-speed">900ms</span>
-        </div>
-        <input type="range" class="pill-range" id="tvk-speed" min="150" max="900" step="25" value="900">
-      </div>
-      <div class="tvk-row tvk-row-toggle">
-        <span class="tvk-label" data-i18n="tvk.visNoLyrics">No-lyrics visualizer</span>
-        <button type="button" class="effect-switch-btn active" id="btn-tvk-visualizer"><span class="thumb"></span></button>
-      </div>
-      <div class="tvk-row tvk-row-toggle">
-        <span class="tvk-label" data-i18n="tvk.visWithLyrics">Visualizer with lyrics</span>
-        <button type="button" class="effect-switch-btn" id="btn-tvk-visualizer-lyrics"><span class="thumb"></span></button>
-      </div>
-      <div class="tvk-row">
-        <div class="tvk-row-header">
-          <span class="tvk-label" data-i18n="tvk.visOpacity">Visualizer opacity</span>
-          <span class="tvk-val" id="val-tvk-vis-opacity">85%</span>
-        </div>
-        <input type="range" class="pill-range" id="tvk-vis-opacity" min="10" max="100" step="5" value="85">
-      </div>
-      <div class="tvk-actions">
-        <button type="button" id="btn-tvk-reset" data-i18n="btn.reset">Reset</button>
-      </div>
+      <div class="r"><span>Скорость анимации</span><b id="val-tvk-speed">500ms</b></div>
+      <input class="slim pill-range" type="range" id="tvk-speed" min="0" max="1500" step="50" value="500">
+      <div class="r"><span>Градиентный фон</span><button type="button" class="sw on" id="tvk-v1" aria-label="Фон"></button></div>
+      <div class="r"><span>Свечение текста</span><button type="button" class="sw" id="tvk-v2" aria-label="Свечение"></button></div>
+      <div class="r"><span>Яркость фона</span><b id="val-tvk-vis-opacity">85%</b></div>
+      <input class="slim pill-range" type="range" id="tvk-vis-opacity" min="20" max="100" step="1" value="85">
+      <button type="button" class="rst" id="btn-tvk-reset" data-i18n="btn.reset">Сбросить</button>
     </div>
-    <div class="tv-karaoke-layout">
-      <div class="tv-side">
-        <div class="tv-cover-container" id="tv-cover-container">
-          <img class="tv-cover" id="tv-cover" src="" alt="">
-          <div class="tv-cover-fallback hidden" id="tv-cover-fallback">
-            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 18V5l12-2v13"></path>
-              <circle cx="6" cy="18" r="3"></circle>
-              <circle cx="18" cy="16" r="3"></circle>
-            </svg>
+    <div class="tv-karaoke-layout app">
+      <div class="tv-side card">
+        <div class="head">
+          <div class="tv-cover-container cover" id="tv-cover-container">
+            <img class="tv-cover" id="tv-cover" src="" alt="">
+            <div class="tv-cover-fallback hidden" id="tv-cover-fallback">
+              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 18V5l12-2v13"></path>
+                <circle cx="6" cy="18" r="3"></circle>
+                <circle cx="18" cy="16" r="3"></circle>
+              </svg>
+            </div>
+          </div>
+          <div class="tv-karaoke-meta meta" id="tv-karaoke-meta">
+            <h1 class="tv-karaoke-title" id="tv-karaoke-title"></h1>
+            <p class="tv-karaoke-artist" id="tv-karaoke-artist"></p>
           </div>
         </div>
-        <div class="tv-karaoke-meta" id="tv-karaoke-meta">
-          <div class="tv-karaoke-title" id="tv-karaoke-title"></div>
-          <div class="tv-karaoke-artist" id="tv-karaoke-artist"></div>
-        </div>
-        <div class="tv-lyrics-visualizer hidden" id="tv-lyrics-visualizer">
-          <div class="lyrics-vis-wave" id="tv-lyrics-vis-wave">
-            <span></span><span></span><span></span><span></span><span></span>
-          </div>
-          <div class="lyrics-vis-content">
-            <div class="lyrics-vis-current" id="tv-lyrics-vis-current" data-i18n="tvk.lyricsTitle">Текст песни</div>
-            <div class="lyrics-vis-next" id="tv-lyrics-vis-next"></div>
-          </div>
-        </div>
-        <div class="tvk-output" id="tvk-output" title="Audio output device" data-i18n-title="tvk.audioOutput">
-          <svg class="tvk-headset-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-          <span id="tvk-output-name">Default</span>
-          <div class="tvk-battery hidden" id="tvk-battery" title="Battery level" data-i18n-title="tvk.battery">
-            <svg class="tvk-battery-icon" width="13" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="1.5" width="6" height="2" rx="1" fill="currentColor" stroke="none"></rect>
-              <rect x="5" y="4" width="14" height="18" rx="2.5" fill="none"></rect>
-              <rect id="tvk-battery-level" x="8" y="7" width="8" height="12" rx="1" fill="currentColor" stroke="none"></rect>
-            </svg>
-            <span id="tvk-battery-pct">100%</span>
-          </div>
-        </div>
-        <div class="tvk-controls" id="tvk-controls">
-          <button class="control-btn" id="btn-tvk-prev" title="Previous" aria-label="Previous" data-i18n-title="player.prev" data-i18n-aria="player.prev">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5" stroke="currentColor" stroke-width="2.5"></line></svg>
+        <div class="tvk-controls ctrl" id="tvk-controls">
+          <button class="control-btn tonal" id="btn-tvk-prev" title="Previous" aria-label="Previous" data-i18n-title="player.prev" data-i18n-aria="player.prev">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 18V6z"/></svg>
           </button>
           <div class="play-pause-wrapper">
-            <button class="btn-play-pause" id="btn-tvk-play" title="Play or pause" aria-label="Play or pause" data-i18n-title="player.playPause" data-i18n-aria="player.playPause">
-              <svg id="tvk-play-icon" class="play-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 5 18 12 7 19"></polygon></svg>
-              <svg id="tvk-pause-icon" class="pause-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
+            <button class="btn-play-pause play" id="btn-tvk-play" title="Play or pause" aria-label="Play or pause" data-i18n-title="player.playPause" data-i18n-aria="player.playPause">
+              <svg id="tvk-play-icon" class="play-icon" viewBox="0 0 24 24"><polygon points="7 5 18 12 7 19"></polygon></svg>
+              <svg id="tvk-pause-icon" class="pause-icon hidden" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
               <svg id="tvk-play-spinner" class="play-spinner hidden m3-circular-progress" viewBox="0 0 48 48" style="width: 26px; height: 26px; position: absolute; margin: auto; inset: 0;"><circle class="m3-spinner-track" cx="24" cy="24" r="18" fill="none" stroke-width="4"></circle><circle class="m3-spinner-head" cx="24" cy="24" r="18" fill="none" stroke-width="4"></circle></svg>
             </button>
           </div>
-          <button class="control-btn" id="btn-tvk-next" title="Next" aria-label="Next" data-i18n-title="player.next" data-i18n-aria="player.next">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2.5"></line></svg>
+          <button class="control-btn tonal" id="btn-tvk-next" title="Next" aria-label="Next" data-i18n-title="player.next" data-i18n-aria="player.next">
+            <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
           </button>
         </div>
         <div class="tvk-timeline-bar" id="tvk-timeline-bar">
-          <span class="tvk-time-label" id="tvk-time-current">0:00</span>
           <div class="tvk-scrubber-track-container" id="tvk-scrubber-track" title="Seek position" data-i18n-title="player.seek">
+            <input type="range" id="tvk-seek" min="0" max="100" step="0.1" value="0" aria-label="Перемотка">
             <div class="tvk-scrubber-rail">
               <div class="tvk-scrubber-fill" id="tvk-scrubber-fill"></div>
             </div>
             <div class="tvk-scrubber-thumb" id="tvk-scrubber-thumb"></div>
           </div>
-          <span class="tvk-time-label" id="tvk-time-duration">0:00</span>
-        </div>
-        <div class="tvk-volume-bar" id="tvk-volume-bar">
-          <button class="tvk-icon-btn" id="btn-tvk-volume-mute" title="Mute or unmute" aria-label="Mute or unmute" data-i18n-title="player.mute" data-i18n-aria="player.mute">
-            <svg id="tvk-volume-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
-            <svg id="tvk-volume-muted-icon" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
-          </button>
-          <div class="tvk-volume-slider-wrapper">
-            <input type="range" class="tvk-volume-range" id="tvk-volume-slider" min="0" max="1" step="0.01" value="0.85" aria-label="Fullscreen volume" data-i18n-aria="player.volume">
+          <div class="t">
+            <span class="tvk-time-label" id="tvk-time-current">0:00</span>
+            <span class="tvk-time-label" id="tvk-time-duration">0:00</span>
           </div>
         </div>
+        <div class="tvk-volume-bar vol" id="tvk-volume-bar">
+          <button class="tvk-icon-btn" id="btn-tvk-volume-mute" title="Mute or unmute" aria-label="Mute or unmute" data-i18n-title="player.mute" data-i18n-aria="player.mute">
+            <svg id="tvk-volume-icon" viewBox="0 0 24 24"><path d="M5 9v6h4l5 4V5L9 9H5z"/></svg>
+            <svg id="tvk-volume-muted-icon" class="hidden" viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+          </button>
+          <input class="slim tvk-volume-range" type="range" id="tvk-volume-slider" min="0" max="1" step="0.01" value="0.85" aria-label="Fullscreen volume" data-i18n-aria="player.volume">
+          <svg viewBox="0 0 24 24" style="width: 22px; height: 22px; flex: none; fill: currentColor;"><path d="M3 9v6h4l5 4V5L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1c2.9.9 5 3.5 5 6.7s-2.1 5.8-5 6.7v2.1c4-.9 7-4.5 7-8.8s-3-7.9-7-8.8z"/></svg>
+        </div>
       </div>
-      <div class="tv-karaoke-content" id="tv-karaoke-content"></div>
+      <div class="tv-karaoke-content lyrics" id="tv-karaoke-content"></div>
     </div>
-    <div class="tvk-visualizer" id="tvk-visualizer">
+    <div class="tvk-visualizer" id="tvk-visualizer" style="display:none !important;">
       <canvas id="tvk-visualizer-canvas"></canvas>
     </div>
   </div>
@@ -2887,8 +2792,8 @@
                         <span id="profile-fav-track-artist">ONDA ANDAR</span>
                         <div id="profile-fav-track-album" style="display:none;"></div>
                       </div>
-                      <button class="play" id="profile-fav-track-play-btn" title="Слушать" aria-label="Играть" type="button">
-                        <svg viewBox="0 0 24 24"><polygon points="7 5 18 12 7 19"></polygon></svg>
+                      <button class="m3p-fav-play-btn" id="profile-fav-track-play-btn" title="Слушать" type="button">
+                        <svg viewBox="0 0 24 24" style="transform: translateX(1px);"><polygon points="7 5 18 12 7 19"></polygon></svg>
                       </button>
                     </div>
                     <div class="m3p-pl-empty" id="profile-fav-track-empty" style="display: none !important;">Любимый трек не выбран.<br>Выберите его в режиме редактирования.</div>
