@@ -17,6 +17,7 @@ const {
   scImportPlaylist,
   transliterateCyrillic,
   YT_UA,
+  PERSISTENT_DIR,
 } = require('./utils.js');
 
 const { spawn } = require('child_process');
@@ -47,6 +48,124 @@ const proxyHttpAgent = new http.Agent({
 
 const lyricsMemCache = new Map();
 const LYRICS_CACHE_TTL = 24 * 60 * 60 * 1000;
+
+// --- OFFLINE STORAGE ---
+// Треки, скачанные «для прослушивания офлайн», лежат внутри данных приложения,
+// а не в папке загрузок пользователя: так их видит только плеер.
+const OFFLINE_DIR = path.join(PERSISTENT_DIR, 'offline');
+const OFFLINE_INDEX_FILE = path.join(OFFLINE_DIR, 'index.json');
+
+function ensureOfflineDir() {
+  fs.mkdirSync(OFFLINE_DIR, { recursive: true });
+  return OFFLINE_DIR;
+}
+
+function offlineEntryKey(trackId, title, artist) {
+  const raw = String(trackId || '').trim() || `${artist || ''} - ${title || ''}`;
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || `track-${Date.now()}`;
+}
+
+function loadOfflineIndex() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(OFFLINE_INDEX_FILE, 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveOfflineIndex(index) {
+  try {
+    ensureOfflineDir();
+    fs.writeFileSync(OFFLINE_INDEX_FILE, JSON.stringify(index, null, 2));
+  } catch (e) {
+    console.warn('[offline] Could not save index:', e.message);
+  }
+}
+
+// Клиент присылает id то как yt_xxx, то как yt-xxx, то как чистые 11 символов.
+function offlineKeyVariants(trackId) {
+  const raw = String(trackId || '').trim();
+  const bare = raw.replace(/^yt[-_]/, '');
+  const list = [];
+  for (const candidate of [raw, bare, `yt_${bare}`, `yt-${bare}`]) {
+    const key = offlineEntryKey(candidate, '', '');
+    if (key && !list.includes(key)) list.push(key);
+  }
+  return list;
+}
+
+function resolveOfflineFile(trackId) {
+  if (!trackId) return null;
+  const index = loadOfflineIndex();
+  let key = null;
+  for (const candidate of offlineKeyVariants(trackId)) {
+    if (index[candidate] && index[candidate].file) {
+      key = candidate;
+      break;
+    }
+  }
+  if (!key) return null;
+  const entry = index[key];
+  if (!entry || !entry.file) return null;
+  const full = path.join(OFFLINE_DIR, entry.file);
+  const relative = path.relative(OFFLINE_DIR, full);
+  if (relative.startsWith('..') || path.isAbsolute(relative) || !fs.existsSync(full)) {
+    delete index[key];
+    saveOfflineIndex(index);
+    return null;
+  }
+  return { key, entry, index, filePath: full };
+}
+
+function audioMimeForExt(ext) {
+  switch (String(ext || '').toLowerCase()) {
+    case '.flac': return 'audio/flac';
+    case '.wav': return 'audio/wav';
+    case '.m4a':
+    case '.aac': return 'audio/mp4';
+    case '.opus':
+    case '.ogg': return 'audio/ogg';
+    default: return 'audio/mpeg';
+  }
+}
+
+function sanitizeFilename(name, fallbackExt) {
+  const cleaned = String(name || 'Track').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim() || 'Track';
+  const ext = String(fallbackExt || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  return ext && !cleaned.toLowerCase().endsWith(`.${ext}`) ? `${cleaned}.${ext}` : cleaned;
+}
+
+// Папку для сохранения можно попросить только со своего устройства:
+// сервер слушает весь LAN-интерфейс, поэтому удалённый клиент не должен
+// получать возможность писать файлы в произвольный путь.
+function isLoopbackRequest(req) {
+  const addr = String((req.socket && req.socket.remoteAddress) || '');
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function resolveRequestedDir(rawDir) {
+  const dir = String(rawDir || '').trim();
+  if (!dir || dir.includes('\0')) return null;
+  if (!path.isAbsolute(dir)) return null;
+  return path.normalize(dir);
+}
+
+function saveBufferToFolder(buffer, dir, filename) {
+  fs.mkdirSync(dir, { recursive: true });
+  const targetPath = path.join(dir, filename);
+  fs.writeFileSync(targetPath, buffer);
+  return targetPath;
+}
+
+function registerOfflineTrack(trackId, meta) {
+  const index = loadOfflineIndex();
+  const normalizedId = String(trackId || '').trim().replace(/^yt[-_]/, '');
+  const key = offlineEntryKey(normalizedId, meta.title, meta.artist);
+  index[key] = { ...meta, id: normalizedId || key, savedAt: Date.now() };
+  saveOfflineIndex(index);
+  return key;
+}
 
 async function translateTexts(texts, targetLang = 'ru') {
   if (!Array.isArray(texts) || texts.length === 0) return [];
@@ -795,9 +914,17 @@ async function getDeezerArtistData(name) {
       const pExtractedArtist = primaryArtist(extractedArtist);
       const pCleanArtist = primaryArtist(cleanArtist);
 
+      const matchTitle = (r, target) => {
+        if (!r || !target) return false;
+        const nt = normStr(r.trackName || r.name || '');
+        const tg = normStr(target);
+        if (!nt || !tg) return false;
+        return nt === tg || nt.includes(tg) || tg.includes(nt);
+      };
+
       let plainFallback = null;
       const savePlain = d => {
-        if (!plainFallback && d && typeof d === 'object' && d.plainLyrics && d.plainLyrics.trim().length > 0) {
+        if (!plainFallback && d && typeof d === 'object' && d.plainLyrics && d.plainLyrics.trim().length > 0 && matchTitle(d, searchTrack)) {
           plainFallback = {
             success: true,
             lyrics: d.plainLyrics,
@@ -864,7 +991,7 @@ async function getDeezerArtistData(name) {
         const url3 = `https://lrclib.net/api/search?track_name=${encodeURIComponent(searchTrack)}${searchArtist ? '&artist_name=' + encodeURIComponent(searchArtist) : ''}`;
         const res3 = await httpGet(url3, 6000);
         if (Array.isArray(res3) && res3.length > 0) {
-          const syncedMatch = res3.find(r => r && r.syncedLyrics && r.syncedLyrics.trim().length > 0);
+          const syncedMatch = res3.find(r => r && r.syncedLyrics && r.syncedLyrics.trim().length > 0 && matchTitle(r, searchTrack));
           if (syncedMatch) {
             sendSynced(syncedMatch);
             return true;
@@ -877,7 +1004,7 @@ async function getDeezerArtistData(name) {
         }
       }
 
-      // Attempt 4: Search query (prioritizing synced results)
+      // Attempt 4: Search query (prioritizing synced results with matching title)
       const primaryQuery = (pExtractedArtist && extractedTitle)
         ? `${pExtractedArtist} ${extractedTitle}`
         : ((pCleanArtist && cleanTrack) ? `${pCleanArtist} ${cleanTrack}` : searchTrack);
@@ -886,7 +1013,7 @@ async function getDeezerArtistData(name) {
         const urlQ = `https://lrclib.net/api/search?q=${encodeURIComponent(primaryQuery)}`;
         const resQ = await httpGet(urlQ, 6000);
         if (Array.isArray(resQ) && resQ.length > 0) {
-          const syncedMatchQ = resQ.find(r => r && r.syncedLyrics && r.syncedLyrics.trim().length > 0);
+          const syncedMatchQ = resQ.find(r => r && r.syncedLyrics && r.syncedLyrics.trim().length > 0 && matchTitle(r, searchTrack));
           if (syncedMatchQ) {
             sendSynced(syncedMatchQ);
             return true;
@@ -1893,6 +2020,173 @@ async function getDeezerArtistData(name) {
     return true;
   }
 
+  // --- OFFLINE LIBRARY (треки для прослушивания без интернета) ---
+  if (u.pathname === '/api/offline-library' && req.method === 'GET') {
+    const index = loadOfflineIndex();
+    const tracks = [];
+    let totalBytes = 0;
+    let changed = false;
+    for (const key of Object.keys(index)) {
+      const entry = index[key] || {};
+      const full = path.join(OFFLINE_DIR, entry.file || '');
+      let size = 0;
+      try {
+        size = fs.statSync(full).size;
+      } catch (e) {
+        delete index[key];
+        changed = true;
+        continue;
+      }
+      totalBytes += size;
+      tracks.push({
+        id: entry.id || key,
+        title: entry.title || '',
+        artist: entry.artist || '',
+        format: entry.format || 'mp3',
+        size,
+        savedAt: entry.savedAt || 0,
+      });
+    }
+    if (changed) saveOfflineIndex(index);
+    sendJson(res, 200, { success: true, count: tracks.length, totalBytes, tracks });
+    return true;
+  }
+
+  if (u.pathname === '/api/check-cache' && req.method === 'GET') {
+    const id = u.searchParams.get('id') || '';
+    const found = id ? resolveOfflineFile(id) : null;
+    sendJson(res, 200, {
+      success: true,
+      cached: !!found,
+      format: found ? found.entry.format || 'mp3' : null,
+      size: found ? found.entry.size || 0 : 0,
+    });
+    return true;
+  }
+
+  if (u.pathname === '/api/local-track' && req.method === 'GET') {
+    const id = u.searchParams.get('id') || '';
+    const found = id ? resolveOfflineFile(id) : null;
+    if (!found) {
+      sendJson(res, 404, { error: 'Track is not saved for offline listening' });
+      return true;
+    }
+    const stat = fs.statSync(found.filePath);
+    const total = stat.size;
+    const mime = audioMimeForExt(path.extname(found.filePath));
+    const rangeHeader = req.headers.range;
+    if (rangeHeader) {
+      const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
+      let start = match && match[1] ? parseInt(match[1], 10) : 0;
+      let end = match && match[2] ? parseInt(match[2], 10) : total - 1;
+      if (!Number.isFinite(start) || start < 0) start = 0;
+      if (!Number.isFinite(end) || end >= total) end = total - 1;
+      if (start > end) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return true;
+      }
+      res.writeHead(206, {
+        'Content-Type': mime,
+        'Content-Length': end - start + 1,
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-cache',
+      });
+      fs.createReadStream(found.filePath, { start, end }).pipe(res);
+      return true;
+    }
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'Content-Length': total,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-cache',
+    });
+    fs.createReadStream(found.filePath).pipe(res);
+    return true;
+  }
+
+  if (u.pathname === '/api/offline-delete' && req.method === 'POST') {
+    const id = u.searchParams.get('id') || '';
+    const found = id ? resolveOfflineFile(id) : null;
+    if (found) {
+      try { fs.unlinkSync(found.filePath); } catch (e) {}
+      delete found.index[found.key];
+      saveOfflineIndex(found.index);
+    }
+    sendJson(res, 200, { success: true, removed: !!found });
+    return true;
+  }
+
+  if (u.pathname === '/api/clear-offline-library' && req.method === 'POST') {
+    const index = loadOfflineIndex();
+    let removed = 0;
+    for (const key of Object.keys(index)) {
+      try {
+        fs.unlinkSync(path.join(OFFLINE_DIR, index[key].file || ''));
+        removed++;
+      } catch (e) {}
+    }
+    saveOfflineIndex({});
+    sendJson(res, 200, { success: true, removed });
+    return true;
+  }
+
+  // Готовый (обработанный в клиенте) аудиобуфер: офлайн-хранилище или выбранная папка.
+  if (u.pathname === '/api/save-audio' && req.method === 'POST') {
+    const title = u.searchParams.get('title')?.trim() || 'Track';
+    const artist = u.searchParams.get('artist')?.trim() || 'Unknown';
+    const format = (u.searchParams.get('format') || 'wav').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'wav';
+    const mode = (u.searchParams.get('mode') || 'offline').toLowerCase();
+    const requestedDir = u.searchParams.get('dir')?.trim() || '';
+    const trackId = u.searchParams.get('id')?.trim() || '';
+    let buffer;
+    try {
+      buffer = await new Promise((resolve, reject) => {
+        const chunks = [];
+        req.on('data', chunk => chunks.push(chunk));
+        req.on('end', () => resolve(Buffer.concat(chunks)));
+        req.on('error', reject);
+      });
+    } catch (e) {
+      sendJson(res, 400, { error: 'Could not read audio payload' });
+      return true;
+    }
+    if (!buffer || !buffer.length) {
+      sendJson(res, 400, { error: 'Empty audio payload' });
+      return true;
+    }
+    const filename = sanitizeFilename(`${artist} - ${title}`, format);
+    if (mode === 'folder') {
+      if (!isLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Saving to a custom folder is only allowed on this device' });
+        return true;
+      }
+      const dir = resolveRequestedDir(requestedDir);
+      if (!dir) {
+        sendJson(res, 400, { error: 'Choose a folder first' });
+        return true;
+      }
+      try {
+        const targetPath = saveBufferToFolder(buffer, dir, filename);
+        sendJson(res, 200, { success: true, saved: true, path: targetPath, filename, dir });
+      } catch (e) {
+        sendJson(res, 500, { error: 'Could not save the file: ' + e.message });
+      }
+      return true;
+    }
+    try {
+      ensureOfflineDir();
+      const storedName = `${offlineEntryKey(trackId, title, artist)}.${format}`;
+      fs.writeFileSync(path.join(OFFLINE_DIR, storedName), buffer);
+      registerOfflineTrack(trackId, { title, artist, format, file: storedName, size: buffer.length });
+      sendJson(res, 200, { success: true, offline: true, filename: storedName, size: buffer.length });
+    } catch (e) {
+      sendJson(res, 500, { error: 'Could not save offline copy: ' + e.message });
+    }
+    return true;
+  }
+
   // --- DOWNLOAD AUDIO TRACK (MP3 / FLAC) ---
   if (u.pathname === '/api/download') {
     const id = u.searchParams.get('id')?.trim() || '';
@@ -1953,13 +2247,45 @@ async function getDeezerArtistData(name) {
         });
       });
 
+      // «Скачать для прослушивания офлайн» — файл остаётся в данных приложения
+      const offlineId = id.replace(/^yt[-_]/, '');
+      const wantsOffline = (u.searchParams.get('mode') || '').toLowerCase() === 'offline'
+        || u.searchParams.get('offline') === '1';
+      if (wantsOffline) {
+        ensureOfflineDir();
+        const storedName = `${offlineEntryKey(offlineId, title, artist)}.${format}`;
+        const targetPath = path.join(OFFLINE_DIR, storedName);
+        fs.copyFileSync(tmpOut, targetPath);
+        try { fs.unlinkSync(tmpOut); } catch (e) {}
+        let size = 0;
+        try { size = fs.statSync(targetPath).size; } catch (e) {}
+        registerOfflineTrack(offlineId, { title, artist, format, file: storedName, size });
+        sendJson(res, 200, { success: true, offline: true, path: targetPath, filename: storedName, size });
+        return true;
+      }
+
       if (u.searchParams.get('save') === '1' || u.searchParams.get('direct') === '1') {
-        const downloadsDir = path.join(os.homedir(), 'Downloads');
+        let downloadsDir = path.join(os.homedir(), 'Downloads');
+        const requestedDir = u.searchParams.get('dir')?.trim() || '';
+        if (requestedDir) {
+          if (!isLoopbackRequest(req)) {
+            try { fs.unlinkSync(tmpOut); } catch (e) {}
+            sendJson(res, 403, { error: 'Saving to a custom folder is only allowed on this device' });
+            return true;
+          }
+          const dir = resolveRequestedDir(requestedDir);
+          if (!dir) {
+            try { fs.unlinkSync(tmpOut); } catch (e) {}
+            sendJson(res, 400, { error: 'Invalid folder path' });
+            return true;
+          }
+          downloadsDir = dir;
+        }
         if (!fs.existsSync(downloadsDir)) fs.mkdirSync(downloadsDir, { recursive: true });
         const targetPath = path.join(downloadsDir, filename);
         fs.copyFileSync(tmpOut, targetPath);
         try { fs.unlinkSync(tmpOut); } catch (e) {}
-        sendJson(res, 200, { success: true, saved: true, path: targetPath, filename });
+        sendJson(res, 200, { success: true, saved: true, path: targetPath, filename, dir: downloadsDir });
         return true;
       }
 

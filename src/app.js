@@ -54,6 +54,53 @@
 document.addEventListener('DOMContentLoaded', async () => {
   try { localStorage.removeItem('riff_stats'); } catch (e) {}
 
+  // --- Офлайн-копии (скачано «для прослушивания офлайн») ---
+  // Локальный файл приоритетнее сети — трек играет даже без интернета.
+  const offlineTrackIds = new Set();
+
+  function apiBaseUrl() {
+    try {
+      return `http://127.0.0.1:${state.serverPort}`;
+    } catch (e) {
+      return 'http://127.0.0.1:17217';
+    }
+  }
+
+  function syncOfflineTrackIds(tracks) {
+    if (!Array.isArray(tracks)) return;
+    offlineTrackIds.clear();
+    tracks.forEach(t => {
+      if (!t || !t.id) return;
+      const raw = String(t.id);
+      offlineTrackIds.add(raw);
+      const bare = raw.replace(/^yt[-_]/, '');
+      if (bare) offlineTrackIds.add(bare);
+    });
+  }
+
+  async function refreshOfflineTrackIds() {
+    try {
+      const res = await fetch(`${apiBaseUrl()}/api/offline-library`);
+      const data = await res.json();
+      if (data && data.success) syncOfflineTrackIds(data.tracks);
+    } catch (e) {}
+    return offlineTrackIds;
+  }
+
+  function offlineStreamUrlFor(trackId) {
+    if (!trackId) return null;
+    const raw = String(trackId);
+    const bare = raw.replace(/^yt[-_]/, '');
+    if (!offlineTrackIds.has(raw) && !offlineTrackIds.has(bare)) return null;
+    return `${apiBaseUrl()}/api/local-track?id=${encodeURIComponent(bare || raw)}`;
+  }
+
+  refreshOfflineTrackIds();
+
+  // --- Куда скачивать: в приложение (офлайн) или в папку на компьютере ---
+  let downloadDestination = localStorage.getItem('riff_download_destination') === 'folder' ? 'folder' : 'offline';
+  let downloadTargetDir = '';
+
   let isDraggingScrubber = false;
   let cacheRafId = 0;
 
@@ -444,12 +491,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     lyricsMode: 'word',
     uiScale: savedScale,
     activePresetId: soundPersistenceEnabled ? (localStorage.getItem('riff_active_preset') || 'p_default') : 'p_default',
-    themeMode: localStorage.getItem('riff_theme_mode') || 'dark',
-    paletteStyle: localStorage.getItem('riff_palette_style') || 'classic',
-    meshBrightness: parseInt(localStorage.getItem('riff_mesh_brightness') || '100', 10),
+    themeMode: localStorage.getItem('riff_theme_mode') || 'auto',
+    paletteStyle: 'classic',
+    meshBrightness: 100,
     themeAccent: localStorage.getItem('riff_theme_accent') || '#6750A4',
+    themeAccentAuto: localStorage.getItem('riff_theme_accent_auto') === '1',
     themeIntensity: parseInt(localStorage.getItem('riff_theme_intensity') || '0'),
-    themeBrightness: parseInt(localStorage.getItem('riff_theme_brightness') || '50'),
+    themeBrightness: 58,
     trEnabled: localStorage.getItem('riff_tr_enabled') === 'true',
     trLang: localStorage.getItem('riff_tr_lang') || 'en',
     trAuto: localStorage.getItem('riff_tr_auto') === 'true',
@@ -478,7 +526,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                           lastBroadcastStateKey: null,
                           syncTimeout: null,
                           scrubberDragTargetTime: undefined,
-                          riffFont: localStorage.getItem('riff_font') || 'google'
+                          riffFont: 'google'
   };
 
   function migrateAddedAt() {
@@ -681,47 +729,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Wire icon cards
-  document.querySelectorAll('.app-icon-card').forEach(card => {
-    card.addEventListener('click', () => {
-      const key = card.getAttribute('data-icon');
-      if (key) {
-        applyAppIcon(key);
-        const name = (APP_ICONS[key] && APP_ICONS[key].name) || key;
-        showToast(`Иконка изменена: ${name}`, 'success');
-      }
-    });
-  });
-
-  // Custom icon file upload
-  const btnCustomIcon = document.getElementById('btn-custom-app-icon');
-  const inputCustomIcon = document.getElementById('input-custom-app-icon');
-  if (btnCustomIcon && inputCustomIcon) {
-    btnCustomIcon.addEventListener('click', () => inputCustomIcon.click());
-    inputCustomIcon.addEventListener('change', () => {
-      const file = inputCustomIcon.files && inputCustomIcon.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const dataUrl = e.target.result;
-        if (dataUrl) {
-          applyAppIcon('custom', dataUrl);
-          showToast('Пользовательская иконка установлена!', 'success');
-        }
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
-  // Initial restore
-  const savedIcon = localStorage.getItem('votify_app_icon') || 'crimson';
-  if (savedIcon === 'custom') {
-    const customData = localStorage.getItem('votify_app_icon_custom');
-    if (customData) applyAppIcon('custom', customData);
-    else applyAppIcon('crimson');
-  } else {
-    applyAppIcon(savedIcon);
-  }
+  // Icon is fixed to the default Crimson variant; drop any previously stored choice
+  applyAppIcon('crimson');
+  localStorage.removeItem('votify_app_icon');
+  localStorage.removeItem('votify_app_icon_custom');
 
   window.applyAppIcon = applyAppIcon;
 
@@ -1577,9 +1588,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.body.classList.toggle('theme-light', mode === 'light');
     document.body.classList.toggle('theme-dark', mode === 'dark');
     document.body.classList.toggle('intensity-zero', state.themeIntensity < 8);
-    if (el.themeSwatches) {
-      el.themeSwatches.forEach(sw => sw.classList.toggle('active', !!(state.themeAccent && sw.dataset.color && sw.dataset.color.toLowerCase() === state.themeAccent.toLowerCase())));
-    }
+    syncAccentPicker();
     if (el.customColorInput) el.customColorInput.value = hexColor;
 
     const rgb = hexToRgb(hexColor);
@@ -1615,8 +1624,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function updateThemeFromState() {
+    const coverThumb = (state.currentTrack && (typeof getTrackThumbUrl === 'function' ? getTrackThumbUrl(state.currentTrack) : state.currentTrack.thumbnail)) || '';
     if (state.themeMode === 'auto') {
-      const coverThumb = (state.currentTrack && (typeof getTrackThumbUrl === 'function' ? getTrackThumbUrl(state.currentTrack) : state.currentTrack.thumbnail)) || '';
       if (coverThumb) {
         analyzeCover(coverThumb).then(analysis => {
           if (state.themeMode !== 'auto') return;
@@ -1636,6 +1645,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       } else {
         applyTheme(state.themeAccent, 'dark', state.themeIntensity, state.themeBrightness, null, true);
       }
+    } else if (state.themeAccentAuto && coverThumb) {
+      analyzeCover(coverThumb).then(analysis => {
+        if (!state.themeAccentAuto || state.themeMode === 'auto') return;
+        applyTheme(analysis.accent, state.themeMode, state.themeIntensity, state.themeBrightness, analysis.accent2, false);
+      });
     } else {
       applyTheme(state.themeAccent, state.themeMode, state.themeIntensity, state.themeBrightness, null, false);
     }
@@ -1643,6 +1657,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (el.themeModeBtns) {
       el.themeModeBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.themeMode === state.themeMode));
     }
+    syncAccentPicker();
+  }
+
+  function syncAccentPicker() {
+    if (el.themeSwatches) {
+      el.themeSwatches.forEach(sw => {
+        const isAutoSwatch = sw.dataset.color === 'auto';
+        const active = state.themeAccentAuto
+          ? isAutoSwatch
+          : !!(state.themeAccent && sw.dataset.color && sw.dataset.color !== 'auto' && sw.dataset.color.toLowerCase() === state.themeAccent.toLowerCase());
+        sw.classList.toggle('active', active);
+      });
+    }
+    const accentLabel = document.getElementById('settings-theme-color-label');
+    if (accentLabel) accentLabel.textContent = state.themeAccentAuto ? 'Auto' : 'Custom';
   }
 
   const el = {
@@ -1818,6 +1847,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                           btnDedupePlaylistLabel: document.getElementById('btn-dedupe-playlist-label'),
 
                           btnToggleHqAudio: document.getElementById('toggle-hq-audio'),
+                          btnToggleHqAudioMain: document.getElementById('toggle-hq-audio-main'),
                           hqEnhancerCard: document.querySelector('.hq-enhancer-card'),
                           hqPanelWrapper: document.getElementById('hq-panel-wrapper'),
                           hqEngineSelect: document.getElementById('hq-engine-select'),
@@ -1827,30 +1857,64 @@ document.addEventListener('DOMContentLoaded', async () => {
                           valHqAir: document.getElementById('val-hq-air'),
                           sliderHqBass: document.getElementById('slider-hq-bass'),
                           valHqBass: document.getElementById('val-hq-bass'),
+                          sliderHqVocalMain: document.getElementById('slider-hq-vocal-main'),
+                          valHqVocalMain: document.getElementById('val-hq-vocal-main'),
+                          sliderHqAirMain: document.getElementById('slider-hq-air-main'),
+                          valHqAirMain: document.getElementById('val-hq-air-main'),
+                          sliderHqBassMain: document.getElementById('slider-hq-bass-main'),
+                          valHqBassMain: document.getElementById('val-hq-bass-main'),
+                          toggleNormalize: document.getElementById('toggle-normalize'),
+                          toggleNormalizeMain: document.getElementById('toggle-normalize-main'),
+                          sliderCrossfadeMain: document.getElementById('slider-crossfade-main'),
+                          valCrossfadeMain: document.getElementById('val-crossfade-main'),
                           hqPresetChips: document.querySelectorAll('.hq-preset-chip'),
 
                           sliderSpeed: document.getElementById('slider-speed'),
                           valSpeed: document.getElementById('val-speed'),
+                          sliderSpeedMain: document.getElementById('slider-speed-main'),
+                          valSpeedMain: document.getElementById('val-speed-main'),
                           sliderSpeedPitch: document.getElementById('slider-speed-pitch'),
                           valSpeedPitch: document.getElementById('val-speed-pitch'),
                           sliderPitch: document.getElementById('slider-pitch'),
                           valPitch: document.getElementById('val-pitch'),
+                          sliderPitchMain: document.getElementById('slider-pitch-main'),
+                          valPitchMain: document.getElementById('val-pitch-main'),
+                          togglePreservePitch: document.getElementById('toggle-preserve-pitch'),
+                          togglePreservePitchMain: document.getElementById('toggle-preserve-pitch-main'),
                           sliderReverb: document.getElementById('slider-reverb'),
                           valReverb: document.getElementById('val-reverb'),
+                          sliderReverbMain: document.getElementById('slider-reverb-main'),
+                          valReverbMain: document.getElementById('val-reverb-main'),
                           sliderDistortion: document.getElementById('slider-distortion'),
                           valDistortion: document.getElementById('val-distortion'),
+                          sliderDistortionMain: document.getElementById('slider-distortion-main'),
+                          valDistortionMain: document.getElementById('val-distortion-main'),
                           sliderGain: document.getElementById('slider-gain'),
                           valGain: document.getElementById('val-gain'),
+                          sliderGainMain: document.getElementById('slider-gain-main'),
+                          valGainMain: document.getElementById('val-gain-main'),
                           sliderEcho: document.getElementById('slider-echo'),
                           valEcho: document.getElementById('val-echo'),
+                          sliderEchoMain: document.getElementById('slider-echo-main'),
+                          valEchoMain: document.getElementById('val-echo-main'),
                           sliderEqLow: document.getElementById('slider-eq-low'),
                           valEqLow: document.getElementById('val-eq-low'),
+                          sliderEqLowMain: document.getElementById('slider-eq-low-main'),
+                          valEqLowMain: document.getElementById('val-eq-low-main'),
                           sliderEqMid: document.getElementById('slider-eq-mid'),
                           valEqMid: document.getElementById('val-eq-mid'),
+                          sliderEqMidMain: document.getElementById('slider-eq-mid-main'),
+                          valEqMidMain: document.getElementById('val-eq-mid-main'),
                           sliderEqHigh: document.getElementById('slider-eq-high'),
                           valEqHigh: document.getElementById('val-eq-high'),
+                          sliderEqHighMain: document.getElementById('slider-eq-high-main'),
+                          valEqHighMain: document.getElementById('val-eq-high-main'),
                           eqBands: document.getElementById('eq-bands'),
+                          eqBandsMain: document.getElementById('eq-bands-main'),
                           btnResetEqBands: document.getElementById('btn-reset-eq-bands'),
+                          btnResetEqMain: document.getElementById('btn-reset-eq-main'),
+                          btnResetAudioMain: document.getElementById('btn-reset-audio-main'),
+                          sleepTimerStatusMain: document.getElementById('sleep-timer-status-main'),
 
                           sliderScale: document.getElementById('settings-slider-scale') || document.getElementById('slider-scale'),
                           valScale: document.getElementById('settings-val-scale') || document.getElementById('val-scale'),
@@ -1930,23 +1994,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (el.sliderScale) el.sliderScale.value = state.uiScale;
   if (el.valScale) el.valScale.textContent = `${state.uiScale}%`;
 
-  const savedFontScale = localStorage.getItem('riff_font_scale') || '100';
-  const fontVal = parseInt(savedFontScale, 10) || 100;
-  if (el.sliderFontScale) el.sliderFontScale.value = fontVal.toString();
-  if (el.valFontScale) el.valFontScale.textContent = `${fontVal}%`;
-  document.documentElement.style.setProperty('--font-scale', ((fontVal / 100) * 0.95 * 1.25).toString());
+  // Font scale is fixed at 100%
+  document.documentElement.style.setProperty('--font-scale', (1 * 0.95 * 1.25).toString());
 
-  const savedRadius = localStorage.getItem('riff_corner_radius') || '16';
-  if (el.sliderCornerRadius) el.sliderCornerRadius.value = savedRadius;
-  if (el.valCornerRadius) el.valCornerRadius.textContent = savedRadius === '16' ? 'Default' : `${savedRadius}px`;
-  document.documentElement.style.setProperty('--md-shape-corner-l', `${savedRadius}px`);
-  document.documentElement.style.setProperty('--md-shape-corner-m', `${Math.max(0, parseInt(savedRadius) - 4)}px`);
+  // Corner radius is fixed at 20px
+  document.documentElement.style.setProperty('--md-shape-corner-l', '20px');
+  document.documentElement.style.setProperty('--md-shape-corner-m', '16px');
+  localStorage.removeItem('riff_font_scale');
+  localStorage.removeItem('riff_corner_radius');
 
   applyReducedMotionSetting();
 
-  const savedBannerBlur = parseInt(localStorage.getItem('riff_banner_blur') || '3', 10);
+  const savedBannerBlur = parseInt(localStorage.getItem('riff_banner_blur') || '8', 10);
   const savedBannerOpacity = parseInt(localStorage.getItem('riff_banner_opacity') || '100', 10);
-  const savedBannerFade = parseInt(localStorage.getItem('riff_banner_fade') || '38', 10);
+  const savedBannerFade = parseInt(localStorage.getItem('riff_banner_fade') || '60', 10);
   const savedBannerFit = localStorage.getItem('riff_banner_fit') || 'zoom';
 
   document.documentElement.style.setProperty('--banner-blur', `${savedBannerBlur}px`);
@@ -1957,17 +2018,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function applyUiOpacity() {
     const rawUi = parseInt(localStorage.getItem('riff_ui_alpha') || '100', 10);
-    const rawText = parseInt(localStorage.getItem('riff_text_alpha') || '100', 10);
     const uiAlpha = Math.max(20, Math.min(100, isNaN(rawUi) ? 100 : rawUi));
-    const textAlpha = Math.max(1, Math.min(100, isNaN(rawText) ? 100 : rawText));
+    const textAlpha = 100;
 
     document.documentElement.style.setProperty('--ui-alpha', `${uiAlpha}%`);
     document.documentElement.style.setProperty('--text-alpha', `${textAlpha}%`);
+    localStorage.removeItem('riff_text_alpha');
 
     if (el.sliderUiAlpha) el.sliderUiAlpha.value = uiAlpha;
     if (el.valUiAlpha) el.valUiAlpha.textContent = `${uiAlpha}%`;
-    if (el.sliderTextAlpha) el.sliderTextAlpha.value = textAlpha;
-    if (el.valTextAlpha) el.valTextAlpha.textContent = `${textAlpha}%`;
   }
 
   applyUiOpacity();
@@ -2786,52 +2845,134 @@ document.addEventListener('DOMContentLoaded', async () => {
   const EQ_BAND_LABELS = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 
   function syncSettingsSlidersToState() {
-    const s = state.audioSettings;
-    if (el.sliderSpeed) el.sliderSpeed.value = s.speed;
-    if (el.valSpeed) el.valSpeed.textContent = `${s.speed.toFixed(2)}x`;
+    const s = state.audioSettings || {};
+    const speedVal = typeof s.speed === 'number' ? s.speed : 1.0;
+    const pitchVal = typeof s.pitch === 'number' ? s.pitch : 0;
+    const gainVal = typeof s.volume === 'number' ? Math.round(s.volume * 100) : 100;
+    const reverbVal = typeof s.reverb === 'number' ? s.reverb : 0;
+    const echoVal = typeof s.echo === 'number' ? s.echo : 0;
+    const distVal = typeof s.distortion === 'number' ? s.distortion : 0;
+    const crossfadeVal = typeof state.crossfadeDuration === 'number' ? state.crossfadeDuration : (typeof s.crossfade === 'number' ? s.crossfade : 0);
 
-    if (el.sliderSpeedPitch) el.sliderSpeedPitch.value = s.speedPitch;
-    if (el.valSpeedPitch) el.valSpeedPitch.textContent = `${s.speedPitch.toFixed(2)}x`;
+    // Speed
+    if (el.sliderSpeed) el.sliderSpeed.value = speedVal;
+    if (el.valSpeed) el.valSpeed.textContent = `${speedVal.toFixed(2)}x`;
+    if (el.sliderSpeedMain) el.sliderSpeedMain.value = speedVal;
+    if (el.valSpeedMain) el.valSpeedMain.textContent = `${speedVal.toFixed(2)}x`;
 
-    if (el.sliderPitch) el.sliderPitch.value = s.pitch;
-    if (el.valPitch) el.valPitch.textContent = `${s.pitch > 0 ? '+' : ''}${s.pitch} st`;
+    // Quick speed pills
+    document.querySelectorAll('.quick-speed-btn').forEach(btn => {
+      const sp = parseFloat(btn.dataset.speed);
+      btn.classList.toggle('active', Math.abs(sp - speedVal) < 0.01);
+    });
 
-    if (el.sliderReverb) el.sliderReverb.value = s.reverb;
-    if (el.valReverb) el.valReverb.textContent = `${s.reverb}%`;
+    // Pitch
+    if (el.sliderPitch) el.sliderPitch.value = pitchVal;
+    if (el.valPitch) el.valPitch.textContent = `${pitchVal > 0 ? '+' : ''}${pitchVal} st`;
+    if (el.sliderPitchMain) el.sliderPitchMain.value = pitchVal;
+    if (el.valPitchMain) el.valPitchMain.textContent = `${pitchVal > 0 ? '+' : ''}${pitchVal} st`;
 
-    if (el.sliderDistortion) el.sliderDistortion.value = s.distortion;
-    if (el.valDistortion) el.valDistortion.textContent = `${s.distortion}%`;
+    // Preserve pitch
+    const preservePitch = s.preservePitch !== false;
+    if (el.togglePreservePitch) el.togglePreservePitch.classList.toggle('active', preservePitch);
+    if (el.togglePreservePitchMain) el.togglePreservePitchMain.classList.toggle('active', preservePitch);
 
-    if (el.sliderGain) el.sliderGain.value = Math.round(s.volume * 100);
-    if (el.valGain) el.valGain.textContent = `${Math.round(s.volume * 100)}%`;
+    // Reverb
+    if (el.sliderReverb) el.sliderReverb.value = reverbVal;
+    if (el.valReverb) el.valReverb.textContent = `${reverbVal}%`;
+    if (el.sliderReverbMain) el.sliderReverbMain.value = reverbVal;
+    if (el.valReverbMain) el.valReverbMain.textContent = `${reverbVal}%`;
 
-    if (el.sliderEcho) el.sliderEcho.value = s.echo;
-    if (el.valEcho) el.valEcho.textContent = `${s.echo}%`;
+    // Warm Saturation / Distortion
+    if (el.sliderDistortion) el.sliderDistortion.value = distVal;
+    if (el.valDistortion) el.valDistortion.textContent = `${distVal}%`;
+    if (el.sliderDistortionMain) el.sliderDistortionMain.value = distVal;
+    if (el.valDistortionMain) el.valDistortionMain.textContent = `${distVal}%`;
 
+    // Gain (Preamp)
+    if (el.sliderGain) el.sliderGain.value = gainVal;
+    if (el.valGain) el.valGain.textContent = `${gainVal}%`;
+    if (el.sliderGainMain) el.sliderGainMain.value = gainVal;
+    if (el.valGainMain) el.valGainMain.textContent = `${gainVal}%`;
+
+    // Echo / Delay
+    if (el.sliderEcho) el.sliderEcho.value = echoVal;
+    if (el.valEcho) el.valEcho.textContent = `${echoVal}%`;
+    if (el.sliderEchoMain) el.sliderEchoMain.value = echoVal;
+    if (el.valEchoMain) el.valEchoMain.textContent = `${echoVal}%`;
+
+    // Crossfade
+    if (el.sliderCrossfadeMain) el.sliderCrossfadeMain.value = crossfadeVal;
+    if (el.valCrossfadeMain) el.valCrossfadeMain.textContent = crossfadeVal === 0 ? 'Off' : `${crossfadeVal}s`;
+
+    // 3-Band EQ
     const eq = s.eq || { low: 0, mid: 0, high: 0 };
     if (el.sliderEqLow) el.sliderEqLow.value = eq.low;
     if (el.valEqLow) el.valEqLow.textContent = `${eq.low > 0 ? '+' : ''}${eq.low} dB`;
+    if (el.sliderEqLowMain) el.sliderEqLowMain.value = eq.low;
+    if (el.valEqLowMain) el.valEqLowMain.textContent = `${eq.low > 0 ? '+' : ''}${eq.low} dB`;
+
     if (el.sliderEqMid) el.sliderEqMid.value = eq.mid;
     if (el.valEqMid) el.valEqMid.textContent = `${eq.mid > 0 ? '+' : ''}${eq.mid} dB`;
+    if (el.sliderEqMidMain) el.sliderEqMidMain.value = eq.mid;
+    if (el.valEqMidMain) el.valEqMidMain.textContent = `${eq.mid > 0 ? '+' : ''}${eq.mid} dB`;
+
     if (el.sliderEqHigh) el.sliderEqHigh.value = eq.high;
     if (el.valEqHigh) el.valEqHigh.textContent = `${eq.high > 0 ? '+' : ''}${eq.high} dB`;
+    if (el.sliderEqHighMain) el.sliderEqHighMain.value = eq.high;
+    if (el.valEqHighMain) el.valEqHighMain.textContent = `${eq.high > 0 ? '+' : ''}${eq.high} dB`;
 
+    // 10-Band EQ
     const bands = s.eqBands || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    if (el.eqBands) {
-      const inputs = el.eqBands.querySelectorAll('.eq-band-range');
-      const valLabels = el.eqBands.querySelectorAll('.eq-band-val');
+    [el.eqBands, el.eqBandsMain].forEach(container => {
+      if (!container) return;
+      const inputs = container.querySelectorAll('.eq-band-range');
+      const valLabels = container.querySelectorAll('.eq-band-val');
       inputs.forEach((input, i) => {
         const v = bands[i] !== undefined ? bands[i] : 0;
         input.value = v;
         if (valLabels[i]) valLabels[i].textContent = `${v > 0 ? '+' : ''}${v} dB`;
       });
-    }
+    });
+
+    // Sound Enhancer (HQ)
+    const hqOn = !!state.hqEnabled;
+    if (el.btnToggleHqAudio) el.btnToggleHqAudio.classList.toggle('active', hqOn);
+    if (el.btnToggleHqAudioMain) el.btnToggleHqAudioMain.classList.toggle('active', hqOn);
+    if (el.hqEnhancerCard) el.hqEnhancerCard.classList.toggle('enabled', hqOn);
+    if (el.hqPanelWrapper) el.hqPanelWrapper.classList.toggle('expanded', hqOn);
 
     if (state.hqSettings) {
-      if (el.sliderHqVocal) { el.sliderHqVocal.value = state.hqSettings.vocal; if (el.valHqVocal) el.valHqVocal.textContent = `${state.hqSettings.vocal > 0 ? '+' : ''}${state.hqSettings.vocal}%`; }
-      if (el.sliderHqAir) { el.sliderHqAir.value = state.hqSettings.air; if (el.valHqAir) el.valHqAir.textContent = `${state.hqSettings.air > 0 ? '+' : ''}${state.hqSettings.air}%`; }
-      if (el.sliderHqBass) { el.sliderHqBass.value = state.hqSettings.bass; if (el.valHqBass) el.valHqBass.textContent = `${state.hqSettings.bass > 0 ? '+' : ''}${state.hqSettings.bass}%`; }
+      const v = state.hqSettings.vocal || 0;
+      const a = state.hqSettings.air || 0;
+      const b = state.hqSettings.bass || 0;
+
+      if (el.sliderHqVocal) el.sliderHqVocal.value = v;
+      if (el.valHqVocal) el.valHqVocal.textContent = `${v > 0 ? '+' : ''}${v}%`;
+      if (el.sliderHqVocalMain) el.sliderHqVocalMain.value = v;
+      if (el.valHqVocalMain) el.valHqVocalMain.textContent = `${v > 0 ? '+' : ''}${v}%`;
+
+      if (el.sliderHqAir) el.sliderHqAir.value = a;
+      if (el.valHqAir) el.valHqAir.textContent = `${a > 0 ? '+' : ''}${a}%`;
+      if (el.sliderHqAirMain) el.sliderHqAirMain.value = a;
+      if (el.valHqAirMain) el.valHqAirMain.textContent = `${a > 0 ? '+' : ''}${a}%`;
+
+      if (el.sliderHqBass) el.sliderHqBass.value = b;
+      if (el.valHqBass) el.valHqBass.textContent = `${b > 0 ? '+' : ''}${b}%`;
+      if (el.sliderHqBassMain) el.sliderHqBassMain.value = b;
+      if (el.valHqBassMain) el.valHqBassMain.textContent = `${b > 0 ? '+' : ''}${b}%`;
+
       if (el.hqPresetChips) el.hqPresetChips.forEach(c => c.classList.toggle('active', c.dataset.preset === state.hqSettings.preset));
+    }
+
+    // Volume Normalization
+    const normOn = !!state.normalizeAudio;
+    if (el.toggleNormalize) el.toggleNormalize.classList.toggle('active', normOn);
+    if (el.toggleNormalizeMain) el.toggleNormalizeMain.classList.toggle('active', normOn);
+
+    // Sleep timer status
+    if (el.sleepTimerStatus && el.sleepTimerStatusMain) {
+      el.sleepTimerStatusMain.textContent = el.sleepTimerStatus.textContent;
     }
   }
 
@@ -3335,6 +3476,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadSyncedLyrics(track.title, track.artist, currentToken);
 
     try {
+      // Скачанное «для офлайн» играет с диска: работает без интернета и без ютуба.
+      const cachedUrl = offlineStreamUrlFor(track.id);
+      if (cachedUrl) {
+        if (currentToken !== state.loadToken) return;
+        el.nativeAudio.preload = 'auto';
+        el.nativeAudio.src = cachedUrl;
+        playSmooth();
+        applyAudioSettings();
+        return;
+      }
+
       if (track.platform === 'local') {
         const streamUrl = `http://127.0.0.1:${state.serverPort}/api/library-file?id=${encodeURIComponent(track.id)}`;
         if (currentToken !== state.loadToken) return;
@@ -3552,6 +3704,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function loadSyncedLyrics(title, artist, token) {
     if (el.lyricsContainer) {
+      el.lyricsContainer.innerHTML = '';
       el.lyricsContainer.scrollTop = 0;
       el.lyricsContainer.style.transition = 'opacity 200ms cubic-bezier(0.2, 0, 0, 1)';
       el.lyricsContainer.style.opacity = '0';
@@ -3661,8 +3814,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderLyricsView() {
     if (!el.lyricsContainer) return;
-    if (state.syncedLyrics.length === 0) return;
     el.lyricsContainer.innerHTML = '';
+    if (state.syncedLyrics.length === 0) {
+      updateLyricsPadding();
+      return;
+    }
 
     state.syncedLyrics.forEach((line, index) => {
       const div = document.createElement('div');
@@ -4233,9 +4389,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.querySelectorAll('.lyric-line').forEach((lineEl, idx) => {
       if (lineChanged) lineEl.style.setProperty('--dist', activeIndex >= 0 ? Math.abs(idx - activeIndex) : 0);
-      if (idx === activeIndex) {
-        if (!lineEl.classList.contains('active')) lineEl.classList.add('active');
-
+      const isCur = idx === activeIndex;
+      lineEl.classList.toggle('active', isCur);
+      lineEl.classList.toggle('on', isCur);
+      if (isCur) {
         if (isGradientMode()) {
           updateActiveGradient();
           startGradientLoop();
@@ -4531,7 +4688,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  let tvkShowLyrics = localStorage.getItem('riff_tvk_show_lyrics') === 'true';
+  let tvkShowLyrics = localStorage.getItem('riff_tvk_show_lyrics') !== 'false';
 
   function setTvLyricsVisible(visible) {
     tvkShowLyrics = !!visible;
@@ -4549,7 +4706,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const panel = el.rightPanel || document.getElementById('right-panel');
     const hasLyrics = typeof forcedNoLyrics === 'boolean'
       ? !forcedNoLyrics
-      : (panel ? !panel.classList.contains('lyrics-empty') : (!!state.syncedLyrics && state.syncedLyrics.length > 0));
+      : ((state.syncedLyrics && state.syncedLyrics.length > 0) || (el.lyricsContainer && el.lyricsContainer.querySelector('.lyric-line') !== null) || (panel ? !panel.classList.contains('lyrics-empty') : false));
 
     const isPlayerCentered = !tvkShowLyrics || !hasLyrics;
     tv.classList.toggle('tv-player-centered', isPlayerCentered);
@@ -4771,7 +4928,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (state.isTvKaraokeOpen) return;
     state.isTvKaraokeOpen = true;
 
-    if (forceShowLyrics === true) {
+    if (forceShowLyrics === true || forceShowLyrics === undefined) {
       tvkShowLyrics = true;
       localStorage.setItem('riff_tvk_show_lyrics', 'true');
     } else if (forceShowLyrics === false) {
@@ -4894,6 +5051,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  const btnTvkFs = document.getElementById('btn-tvk-fs');
+  if (btnTvkFs) {
+    btnTvkFs.addEventListener('click', () => {
+      try {
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+        } else {
+          document.documentElement.requestFullscreen();
+        }
+      } catch (_) {}
+    });
+  }
+
   if (el.btnTvKaraoke) {
     el.btnTvKaraoke.addEventListener('click', () => openTvKaraoke(true));
   }
@@ -4919,16 +5089,53 @@ document.addEventListener('DOMContentLoaded', async () => {
     const durLabel = document.getElementById('tvk-time-duration');
     const fill = document.getElementById('tvk-scrubber-fill');
     const thumb = document.getElementById('tvk-scrubber-thumb');
+    const seekInput = document.getElementById('tvk-seek');
     if (durTime > 0) {
       const pct = Math.max(0, Math.min(100, (curTime / durTime) * 100));
       if (fill) fill.style.setProperty('width', pct + '%', 'important');
       if (thumb) thumb.style.setProperty('left', pct + '%', 'important');
+      if (seekInput && !isDraggingTvkScrubber) {
+        seekInput.value = pct;
+        seekInput.style.setProperty('--p', pct + '%');
+      }
     } else {
       if (fill) fill.style.setProperty('width', '0%', 'important');
       if (thumb) thumb.style.setProperty('left', '0%', 'important');
+      if (seekInput && !isDraggingTvkScrubber) {
+        seekInput.value = '0';
+        seekInput.style.setProperty('--p', '0%');
+      }
     }
     if (curLabel) curLabel.textContent = formatDuration(curTime);
     if (durLabel) durLabel.textContent = formatDuration(durTime);
+  }
+
+  const tvkSeekInput = document.getElementById('tvk-seek');
+  if (tvkSeekInput) {
+    tvkSeekInput.addEventListener('input', (e) => {
+      isDraggingTvkScrubber = true;
+      const pct = parseFloat(e.target.value) || 0;
+      tvkSeekInput.style.setProperty('--p', pct + '%');
+      const dur = (el.nativeAudio && Number.isFinite(el.nativeAudio.duration) && el.nativeAudio.duration > 0)
+        ? el.nativeAudio.duration
+        : (state.currentTrack && Number.isFinite(state.currentTrack.duration) ? state.currentTrack.duration : 0);
+      const target = (pct / 100) * dur;
+      const curLabel = document.getElementById('tvk-time-current');
+      if (curLabel) curLabel.textContent = formatDuration(target);
+    });
+    const commitTvkSeek = (e) => {
+      isDraggingTvkScrubber = false;
+      const pct = parseFloat(e.target.value) || 0;
+      const dur = (el.nativeAudio && Number.isFinite(el.nativeAudio.duration) && el.nativeAudio.duration > 0)
+        ? el.nativeAudio.duration
+        : (state.currentTrack && Number.isFinite(state.currentTrack.duration) ? state.currentTrack.duration : 0);
+      const target = (pct / 100) * dur;
+      if (Number.isFinite(target) && el.nativeAudio) {
+        el.nativeAudio.currentTime = target;
+        if (typeof updateMediaPositionState === 'function') updateMediaPositionState();
+      }
+    };
+    tvkSeekInput.addEventListener('change', commitTvkSeek);
   }
 
   function handleTvkScrubFromEvent(e) {
@@ -4983,6 +5190,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       tvkVolSlider.value = String(state.volume);
       const pct = Math.round(state.volume * 100);
       tvkVolSlider.style.setProperty('--volume-pct', pct + '%');
+      tvkVolSlider.style.setProperty('--p', pct + '%');
     }
     if (tvkVolIcon && tvkVolMutedIcon) {
       if (state.isMuted || state.volume === 0) {
@@ -5001,6 +5209,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     tvkVolSlider.addEventListener('input', (e) => {
       state.volume = parseFloat(e.target.value);
       state.isMuted = false;
+      const pct = Math.round(state.volume * 100);
+      tvkVolSlider.style.setProperty('--volume-pct', pct + '%');
+      tvkVolSlider.style.setProperty('--p', pct + '%');
       if (el.volumeSlider) el.volumeSlider.value = String(state.volume);
       if (el.volumeIcon) el.volumeIcon.classList.remove('hidden');
       if (el.volumeMutedIcon) el.volumeMutedIcon.classList.add('hidden');
@@ -5034,13 +5245,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const TVK_DEFAULTS = {
-    font: 'inherit',
-    align: 'center',
+    font: '',
+    align: 'left',
     size: 100,
-    weight: 700,
-    gap: 16,
-    anim: 'slide',
-    speed: 900
+    weight: 500,
+    gap: 12,
+    anim: 'smooth',
+    speed: 500,
+    v1: true,
+    v2: false,
+    vo: 85
   };
 
   const TVK_FONTS = {
@@ -5049,14 +5263,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     'sf': SF_FONT_STACK,
     'SF Pro': SF_FONT_STACK,
     [SF_FONT_STACK]: SF_FONT_STACK,
-    'serif': "Georgia, 'Times New Roman', serif",
-    "Georgia, 'Times New Roman', serif": "Georgia, 'Times New Roman', serif",
-    'rounded': "ui-rounded, 'Nunito', system-ui, sans-serif",
-    "ui-rounded, 'Nunito', system-ui, sans-serif": "ui-rounded, 'Nunito', system-ui, sans-serif",
-    'mono': "ui-monospace, 'JetBrains Mono', monospace",
-    "ui-monospace, 'JetBrains Mono', monospace": "ui-monospace, 'JetBrains Mono', monospace",
-    'condensed': "'Arial Narrow', 'Roboto Condensed', sans-serif",
-    "'Arial Narrow', 'Roboto Condensed', sans-serif": "'Arial Narrow', 'Roboto Condensed', sans-serif"
+    'serif': "Georgia, serif",
+    "Georgia, serif": "Georgia, serif",
+    'rounded': "ui-rounded, Nunito, system-ui, sans-serif",
+    "ui-rounded, Nunito, system-ui, sans-serif": "ui-rounded, Nunito, system-ui, sans-serif",
+    'mono': "'Roboto Mono', ui-monospace, monospace",
+    "'Roboto Mono', ui-monospace, monospace": "'Roboto Mono', ui-monospace, monospace"
   };
 
   function getTvk() {
@@ -5070,8 +5282,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           size: Number(parsed.size) || TVK_DEFAULTS.size,
           weight: Number(parsed.weight) || TVK_DEFAULTS.weight,
           gap: (parsed.gap !== undefined && !isNaN(Number(parsed.gap))) ? Number(parsed.gap) : TVK_DEFAULTS.gap,
-          anim: parsed.anim || TVK_DEFAULTS.anim,
-          speed: Number(parsed.speed) || TVK_DEFAULTS.speed
+          anim: ['smooth', 'slide', 'fade', 'pop', 'none'].includes(parsed.anim) ? parsed.anim : TVK_DEFAULTS.anim,
+          speed: Number(parsed.speed) || TVK_DEFAULTS.speed,
+          v1: parsed.v1 !== undefined ? !!parsed.v1 : TVK_DEFAULTS.v1,
+          v2: parsed.v2 !== undefined ? !!parsed.v2 : TVK_DEFAULTS.v2,
+          vo: Number(parsed.vo) || TVK_DEFAULTS.vo
         };
       }
     } catch (_) {}
@@ -5091,14 +5306,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (tv) {
       tv.classList.toggle('no-tvk-visualizer', !on);
     }
-    const btnTvkVis = document.getElementById('btn-tvk-visualizer');
-    if (btnTvkVis) btnTvkVis.classList.toggle('active', on);
-    const btnTvkVisSetting = document.getElementById('btn-tvk-visualizer-setting');
-    if (btnTvkVisSetting) btnTvkVisSetting.classList.toggle('active', on);
-    if (on && state.isPlaying) {
-      if (audioEngine && audioEngine.setAnalyserEnabled) audioEngine.setAnalyserEnabled(true);
-      startVisualizers();
-    }
   }
 
   function updateTvkVisualizerLyricsSetting(enabled) {
@@ -5107,14 +5314,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const tv = document.getElementById('tv-karaoke');
     if (tv) {
       tv.classList.toggle('tvk-show-lyrics-visualizer', on);
-    }
-    const btnTvkVisLyrics = document.getElementById('btn-tvk-visualizer-lyrics');
-    if (btnTvkVisLyrics) btnTvkVisLyrics.classList.toggle('active', on);
-    const btnTvkVisLyricsSetting = document.getElementById('btn-tvk-visualizer-lyrics-setting');
-    if (btnTvkVisLyricsSetting) btnTvkVisLyricsSetting.classList.toggle('active', on);
-    if (on && state.isPlaying) {
-      if (audioEngine && audioEngine.setAnalyserEnabled) audioEngine.setAnalyserEnabled(true);
-      startVisualizers();
     }
   }
 
@@ -5127,133 +5326,118 @@ document.addEventListener('DOMContentLoaded', async () => {
     const norm = (val / 100).toFixed(2);
     const tv = document.getElementById('tv-karaoke');
     if (tv) {
-      tv.style.setProperty('--tvk-vis-opacity', norm);
+      tv.style.setProperty('--vo', norm);
     }
 
     const sliderPanel = document.getElementById('tvk-vis-opacity');
-    if (sliderPanel && parseInt(sliderPanel.value, 10) !== val) sliderPanel.value = val;
+    if (sliderPanel && parseInt(sliderPanel.value, 10) !== val) {
+      sliderPanel.value = val;
+      sliderPanel.style.setProperty('--p', ((val - sliderPanel.min) / (sliderPanel.max - sliderPanel.min) * 100) + '%');
+    }
     const valPanel = document.getElementById('val-tvk-vis-opacity');
     if (valPanel) valPanel.textContent = `${val}%`;
-
-    const sliderSetting = document.getElementById('slider-tvk-vis-opacity-setting');
-    if (sliderSetting && parseInt(sliderSetting.value, 10) !== val) sliderSetting.value = val;
-    const valSetting = document.getElementById('val-tvk-vis-opacity-setting');
-    if (valSetting) valSetting.textContent = `${val}%`;
   }
 
   function applyTvk() {
     const tv = document.getElementById('tv-karaoke');
     if (!tv) return;
     const s = getTvk();
-    const font = TVK_FONTS[s.font] || s.font || 'inherit';
+    const font = TVK_FONTS[s.font] || s.font || '';
     if (s.font === 'sf' || font.includes('SF Pro')) {
       ensureSfFontLoaded();
     }
-    const align = ['left', 'center', 'right'].includes(s.align) ? s.align : 'center';
+    const align = ['left', 'center', 'right'].includes(s.align) ? s.align : 'left';
     const scale = (Number(s.size) || 100) / 100;
-    const weight = Number(s.weight) || 700;
-    const gap = (s.gap !== undefined && !isNaN(Number(s.gap))) ? Number(s.gap) : 16;
-    const speed = Number(s.speed) || 900;
-    const anim = ['smooth', 'slide', 'fade', 'pop', 'none'].includes(s.anim) ? s.anim : 'slide';
+    const weight = Number(s.weight) || 500;
+    const gap = (s.gap !== undefined && !isNaN(Number(s.gap))) ? Number(s.gap) : 12;
+    const speed = Number(s.speed) || 500;
+    const anim = ['smooth', 'slide', 'fade', 'pop', 'none'].includes(s.anim) ? s.anim : 'smooth';
+    const vo = (Number(s.vo) || 85) / 100;
 
-    tv.style.setProperty('--tvk-font', font);
-    tv.style.setProperty('--tvk-scale', String(scale));
-    tv.style.setProperty('--tvk-weight', String(weight));
-    tv.style.setProperty('--tvk-gap', `${gap}px`);
-    tv.style.setProperty('--tvk-speed', `${speed}ms`);
+    if (font && font !== 'inherit') {
+      tv.style.setProperty('--ff', font);
+    } else {
+      tv.style.removeProperty('--ff');
+    }
+    tv.style.setProperty('--al', align);
+    tv.style.setProperty('--to', align === 'center' ? 'center' : align + ' center');
+    tv.style.setProperty('--fs', String(scale));
+    tv.style.setProperty('--fw', String(weight));
+    tv.style.setProperty('--gap', `${gap}px`);
+    tv.style.setProperty('--dur', `${speed}ms`);
+    tv.style.setProperty('--vo', String(vo));
     tv.setAttribute('data-tvk-anim', anim);
     tv.setAttribute('data-tvk-align', align);
-
-    const tvkVisOn = localStorage.getItem('riff_tvk_visualizer') !== 'false';
-    tv.classList.toggle('no-tvk-visualizer', !tvkVisOn);
-    const tvkVisLyricsOn = localStorage.getItem('riff_tvk_visualizer_lyrics') === 'true';
-    tv.classList.toggle('tvk-show-lyrics-visualizer', tvkVisLyricsOn);
-    const visOpacity = parseInt(localStorage.getItem('riff_tvk_visualizer_opacity') || '85', 10);
-    tv.style.setProperty('--tvk-vis-opacity', (Math.max(10, Math.min(100, visOpacity)) / 100).toFixed(2));
+    tv.classList.toggle('nobg', !s.v1);
+    tv.classList.toggle('glow', !!s.v2);
   }
 
   function syncTvkUI() {
     const s = getTvk();
     const selFont = document.getElementById('tvk-font');
+    const segSa = document.getElementById('tvk-sa');
     const sliderSize = document.getElementById('tvk-size');
     const sliderWeight = document.getElementById('tvk-weight');
     const sliderGap = document.getElementById('tvk-gap');
-    const selAnim = document.getElementById('tvk-anim');
+    const segSn = document.getElementById('tvk-sn');
     const sliderSpeed = document.getElementById('tvk-speed');
+    const btnV1 = document.getElementById('tvk-v1');
+    const btnV2 = document.getElementById('tvk-v2');
+    const sliderVo = document.getElementById('tvk-vis-opacity');
 
     const valSize = document.getElementById('val-tvk-size');
     const valWeight = document.getElementById('val-tvk-weight');
     const valGap = document.getElementById('val-tvk-gap');
     const valSpeed = document.getElementById('val-tvk-speed');
+    const valVo = document.getElementById('val-tvk-vis-opacity');
 
-    const fontVal = TVK_FONTS[s.font] || s.font;
-    if (selFont) {
-      selFont.value = fontVal;
-      if (!selFont.value) selFont.value = s.font;
-    }
-    const fontLabel = document.getElementById('tvk-font-label');
-    const fontMenu = document.getElementById('tvk-font-menu');
-    if (fontMenu) {
-      const options = fontMenu.querySelectorAll('.m3-dropdown-option');
-      let matched = false;
-      options.forEach(opt => {
-        const isMatch = opt.dataset.value === s.font || opt.dataset.value === fontVal;
-        opt.classList.toggle('selected', isMatch);
-        if (isMatch) {
-          if (fontLabel) fontLabel.textContent = opt.textContent;
-          matched = true;
-        }
-      });
-      if (!matched && fontLabel) fontLabel.textContent = 'Default';
-    }
+    if (selFont) selFont.value = s.font || 'inherit';
 
-    const alignGroup = document.getElementById('tvk-align-group');
-    if (alignGroup) {
-      alignGroup.querySelectorAll('.tvk-pill-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.value === s.align);
+    if (segSa) {
+      segSa.querySelectorAll('button').forEach(btn => {
+        const isMatch = btn.getAttribute('data-v') === s.align;
+        btn.classList.toggle('on', isMatch);
+        btn.classList.toggle('active', isMatch);
       });
     }
 
-    const animGroup = document.getElementById('tvk-anim-group');
-    if (animGroup) {
-      animGroup.querySelectorAll('.tvk-pill-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.value === s.anim);
+    if (segSn) {
+      segSn.querySelectorAll('button').forEach(btn => {
+        const isMatch = btn.getAttribute('data-v') === s.anim;
+        btn.classList.toggle('on', isMatch);
+        btn.classList.toggle('active', isMatch);
       });
     }
-    if (selAnim) selAnim.value = s.anim;
 
-    if (sliderSize) sliderSize.value = s.size;
-    if (sliderWeight) sliderWeight.value = s.weight;
-    if (sliderGap) sliderGap.value = s.gap;
-    if (sliderSpeed) sliderSpeed.value = s.speed;
+    if (sliderSize) {
+      sliderSize.value = s.size;
+      sliderSize.style.setProperty('--p', ((s.size - sliderSize.min) / (sliderSize.max - sliderSize.min) * 100) + '%');
+    }
+    if (sliderWeight) {
+      sliderWeight.value = s.weight;
+      sliderWeight.style.setProperty('--p', ((s.weight - sliderWeight.min) / (sliderWeight.max - sliderWeight.min) * 100) + '%');
+    }
+    if (sliderGap) {
+      sliderGap.value = s.gap;
+      sliderGap.style.setProperty('--p', ((s.gap - sliderGap.min) / (sliderGap.max - sliderGap.min) * 100) + '%');
+    }
+    if (sliderSpeed) {
+      sliderSpeed.value = s.speed;
+      sliderSpeed.style.setProperty('--p', ((s.speed - sliderSpeed.min) / (sliderSpeed.max - sliderSpeed.min) * 100) + '%');
+    }
+    if (sliderVo) {
+      sliderVo.value = s.vo;
+      sliderVo.style.setProperty('--p', ((s.vo - sliderVo.min) / (sliderVo.max - sliderVo.min) * 100) + '%');
+    }
 
     if (valSize) valSize.textContent = `${s.size}%`;
     if (valWeight) valWeight.textContent = `${s.weight}`;
     if (valGap) valGap.textContent = `${s.gap}px`;
     if (valSpeed) valSpeed.textContent = `${s.speed}ms`;
+    if (valVo) valVo.textContent = `${s.vo}%`;
 
-    const tvkVisOn = localStorage.getItem('riff_tvk_visualizer') !== 'false';
-    const btnTvkVis = document.getElementById('btn-tvk-visualizer');
-    if (btnTvkVis) btnTvkVis.classList.toggle('active', tvkVisOn);
-    const btnTvkVisSetting = document.getElementById('btn-tvk-visualizer-setting');
-    if (btnTvkVisSetting) btnTvkVisSetting.classList.toggle('active', tvkVisOn);
-
-    const tvkVisLyricsOn = localStorage.getItem('riff_tvk_visualizer_lyrics') === 'true';
-    const btnTvkVisLyrics = document.getElementById('btn-tvk-visualizer-lyrics');
-    if (btnTvkVisLyrics) btnTvkVisLyrics.classList.toggle('active', tvkVisLyricsOn);
-    const btnTvkVisLyricsSetting = document.getElementById('btn-tvk-visualizer-lyrics-setting');
-    if (btnTvkVisLyricsSetting) btnTvkVisLyricsSetting.classList.toggle('active', tvkVisLyricsOn);
-
-    const visOpacity = parseInt(localStorage.getItem('riff_tvk_visualizer_opacity') || '85', 10);
-    const sliderTvkVisOpacity = document.getElementById('tvk-vis-opacity');
-    if (sliderTvkVisOpacity) sliderTvkVisOpacity.value = visOpacity;
-    const valTvkVisOpacity = document.getElementById('val-tvk-vis-opacity');
-    if (valTvkVisOpacity) valTvkVisOpacity.textContent = `${visOpacity}%`;
-
-    const sliderTvkVisOpacitySetting = document.getElementById('slider-tvk-vis-opacity-setting');
-    if (sliderTvkVisOpacitySetting) sliderTvkVisOpacitySetting.value = visOpacity;
-    const valTvkVisOpacitySetting = document.getElementById('val-tvk-vis-opacity-setting');
-    if (valTvkVisOpacitySetting) valTvkVisOpacitySetting.textContent = `${visOpacity}%`;
+    if (btnV1) btnV1.classList.toggle('on', !!s.v1);
+    if (btnV2) btnV2.classList.toggle('on', !!s.v2);
   }
 
   function initTvk() {
@@ -5265,212 +5449,114 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnReset = document.getElementById('btn-tvk-reset');
 
     const selFont = document.getElementById('tvk-font');
-    const fontDropdown = document.getElementById('tvk-font-dropdown');
-    const fontTrigger = document.getElementById('tvk-font-trigger');
-    const fontMenu = document.getElementById('tvk-font-menu');
-
-    const alignGroup = document.getElementById('tvk-align-group');
-    const animGroup = document.getElementById('tvk-anim-group');
-
+    const segSa = document.getElementById('tvk-sa');
+    const segSn = document.getElementById('tvk-sn');
     const sliderSize = document.getElementById('tvk-size');
     const sliderWeight = document.getElementById('tvk-weight');
     const sliderGap = document.getElementById('tvk-gap');
-    const selAnim = document.getElementById('tvk-anim');
     const sliderSpeed = document.getElementById('tvk-speed');
-
-    const valSize = document.getElementById('val-tvk-size');
-    const valWeight = document.getElementById('val-tvk-weight');
-    const valGap = document.getElementById('val-tvk-gap');
-    const valSpeed = document.getElementById('val-tvk-speed');
+    const btnV1 = document.getElementById('tvk-v1');
+    const btnV2 = document.getElementById('tvk-v2');
+    const sliderVo = document.getElementById('tvk-vis-opacity');
 
     if (btnSettings && panel) {
       btnSettings.addEventListener('click', (e) => {
         e.stopPropagation();
-        const isOpen = panel.classList.contains('open');
-        if (!isOpen) {
-          panel.classList.add('open');
-          btnSettings.classList.add('open');
-          if (el.tvKaraoke) el.tvKaraoke.classList.remove('tv-idle');
-          clearTimeout(tvIdleTimer);
-        } else {
-          panel.classList.remove('open');
-          btnSettings.classList.remove('open');
-          if (fontDropdown) fontDropdown.classList.remove('open');
-          resetTvIdleTimer();
-        }
+        panel.classList.toggle('open');
+        btnSettings.classList.toggle('open', panel.classList.contains('open'));
       });
     }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && panel && panel.classList.contains('open')) {
+        panel.classList.remove('open');
+        if (btnSettings) btnSettings.classList.remove('open');
+      }
+    });
 
     document.addEventListener('click', (e) => {
       if (!panel || !panel.classList.contains('open')) return;
       if (!panel.contains(e.target) && (!btnSettings || !btnSettings.contains(e.target))) {
         panel.classList.remove('open');
         if (btnSettings) btnSettings.classList.remove('open');
-        if (fontDropdown) fontDropdown.classList.remove('open');
-        resetTvIdleTimer();
       }
     });
 
-    if (fontTrigger && fontDropdown) {
-      fontTrigger.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fontDropdown.classList.toggle('open');
+    if (selFont) {
+      selFont.addEventListener('change', () => {
+        const cur = getTvk();
+        cur.font = selFont.value;
+        saveTvk(cur);
+        applyTvk();
+        syncTvkUI();
       });
     }
 
-    if (fontMenu) {
-      fontMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-        opt.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const val = opt.dataset.value;
-          if (selFont) selFont.value = val;
-          const current = getTvk();
-          current.font = val;
-          saveTvk(current);
-          applyTvk();
-          syncTvkUI();
-          if (fontDropdown) fontDropdown.classList.remove('open');
-        });
-      });
-    }
-
-    if (alignGroup) {
-      alignGroup.querySelectorAll('.tvk-pill-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const val = btn.dataset.value;
-          const current = getTvk();
-          current.align = val;
-          saveTvk(current);
+    if (segSa) {
+      segSa.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cur = getTvk();
+          cur.align = btn.getAttribute('data-v');
+          saveTvk(cur);
           applyTvk();
           syncTvkUI();
         });
       });
     }
 
-    if (animGroup) {
-      animGroup.querySelectorAll('.tvk-pill-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const val = btn.dataset.value;
-          if (selAnim) selAnim.value = val;
-          const current = getTvk();
-          current.anim = val;
-          saveTvk(current);
+    if (segSn) {
+      segSn.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cur = getTvk();
+          cur.anim = btn.getAttribute('data-v');
+          saveTvk(cur);
           applyTvk();
           syncTvkUI();
         });
       });
     }
 
-    const onTvkInput = () => {
-      const current = getTvk();
-      const tvk = {
-        font: (selFont && selFont.value) || current.font || 'inherit',
-        align: current.align || 'center',
-        size: Number(sliderSize && sliderSize.value) || 100,
-        weight: Number(sliderWeight && sliderWeight.value) || 700,
-        gap: (sliderGap && sliderGap.value !== undefined) ? Number(sliderGap.value) : 16,
-        anim: (selAnim && selAnim.value) || current.anim || 'smooth',
-        speed: Number(sliderSpeed && sliderSpeed.value) || 350
-      };
-      saveTvk(tvk);
+    const onRangeInput = () => {
+      const cur = getTvk();
+      if (sliderSize) cur.size = Number(sliderSize.value);
+      if (sliderWeight) cur.weight = Number(sliderWeight.value);
+      if (sliderGap) cur.gap = Number(sliderGap.value);
+      if (sliderSpeed) cur.speed = Number(sliderSpeed.value);
+      if (sliderVo) cur.vo = Number(sliderVo.value);
+      saveTvk(cur);
       applyTvk();
-      if (valSize) valSize.textContent = `${tvk.size}%`;
-      if (valWeight) valWeight.textContent = `${tvk.weight}`;
-      if (valGap) valGap.textContent = `${tvk.gap}px`;
-      if (valSpeed) valSpeed.textContent = `${tvk.speed}ms`;
+      syncTvkUI();
     };
 
-    [selFont, sliderSize, sliderWeight, sliderGap, selAnim, sliderSpeed].forEach(input => {
-      if (!input) return;
-      input.addEventListener('input', onTvkInput);
-      input.addEventListener('change', onTvkInput);
+    [sliderSize, sliderWeight, sliderGap, sliderSpeed, sliderVo].forEach(s => {
+      if (!s) return;
+      s.addEventListener('input', onRangeInput);
+      s.addEventListener('change', onRangeInput);
     });
 
-    const btnTvkVis = document.getElementById('btn-tvk-visualizer');
-    if (btnTvkVis) {
-      btnTvkVis.addEventListener('click', () => {
-        const cur = localStorage.getItem('riff_tvk_visualizer') !== 'false';
-        updateTvkVisualizerSetting(!cur);
-      });
-    }
-    const btnTvkVisSetting = document.getElementById('btn-tvk-visualizer-setting');
-    if (btnTvkVisSetting) {
-      btnTvkVisSetting.addEventListener('click', () => {
-        const cur = localStorage.getItem('riff_tvk_visualizer') !== 'false';
-        updateTvkVisualizerSetting(!cur);
+    if (btnV1) {
+      btnV1.addEventListener('click', () => {
+        const cur = getTvk();
+        cur.v1 = !cur.v1;
+        saveTvk(cur);
+        applyTvk();
+        syncTvkUI();
       });
     }
 
-    const btnTvkVisLyrics = document.getElementById('btn-tvk-visualizer-lyrics');
-    if (btnTvkVisLyrics) {
-      btnTvkVisLyrics.addEventListener('click', () => {
-        const cur = localStorage.getItem('riff_tvk_visualizer_lyrics') === 'true';
-        updateTvkVisualizerLyricsSetting(!cur);
+    if (btnV2) {
+      btnV2.addEventListener('click', () => {
+        const cur = getTvk();
+        cur.v2 = !cur.v2;
+        saveTvk(cur);
+        applyTvk();
+        syncTvkUI();
       });
-    }
-    const btnTvkVisLyricsSetting = document.getElementById('btn-tvk-visualizer-lyrics-setting');
-    if (btnTvkVisLyricsSetting) {
-      btnTvkVisLyricsSetting.addEventListener('click', () => {
-        const cur = localStorage.getItem('riff_tvk_visualizer_lyrics') === 'true';
-        updateTvkVisualizerLyricsSetting(!cur);
-      });
-    }
-
-    const sliderTvkVisOpacity = document.getElementById('tvk-vis-opacity');
-    if (sliderTvkVisOpacity) {
-      const onOpInput = (e) => {
-        updateTvkVisualizerOpacity(e.target.value);
-      };
-      sliderTvkVisOpacity.addEventListener('input', onOpInput);
-      sliderTvkVisOpacity.addEventListener('change', onOpInput);
-    }
-    const sliderTvkVisOpacitySetting = document.getElementById('slider-tvk-vis-opacity-setting');
-    if (sliderTvkVisOpacitySetting) {
-      const onOpInput = (e) => {
-        updateTvkVisualizerOpacity(e.target.value);
-      };
-      sliderTvkVisOpacitySetting.addEventListener('input', onOpInput);
-      sliderTvkVisOpacitySetting.addEventListener('change', onOpInput);
-    }
-
-    const sliderVizSmooth = document.getElementById('slider-viz-smooth');
-    const valVizSmooth = document.getElementById('val-viz-smooth');
-    if (sliderVizSmooth) {
-      const saved = localStorage.getItem('riff_viz_smooth');
-      if (saved !== null) sliderVizSmooth.value = saved;
-      if (valVizSmooth) valVizSmooth.textContent = `${sliderVizSmooth.value}%`;
-      const onSmoothInput = (e) => {
-        const v = e.target.value;
-        if (valVizSmooth) valVizSmooth.textContent = `${v}%`;
-        localStorage.setItem('riff_viz_smooth', v);
-      };
-      sliderVizSmooth.addEventListener('input', onSmoothInput);
-      sliderVizSmooth.addEventListener('change', onSmoothInput);
-    }
-
-    const sliderVizSens = document.getElementById('slider-viz-sens');
-    const valVizSens = document.getElementById('val-viz-sens');
-    if (sliderVizSens) {
-      const saved = localStorage.getItem('riff_viz_sens');
-      if (saved !== null) sliderVizSens.value = saved;
-      if (valVizSens) valVizSens.textContent = `${sliderVizSens.value}%`;
-      const onSensInput = (e) => {
-        const v = e.target.value;
-        if (valVizSens) valVizSens.textContent = `${v}%`;
-        localStorage.setItem('riff_viz_sens', v);
-      };
-      sliderVizSens.addEventListener('input', onSensInput);
-      sliderVizSens.addEventListener('change', onSensInput);
     }
 
     if (btnReset) {
       btnReset.addEventListener('click', () => {
         saveTvk(TVK_DEFAULTS);
-        updateTvkVisualizerSetting(true);
-        updateTvkVisualizerLyricsSetting(false);
-        updateTvkVisualizerOpacity(85);
         applyTvk();
         syncTvkUI();
       });
@@ -6730,13 +6816,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.updateRowFade = updateRowFade;
 
   function bindHorizontalWheel(row) {
-    if (!row) return;
+    if (!row || row._hasHorizontalWheel) return;
+    row._hasHorizontalWheel = true;
     row.addEventListener('wheel', (e) => {
       if (row.scrollWidth <= row.clientWidth) return;
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (Math.abs(delta) < 2) return;
       if ((delta < 0 && row.scrollLeft > 0) || (delta > 0 && row.scrollLeft < row.scrollWidth - row.clientWidth - 1)) {
         e.preventDefault();
-        row.scrollBy({ left: delta, behavior: 'smooth' });
+        row.scrollBy({ left: delta, behavior: 'auto' });
       }
     }, { passive: false });
 
@@ -6745,6 +6833,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateRowFade(row);
   }
   window.bindHorizontalWheel = bindHorizontalWheel;
+
+  function initAllHorizontalScrollContainers() {
+    const selectors = [
+      '#settings-nav',
+      '.settings-nav',
+      '.lib-filter-tabs',
+      '.presets-chips-container',
+      '.audio-tabs',
+      '.right-panel-tool-pill',
+      '.search-albums-row',
+      '.artist-releases-carousel',
+      '.artist-similar-carousel',
+      '.palette-style-btn-wrap',
+      '.home-for-you-row',
+      '.for-you-row'
+    ];
+    selectors.forEach((sel) => {
+      document.querySelectorAll(sel).forEach((el) => bindHorizontalWheel(el));
+    });
+  }
+  window.initAllHorizontalScrollContainers = initAllHorizontalScrollContainers;
 
   async function fetchAlbumsForSearch(query, token) {
     const container = document.getElementById('search-albums-container');
@@ -7032,7 +7141,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (btnMore) {
           btnMore.addEventListener('click', (e) => {
             e.stopPropagation();
-            openDownloadModal(track);
+            openDownloadChoice({ track });
           });
         }
 
@@ -8822,38 +8931,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (tvkBtn) {
-      const isTvkPlaying = tvkBtn.classList.contains('playing');
       if (tvkBtn._morphAnim) {
         try { tvkBtn._morphAnim.cancel(); } catch (e) {}
         tvkBtn._morphAnim = null;
       }
-      const H = 56;
-      const pausedW = H;
-      const pausedR = H / 2;
-      const playingW = Math.round(H * 1.39);
-      const playingR = 20;
-
+      tvkBtn.style.width = '';
+      tvkBtn.style.height = '';
+      tvkBtn.style.borderRadius = '';
       tvkBtn.classList.toggle('playing', !!playing);
-
-      if (animate && isTvkPlaying !== !!playing) {
-        const cs = window.getComputedStyle(tvkBtn);
-        const curW = parseFloat(cs.width) || (isTvkPlaying ? playingW : pausedW);
-        const curR = parseFloat(cs.borderRadius) || (isTvkPlaying ? playingR : pausedR);
-
-        const targetW = playing ? playingW : pausedW;
-        const targetR = playing ? playingR : pausedR;
-        const mid1W = playing ? targetW * 1.10 : targetW * 0.90;
-        const mid2W = playing ? targetW * 0.97 : targetW * 1.03;
-
-        const keyframes = [
-          { width: `${curW}px`, borderRadius: `${curR}px`, easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
-          { width: `${mid1W}px`, borderRadius: `${targetR}px`, easing: 'cubic-bezier(0.3, 0, 0.2, 1)', offset: 0.45 },
-          { width: `${mid2W}px`, borderRadius: `${targetR}px`, easing: 'cubic-bezier(0.3, 0, 0.2, 1)', offset: 0.72 },
-          { width: `${targetW}px`, borderRadius: `${targetR}px`, offset: 1 }
-        ];
-
-        tvkBtn._morphAnim = tvkBtn.animate(keyframes, { duration: 340, easing: 'linear' });
-      }
+      tvkBtn.classList.toggle('on', !!playing);
     }
 
     if (!btn) return;
@@ -9293,32 +9379,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (el.platformYtm) el.platformYtm.addEventListener('click', () => setPlatform('ytmusic'));
   if (el.platformSc) el.platformSc.addEventListener('click', () => setPlatform('soundcloud'));
 
-  const engineApiDropdown = document.getElementById('engine-api-dropdown');
-  const engineApiTrigger = document.getElementById('engine-api-trigger');
-  const engineApiMenu = document.getElementById('engine-api-menu');
-  if (engineApiDropdown && engineApiTrigger && engineApiMenu) {
-    engineApiTrigger.addEventListener('click', (e) => {
-      e.stopPropagation();
-      engineApiDropdown.classList.toggle('open');
-    });
-
-    engineApiMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-      opt.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const val = opt.dataset.value;
-        setPlatform(val);
-        engineApiDropdown.classList.remove('open');
-      });
-    });
-
-    document.addEventListener('click', () => {
-      engineApiDropdown.classList.remove('open');
-    });
-  }
-
   function updateEngineWidthVar() {
     const container = document.querySelector('.platform-switch-container');
-    if (!container) return;
+    if (!container) {
+      document.documentElement.style.setProperty('--engine-w', '0px');
+      document.documentElement.style.setProperty('--engine-gap', '0px');
+      return;
+    }
     const isHidden = document.body.classList.contains('hide-engine-btns');
     if (isHidden) {
       document.documentElement.style.setProperty('--engine-w', '0px');
@@ -9331,36 +9398,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.documentElement.style.setProperty('--engine-gap', '16px');
       }
     }
-  }
-
-  const btnCompactEngineBtns = document.getElementById('btn-compact-engine-btns');
-  const isCompactEngine = localStorage.getItem('riff_compact_engine_btns') === '1';
-  document.body.classList.toggle('compact-engine-btns', isCompactEngine);
-  if (btnCompactEngineBtns) {
-    btnCompactEngineBtns.classList.toggle('active', isCompactEngine);
-    btnCompactEngineBtns.addEventListener('click', () => {
-      const next = !btnCompactEngineBtns.classList.contains('active');
-      btnCompactEngineBtns.classList.toggle('active', next);
-      document.body.classList.toggle('compact-engine-btns', next);
-      localStorage.setItem('riff_compact_engine_btns', next ? '1' : '0');
-      updateEngineWidthVar();
-      setTimeout(updateEngineWidthVar, 350);
-    });
-  }
-
-  const btnHideEngineBtns = document.getElementById('btn-hide-engine-btns');
-  const isHideEngine = localStorage.getItem('riff_hide_engine_btns') === '1';
-  document.body.classList.toggle('hide-engine-btns', isHideEngine);
-  if (btnHideEngineBtns) {
-    btnHideEngineBtns.classList.toggle('active', isHideEngine);
-    btnHideEngineBtns.addEventListener('click', () => {
-      const next = !btnHideEngineBtns.classList.contains('active');
-      btnHideEngineBtns.classList.toggle('active', next);
-      document.body.classList.toggle('hide-engine-btns', next);
-      localStorage.setItem('riff_hide_engine_btns', next ? '1' : '0');
-      updateEngineWidthVar();
-      setTimeout(updateEngineWidthVar, 350);
-    });
   }
 
   const btnPersistSound = document.getElementById('btn-persist-sound-settings');
@@ -9612,18 +9649,36 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  if (el.btnToggleHqAudio) {
-    el.btnToggleHqAudio.addEventListener('click', () => {
-      state.hqEnabled = !state.hqEnabled;
-      el.btnToggleHqAudio.classList.toggle('active', state.hqEnabled);
-      
-      if (el.hqPanelWrapper) {
-        el.hqPanelWrapper.classList.toggle('expanded', state.hqEnabled);
-        if (el.hqEnhancerCard) el.hqEnhancerCard.classList.toggle('is-expanded', state.hqEnabled);
-      }
-      initAudioContext();
-      updateHqRouting();
-      persistSoundSettings();
+  const handleHqToggle = () => {
+    state.hqEnabled = !state.hqEnabled;
+    if (el.btnToggleHqAudio) el.btnToggleHqAudio.classList.toggle('active', state.hqEnabled);
+    if (el.btnToggleHqAudioMain) el.btnToggleHqAudioMain.classList.toggle('active', state.hqEnabled);
+    if (el.hqEnhancerCard) el.hqEnhancerCard.classList.toggle('enabled', state.hqEnabled);
+    if (el.hqPanelWrapper) el.hqPanelWrapper.classList.toggle('expanded', state.hqEnabled);
+    initAudioContext();
+    updateHqRouting();
+    persistSoundSettings();
+  };
+  if (el.btnToggleHqAudio) el.btnToggleHqAudio.addEventListener('click', handleHqToggle);
+  if (el.btnToggleHqAudioMain) el.btnToggleHqAudioMain.addEventListener('click', handleHqToggle);
+
+  const handleNormalizeToggle = () => {
+    state.normalizeAudio = !state.normalizeAudio;
+    if (el.toggleNormalize) el.toggleNormalize.classList.toggle('active', state.normalizeAudio);
+    if (el.toggleNormalizeMain) el.toggleNormalizeMain.classList.toggle('active', state.normalizeAudio);
+    if (audioEngine && audioEngine.setNormalize) audioEngine.setNormalize(state.normalizeAudio);
+    localStorage.setItem('riff_normalize_audio', state.normalizeAudio ? 'true' : 'false');
+    persistSoundSettings();
+  };
+  if (el.toggleNormalize) el.toggleNormalize.addEventListener('click', handleNormalizeToggle);
+  if (el.toggleNormalizeMain) el.toggleNormalizeMain.addEventListener('click', handleNormalizeToggle);
+
+  if (el.sliderCrossfadeMain) {
+    el.sliderCrossfadeMain.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value, 10);
+      state.crossfadeDuration = val;
+      if (el.valCrossfadeMain) el.valCrossfadeMain.textContent = val === 0 ? 'Off' : `${val}s`;
+      localStorage.setItem('riff_crossfade_duration', String(val));
     });
   }
 
@@ -9639,9 +9694,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         else if (state.hqSettings.preset === 'vinyl') { v = 15; a = -15; b = 25; }
         else if (state.hqSettings.preset === 'concert') { v = -10; a = 30; b = 15; }
 
-        if (el.sliderHqVocal) { el.sliderHqVocal.value = v; el.valHqVocal.textContent = (v > 0 ? '+' : '') + v + '%'; state.hqSettings.vocal = v; }
-        if (el.sliderHqAir) { el.sliderHqAir.value = a; el.valHqAir.textContent = (a > 0 ? '+' : '') + a + '%'; state.hqSettings.air = a; }
-        if (el.sliderHqBass) { el.sliderHqBass.value = b; el.valHqBass.textContent = (b > 0 ? '+' : '') + b + '%'; state.hqSettings.bass = b; }
+        state.hqSettings.vocal = v;
+        state.hqSettings.air = a;
+        state.hqSettings.bass = b;
+
+        if (el.sliderHqVocal) el.sliderHqVocal.value = v;
+        if (el.valHqVocal) el.valHqVocal.textContent = (v > 0 ? '+' : '') + v + '%';
+        if (el.sliderHqVocalMain) el.sliderHqVocalMain.value = v;
+        if (el.valHqVocalMain) el.valHqVocalMain.textContent = (v > 0 ? '+' : '') + v + '%';
+
+        if (el.sliderHqAir) el.sliderHqAir.value = a;
+        if (el.valHqAir) el.valHqAir.textContent = (a > 0 ? '+' : '') + a + '%';
+        if (el.sliderHqAirMain) el.sliderHqAirMain.value = a;
+        if (el.valHqAirMain) el.valHqAirMain.textContent = (a > 0 ? '+' : '') + a + '%';
+
+        if (el.sliderHqBass) el.sliderHqBass.value = b;
+        if (el.valHqBass) el.valHqBass.textContent = (b > 0 ? '+' : '') + b + '%';
+        if (el.sliderHqBassMain) el.sliderHqBassMain.value = b;
+        if (el.valHqBassMain) el.valHqBassMain.textContent = (b > 0 ? '+' : '') + b + '%';
 
         applyHqSettings();
       });
@@ -9649,17 +9719,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   ['Vocal', 'Air', 'Bass'].forEach(type => {
-    const slider = el[`sliderHq${type}`];
-    const valDisplay = el[`valHq${type}`];
-    if (slider) {
-      slider.addEventListener('input', (e) => {
-        const val = parseInt(e.target.value, 10);
-        if (valDisplay) valDisplay.textContent = (val > 0 ? '+' : '') + val + '%';
-        state.hqSettings[type.toLowerCase()] = val;
-        if (el.hqPresetChips) el.hqPresetChips.forEach(c => c.classList.remove('active'));
-        applyHqSettings();
-      });
-    }
+    const key = type.toLowerCase();
+    const sModal = el[`sliderHq${type}`];
+    const sMain = el[`sliderHq${type}Main`];
+    const vModal = el[`valHq${type}`];
+    const vMain = el[`valHq${type}Main`];
+
+    const onHqInput = (e) => {
+      const val = parseInt(e.target.value, 10);
+      state.hqSettings[key] = val;
+      const text = `${val > 0 ? '+' : ''}${val}%`;
+      if (sModal && sModal !== e.target) sModal.value = val;
+      if (sMain && sMain !== e.target) sMain.value = val;
+      if (vModal) vModal.textContent = text;
+      if (vMain) vMain.textContent = text;
+      if (el.hqPresetChips) el.hqPresetChips.forEach(c => c.classList.remove('active'));
+      applyHqSettings();
+    };
+
+    if (sModal) sModal.addEventListener('input', onHqInput);
+    if (sMain) sMain.addEventListener('input', onHqInput);
   });
 
   if (el.hqEngineSelect) {
@@ -9707,192 +9786,301 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  if (el.sliderSpeed) {
-    el.sliderSpeed.addEventListener('input', (e) => {
-      const val = parseFloat(e.target.value);
-      state.audioSettings.speed = val;
-      state.audioSettings.speedPitch = 1.0;
-      if (el.sliderSpeedPitch) el.sliderSpeedPitch.value = 1.0;
-      if (el.valSpeedPitch) el.valSpeedPitch.textContent = '1.00x';
-      if (el.valSpeed) el.valSpeed.textContent = `${val.toFixed(2)}x`;
-      deselectActivePreset();
-      applyAudioSettings();
+  // Speed controls (modal + main + pills)
+  const setAudioSpeed = (val) => {
+    state.audioSettings.speed = val;
+    state.audioSettings.speedPitch = 1.0;
+    const text = `${val.toFixed(2)}x`;
+    if (el.sliderSpeed) el.sliderSpeed.value = val;
+    if (el.sliderSpeedMain) el.sliderSpeedMain.value = val;
+    if (el.valSpeed) el.valSpeed.textContent = text;
+    if (el.valSpeedMain) el.valSpeedMain.textContent = text;
+    document.querySelectorAll('.quick-speed-btn').forEach(btn => {
+      const sp = parseFloat(btn.dataset.speed);
+      btn.classList.toggle('active', Math.abs(sp - val) < 0.01);
     });
+    deselectActivePreset();
+    applyAudioSettings();
+    persistSoundSettings();
+  };
+
+  if (el.sliderSpeed) {
+    el.sliderSpeed.addEventListener('input', (e) => setAudioSpeed(parseFloat(e.target.value)));
     el.sliderSpeed.addEventListener('change', () => renderPresets());
   }
-
-  if (el.sliderSpeedPitch) {
-    el.sliderSpeedPitch.addEventListener('input', (e) => {
-      const val = parseFloat(e.target.value);
-      state.audioSettings.speedPitch = val;
-      state.audioSettings.speed = 1.0;
-      if (el.sliderSpeed) el.sliderSpeed.value = 1.0;
-      if (el.valSpeed) el.valSpeed.textContent = '1.00x';
-      if (el.valSpeedPitch) el.valSpeedPitch.textContent = `${val.toFixed(2)}x`;
-      deselectActivePreset();
-      applyAudioSettings();
-    });
-    el.sliderSpeedPitch.addEventListener('change', () => renderPresets());
+  if (el.sliderSpeedMain) {
+    el.sliderSpeedMain.addEventListener('input', (e) => setAudioSpeed(parseFloat(e.target.value)));
+    el.sliderSpeedMain.addEventListener('change', () => renderPresets());
   }
+  document.querySelectorAll('.quick-speed-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const sp = parseFloat(btn.dataset.speed);
+      if (!Number.isNaN(sp)) {
+        setAudioSpeed(sp);
+        renderPresets();
+      }
+    });
+  });
+
+  // Pitch controls (modal + main)
+  const setAudioPitch = (val) => {
+    state.audioSettings.pitch = val;
+    const text = `${val > 0 ? '+' : ''}${val} st`;
+    if (el.sliderPitch) el.sliderPitch.value = val;
+    if (el.sliderPitchMain) el.sliderPitchMain.value = val;
+    if (el.valPitch) el.valPitch.textContent = text;
+    if (el.valPitchMain) el.valPitchMain.textContent = text;
+    deselectActivePreset();
+    applyAudioSettings();
+    persistSoundSettings();
+  };
 
   if (el.sliderPitch) {
-    el.sliderPitch.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      state.audioSettings.pitch = val;
-      if (el.valPitch) el.valPitch.textContent = `${val > 0 ? '+' : ''}${val} st`;
-      deselectActivePreset();
-      applyAudioSettings();
-    });
+    el.sliderPitch.addEventListener('input', (e) => setAudioPitch(parseInt(e.target.value, 10)));
     el.sliderPitch.addEventListener('change', () => renderPresets());
   }
+  if (el.sliderPitchMain) {
+    el.sliderPitchMain.addEventListener('input', (e) => setAudioPitch(parseInt(e.target.value, 10)));
+    el.sliderPitchMain.addEventListener('change', () => renderPresets());
+  }
 
+  // Preserve Pitch toggle
+  const handlePreservePitchToggle = () => {
+    state.audioSettings.preservePitch = state.audioSettings.preservePitch === false ? true : false;
+    const on = state.audioSettings.preservePitch !== false;
+    if (el.togglePreservePitch) el.togglePreservePitch.classList.toggle('active', on);
+    if (el.togglePreservePitchMain) el.togglePreservePitchMain.classList.toggle('active', on);
+    applyAudioSettings();
+    persistSoundSettings();
+  };
+  if (el.togglePreservePitch) el.togglePreservePitch.addEventListener('click', handlePreservePitchToggle);
+  if (el.togglePreservePitchMain) el.togglePreservePitchMain.addEventListener('click', handlePreservePitchToggle);
+
+  // Reverb controls (modal + main)
+  const setAudioReverb = (val) => {
+    state.audioSettings.reverb = val;
+    const text = `${val}%`;
+    if (el.sliderReverb) el.sliderReverb.value = val;
+    if (el.sliderReverbMain) el.sliderReverbMain.value = val;
+    if (el.valReverb) el.valReverb.textContent = text;
+    if (el.valReverbMain) el.valReverbMain.textContent = text;
+    deselectActivePreset();
+    applyAudioSettings();
+    persistSoundSettings();
+  };
   if (el.sliderReverb) {
-    el.sliderReverb.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      state.audioSettings.reverb = val;
-      if (el.valReverb) el.valReverb.textContent = `${val}%`;
-      deselectActivePreset();
-      applyAudioSettings();
-    });
+    el.sliderReverb.addEventListener('input', (e) => setAudioReverb(parseInt(e.target.value, 10)));
     el.sliderReverb.addEventListener('change', () => renderPresets());
   }
+  if (el.sliderReverbMain) {
+    el.sliderReverbMain.addEventListener('input', (e) => setAudioReverb(parseInt(e.target.value, 10)));
+    el.sliderReverbMain.addEventListener('change', () => renderPresets());
+  }
 
+  // Distortion / Saturation controls (modal + main)
+  const setAudioDistortion = (val) => {
+    state.audioSettings.distortion = val;
+    const text = `${val}%`;
+    if (el.sliderDistortion) el.sliderDistortion.value = val;
+    if (el.sliderDistortionMain) el.sliderDistortionMain.value = val;
+    if (el.valDistortion) el.valDistortion.textContent = text;
+    if (el.valDistortionMain) el.valDistortionMain.textContent = text;
+    deselectActivePreset();
+    applyAudioSettings();
+    persistSoundSettings();
+  };
   if (el.sliderDistortion) {
-    el.sliderDistortion.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      state.audioSettings.distortion = val;
-      if (el.valDistortion) el.valDistortion.textContent = `${val}%`;
-      deselectActivePreset();
-      applyAudioSettings();
-    });
+    el.sliderDistortion.addEventListener('input', (e) => setAudioDistortion(parseInt(e.target.value, 10)));
     el.sliderDistortion.addEventListener('change', () => renderPresets());
   }
+  if (el.sliderDistortionMain) {
+    el.sliderDistortionMain.addEventListener('input', (e) => setAudioDistortion(parseInt(e.target.value, 10)));
+    el.sliderDistortionMain.addEventListener('change', () => renderPresets());
+  }
 
+  // Preamp Gain controls (modal + main)
+  const setAudioGain = (val) => {
+    state.audioSettings.volume = val / 100;
+    const text = `${val}%`;
+    if (el.sliderGain) el.sliderGain.value = val;
+    if (el.sliderGainMain) el.sliderGainMain.value = val;
+    if (el.valGain) el.valGain.textContent = text;
+    if (el.valGainMain) el.valGainMain.textContent = text;
+    deselectActivePreset();
+    applyAudioSettings();
+    persistSoundSettings();
+  };
   if (el.sliderGain) {
-    el.sliderGain.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      state.audioSettings.volume = val / 100;
-      if (el.valGain) el.valGain.textContent = `${val}%`;
-      deselectActivePreset();
-      applyAudioSettings();
-    });
+    el.sliderGain.addEventListener('input', (e) => setAudioGain(parseInt(e.target.value, 10)));
     el.sliderGain.addEventListener('change', () => renderPresets());
   }
-
-  if (el.sliderEcho) {
-    el.sliderEcho.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      state.audioSettings.echo = val;
-      if (el.valEcho) el.valEcho.textContent = `${val}%`;
-      deselectActivePreset();
-      applyAudioSettings();
-    });
-    el.sliderEcho.addEventListener('change', () => renderPresets());
+  if (el.sliderGainMain) {
+    el.sliderGainMain.addEventListener('input', (e) => setAudioGain(parseInt(e.target.value, 10)));
+    el.sliderGainMain.addEventListener('change', () => renderPresets());
   }
 
+  // Echo / Delay controls (modal + main)
+  const setAudioEcho = (val) => {
+    state.audioSettings.echo = val;
+    const text = `${val}%`;
+    if (el.sliderEcho) el.sliderEcho.value = val;
+    if (el.sliderEchoMain) el.sliderEchoMain.value = val;
+    if (el.valEcho) el.valEcho.textContent = text;
+    if (el.valEchoMain) el.valEchoMain.textContent = text;
+    deselectActivePreset();
+    applyAudioSettings();
+    persistSoundSettings();
+  };
+  if (el.sliderEcho) {
+    el.sliderEcho.addEventListener('input', (e) => setAudioEcho(parseInt(e.target.value, 10)));
+    el.sliderEcho.addEventListener('change', () => renderPresets());
+  }
+  if (el.sliderEchoMain) {
+    el.sliderEchoMain.addEventListener('input', (e) => setAudioEcho(parseInt(e.target.value, 10)));
+    el.sliderEchoMain.addEventListener('change', () => renderPresets());
+  }
+
+  // 3-Band EQ (Low, Mid, High)
   ['low', 'mid', 'high'].forEach(band => {
     const cap = band.charAt(0).toUpperCase() + band.slice(1);
-    const slider = el[`sliderEq${cap}`];
-    const valEl = el[`valEq${cap}`];
-    if (slider) {
-      slider.addEventListener('input', (e) => {
-        const val = parseInt(e.target.value, 10);
-        if (!state.audioSettings.eq) state.audioSettings.eq = { low: 0, mid: 0, high: 0 };
-        state.audioSettings.eq[band] = val;
-        if (valEl) valEl.textContent = `${val > 0 ? '+' : ''}${val} dB`;
-        deselectActivePreset();
-        applyAudioSettings();
-      });
-      slider.addEventListener('change', () => renderPresets());
-      slider.addEventListener('dblclick', () => {
-        slider.value = 0;
-        if (!state.audioSettings.eq) state.audioSettings.eq = { low: 0, mid: 0, high: 0 };
-        state.audioSettings.eq[band] = 0;
-        if (valEl) valEl.textContent = '0 dB';
-        deselectActivePreset();
-        applyAudioSettings();
-        renderPresets();
-      });
+    const sModal = el[`sliderEq${cap}`];
+    const sMain = el[`sliderEq${cap}Main`];
+    const vModal = el[`valEq${cap}`];
+    const vMain = el[`valEq${cap}Main`];
+
+    const setEqBand = (val) => {
+      if (!state.audioSettings.eq) state.audioSettings.eq = { low: 0, mid: 0, high: 0 };
+      state.audioSettings.eq[band] = val;
+      const text = `${val > 0 ? '+' : ''}${val} dB`;
+      if (sModal) sModal.value = val;
+      if (sMain) sMain.value = val;
+      if (vModal) vModal.textContent = text;
+      if (vMain) vMain.textContent = text;
+      deselectActivePreset();
+      applyAudioSettings();
+      persistSoundSettings();
+    };
+
+    if (sModal) {
+      sModal.addEventListener('input', (e) => setEqBand(parseInt(e.target.value, 10)));
+      sModal.addEventListener('change', () => renderPresets());
+      sModal.addEventListener('dblclick', () => { setEqBand(0); renderPresets(); });
+    }
+    if (sMain) {
+      sMain.addEventListener('input', (e) => setEqBand(parseInt(e.target.value, 10)));
+      sMain.addEventListener('change', () => renderPresets());
+      sMain.addEventListener('dblclick', () => { setEqBand(0); renderPresets(); });
     }
   });
 
   function init10BandEqUI() {
-    if (!el.eqBands) return;
+    const containers = [el.eqBands, el.eqBandsMain].filter(Boolean);
+    if (!containers.length) return;
 
-    el.eqBands.innerHTML = '';
+    containers.forEach(container => { container.innerHTML = ''; });
     const currentBands = state.audioSettings.eqBands || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
     EQ_BAND_LABELS.forEach((freqLabel, i) => {
-      const col = document.createElement('div');
-      col.className = 'eq-band';
-
-      const valSpan = document.createElement('span');
-      valSpan.className = 'eq-band-val';
       const initialVal = currentBands[i] !== undefined ? currentBands[i] : 0;
-      valSpan.textContent = `${initialVal > 0 ? '+' : ''}${initialVal} dB`;
 
-      const sliderBox = document.createElement('div');
-      sliderBox.className = 'eq-slider-box';
+      containers.forEach(container => {
+        const col = document.createElement('div');
+        col.className = 'eq-band';
 
-      const input = document.createElement('input');
-      input.type = 'range';
-      input.className = 'eq-band-range';
-      input.min = '-12';
-      input.max = '12';
-      input.step = '1';
-      input.value = String(initialVal);
-      sliderBox.appendChild(input);
+        const valSpan = document.createElement('span');
+        valSpan.className = 'eq-band-val';
+        valSpan.textContent = `${initialVal > 0 ? '+' : ''}${initialVal} dB`;
 
-      const freqSpan = document.createElement('span');
-      freqSpan.className = 'eq-band-freq';
-      freqSpan.textContent = freqLabel;
+        const sliderBox = document.createElement('div');
+        sliderBox.className = 'eq-slider-box';
 
-      input.addEventListener('input', (e) => {
-        const val = parseInt(e.target.value, 10);
-        if (!Array.isArray(state.audioSettings.eqBands)) {
-          state.audioSettings.eqBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        }
-        state.audioSettings.eqBands[i] = val;
-        valSpan.textContent = `${val > 0 ? '+' : ''}${val} dB`;
-        deselectActivePreset();
-        applyAudioSettings();
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.className = 'eq-band-range';
+        input.min = '-12';
+        input.max = '12';
+        input.step = '1';
+        input.value = String(initialVal);
+        sliderBox.appendChild(input);
+
+        const freqSpan = document.createElement('span');
+        freqSpan.className = 'eq-band-freq';
+        freqSpan.textContent = freqLabel;
+
+        const updateBand = (val) => {
+          if (!Array.isArray(state.audioSettings.eqBands)) {
+            state.audioSettings.eqBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+          }
+          state.audioSettings.eqBands[i] = val;
+          const text = `${val > 0 ? '+' : ''}${val} dB`;
+
+          // Sync all corresponding sliders & labels across both containers
+          containers.forEach(c => {
+            const inputs = c.querySelectorAll('.eq-band-range');
+            const labels = c.querySelectorAll('.eq-band-val');
+            if (inputs[i]) inputs[i].value = String(val);
+            if (labels[i]) labels[i].textContent = text;
+          });
+
+          deselectActivePreset();
+          applyAudioSettings();
+          persistSoundSettings();
+        };
+
+        input.addEventListener('input', (e) => updateBand(parseInt(e.target.value, 10)));
+        input.addEventListener('change', () => renderPresets());
+        input.addEventListener('dblclick', () => { updateBand(0); renderPresets(); });
+
+        col.appendChild(valSpan);
+        col.appendChild(sliderBox);
+        col.appendChild(freqSpan);
+        container.appendChild(col);
       });
-      input.addEventListener('change', () => renderPresets());
-
-      input.addEventListener('dblclick', () => {
-        input.value = '0';
-        if (!Array.isArray(state.audioSettings.eqBands)) {
-          state.audioSettings.eqBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        }
-        state.audioSettings.eqBands[i] = 0;
-        valSpan.textContent = '0 dB';
-        deselectActivePreset();
-        applyAudioSettings();
-        renderPresets();
-      });
-
-      col.appendChild(valSpan);
-      col.appendChild(sliderBox);
-      col.appendChild(freqSpan);
-      el.eqBands.appendChild(col);
     });
 
-    if (el.btnResetEqBands) {
-      el.btnResetEqBands.addEventListener('click', () => {
-        state.audioSettings.eqBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        const inputs = el.eqBands.querySelectorAll('.eq-band-range');
-        const valLabels = el.eqBands.querySelectorAll('.eq-band-val');
+    const reset10Bands = () => {
+      state.audioSettings.eqBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      containers.forEach(container => {
+        const inputs = container.querySelectorAll('.eq-band-range');
+        const valLabels = container.querySelectorAll('.eq-band-val');
         inputs.forEach((input, i) => {
           input.value = '0';
           if (valLabels[i]) valLabels[i].textContent = '0 dB';
         });
-        deselectActivePreset();
-        applyAudioSettings();
-        renderPresets();
       });
-    }
+      deselectActivePreset();
+      applyAudioSettings();
+      persistSoundSettings();
+      renderPresets();
+    };
+
+    if (el.btnResetEqBands) el.btnResetEqBands.addEventListener('click', reset10Bands);
+    if (el.btnResetEqMain) el.btnResetEqMain.addEventListener('click', reset10Bands);
   }
 
   init10BandEqUI();
+
+  // Reset Audio (modal and main view)
+  const resetAllAudioSettings = () => {
+    state.activePresetId = 'p_default';
+    state.audioSettings = { speed: 1.0, speedPitch: 1.0, pitch: 0, preservePitch: true, reverb: 0, distortion: 0, volume: 1.0, echo: 0, eq: { low: 0, mid: 0, high: 0 }, eqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+    state.hqSettings = { engine: 'studio', preset: 'studio', vocal: 0, air: 0, bass: 0 };
+    state.hqEnabled = false;
+    state.normalizeAudio = false;
+    if (audioEngine) {
+      if (audioEngine.setHqEnabled) audioEngine.setHqEnabled(false);
+      if (audioEngine.setNormalize) audioEngine.setNormalize(false);
+    }
+    syncSettingsSlidersToState();
+    applyAudioSettings();
+    applyHqSettings();
+    renderPresets();
+    persistSoundSettings();
+  };
+
+  const btnResetAudioModal = document.getElementById('btn-reset-audio');
+  if (btnResetAudioModal) btnResetAudioModal.addEventListener('click', resetAllAudioSettings);
+  if (el.btnResetAudioMain) el.btnResetAudioMain.addEventListener('click', resetAllAudioSettings);
 
   if (el.themeModeBtns) {
     el.themeModeBtns.forEach(btn => {
@@ -9907,6 +10095,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (el.themeSwatches) {
     el.themeSwatches.forEach(sw => {
       sw.addEventListener('click', () => {
+        if (sw.dataset.color === 'auto') {
+          state.themeAccentAuto = true;
+          localStorage.setItem('riff_theme_accent_auto', '1');
+          updateThemeFromState();
+          return;
+        }
+        state.themeAccentAuto = false;
+        localStorage.removeItem('riff_theme_accent_auto');
         state.themeAccent = sw.dataset.color;
         localStorage.setItem('riff_theme_accent', state.themeAccent);
         if (state.themeMode === 'auto') {
@@ -9921,6 +10117,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (el.customColorInput) {
     el.customColorInput.addEventListener('input', (e) => {
+      state.themeAccentAuto = false;
+      localStorage.removeItem('riff_theme_accent_auto');
       state.themeAccent = e.target.value;
       localStorage.setItem('riff_theme_accent', state.themeAccent);
       if (state.themeMode === 'auto') {
@@ -9936,6 +10134,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (el.sliderHue) {
     const handleHue = (h) => {
       if (el.valHue) el.valHue.textContent = h + '°';
+      state.themeAccentAuto = false;
+      localStorage.removeItem('riff_theme_accent_auto');
       state.themeAccent = hslToHex(h, 55, 50);
       localStorage.setItem('riff_theme_accent', state.themeAccent);
       if (state.themeMode === 'auto') {
@@ -9984,31 +10184,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       handleIntensity(val);
     });
   }
-  if (el.sliderBrightness) {
-    const handleBrightness = (val) => {
-      state.themeBrightness = val;
-      if (el.valBrightness) el.valBrightness.textContent = val + '%';
-      localStorage.setItem('riff_theme_brightness', val.toString());
-      if (state.themeMode === 'auto') {
-        const targetMode = currentEffectiveMode || 'dark';
-        state.themeMode = targetMode;
-        localStorage.setItem('riff_theme_mode', targetMode);
-        if (el.themeModeBtns) {
-          el.themeModeBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.mode === targetMode));
-        }
-      }
-      updateThemeFromState();
-    };
-    el.sliderBrightness.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      handleBrightness(val);
-    });
-    el.sliderBrightness.addEventListener('change', (e) => {
-      const val = parseInt(e.target.value, 10);
-      handleBrightness(val);
-    });
-  }
-
   if (el.sliderScale) {
     el.sliderScale.addEventListener('input', (e) => {
       const val = parseInt(e.target.value, 10);
@@ -10028,32 +10203,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  if (el.sliderFontScale) {
-    el.sliderFontScale.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      if (el.valFontScale) el.valFontScale.textContent = `${val}%`;
-      document.documentElement.style.setProperty('--font-scale', ((val / 100) * 0.95 * 1.25).toString());
-      localStorage.setItem('riff_font_scale', val.toString());
-      requestAnimationFrame(updateEngineWidthVar);
-    });
-  }
-
-  const fontOptGoogle = document.getElementById('font-opt-google');
-  const fontOptSf = document.getElementById('font-opt-sf');
-  const fontOptSystem = document.getElementById('font-opt-system');
-
-  [
-    { btn: fontOptGoogle, key: 'google' },
-    { btn: fontOptSf, key: 'sf' },
-    { btn: fontOptSystem, key: 'system' }
-  ].forEach(({ btn, key }) => {
-    if (btn) {
-      btn.addEventListener('click', () => {
-        localStorage.setItem('riff_font', key);
-        applyFont(key);
-      });
-    }
-  });
+  // Interface font is fixed to Google Sans
+  localStorage.removeItem('riff_font');
   applyFont(state.riffFont);
 
   function applySearchPos(pos) {
@@ -10117,16 +10268,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.body.classList.remove('no-nav-transition');
   }, 50);
 
-  if (el.sliderCornerRadius) {
-    el.sliderCornerRadius.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      if (el.valCornerRadius) el.valCornerRadius.textContent = val === 16 ? 'Default' : `${val}px`;
-      document.documentElement.style.setProperty('--md-shape-corner-l', `${val}px`);
-      document.documentElement.style.setProperty('--md-shape-corner-m', `${Math.max(0, val - 4)}px`);
-      localStorage.setItem('riff_corner_radius', val.toString());
-    });
-  }
-
   if (el.sliderUiAlpha) {
     el.sliderUiAlpha.addEventListener('input', (e) => {
       const val = Math.max(20, Math.min(100, parseInt(e.target.value, 10) || 100));
@@ -10145,53 +10286,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.documentElement.style.setProperty('--ui-alpha', `${val}%`);
       localStorage.setItem('riff_ui_alpha', val.toString());
       refreshCachedThemeColors();
-    });
-  }
-
-  if (el.sliderTextAlpha) {
-    el.sliderTextAlpha.addEventListener('input', (e) => {
-      const val = Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 100));
-      if (el.valTextAlpha) el.valTextAlpha.textContent = `${val}%`;
-      document.documentElement.style.setProperty('--text-alpha', `${val}%`);
-      localStorage.setItem('riff_text_alpha', val.toString());
-      refreshCachedThemeColors();
-    });
-  }
-
-  if (el.btnResetTextAlpha) {
-    el.btnResetTextAlpha.addEventListener('click', () => {
-      const val = 100;
-      if (el.sliderTextAlpha) el.sliderTextAlpha.value = val;
-      if (el.valTextAlpha) el.valTextAlpha.textContent = `${val}%`;
-      document.documentElement.style.setProperty('--text-alpha', `${val}%`);
-      localStorage.setItem('riff_text_alpha', val.toString());
-      refreshCachedThemeColors();
-    });
-  }
-
-  const btnChooseBannerMedia = document.getElementById('btn-choose-banner-media');
-  const btnResetBannerMedia = document.getElementById('btn-reset-banner-media');
-
-  if (btnChooseBannerMedia) {
-    btnChooseBannerMedia.addEventListener('click', async () => {
-      if (window.electronAPI && window.electronAPI.pickMedia) {
-        const url = await window.electronAPI.pickMedia();
-        if (url) {
-          localStorage.setItem('riff_banner_media', url);
-          const thumb = getTrackThumbUrl(state.currentTrack);
-          updateRightPanelBanner(thumb);
-          updatePlaylistDetailBanner(thumb);
-        }
-      }
-    });
-  }
-
-  if (btnResetBannerMedia) {
-    btnResetBannerMedia.addEventListener('click', () => {
-      localStorage.removeItem('riff_banner_media');
-      const thumb = getTrackThumbUrl(state.currentTrack);
-      updateRightPanelBanner(thumb);
-      updatePlaylistDetailBanner(thumb);
     });
   }
 
@@ -10256,49 +10350,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       root.style.setProperty('--banner-object-fit', 'cover');
       root.style.setProperty('--banner-scale', 'scale(1.06)');
     }
-  }
-
-  const selectBannerFit = document.getElementById('select-banner-fit');
-  const bannerFitDropdown = document.getElementById('banner-fit-dropdown');
-  const bannerFitTrigger = document.getElementById('banner-fit-trigger');
-  const bannerFitLabel = document.getElementById('banner-fit-label');
-  const bannerFitMenu = document.getElementById('banner-fit-menu');
-
-  if (selectBannerFit) {
-    selectBannerFit.value = savedBannerFit;
-  }
-
-  if (bannerFitDropdown && bannerFitTrigger && bannerFitMenu) {
-    const curFit = savedBannerFit || 'zoom';
-    if (bannerFitLabel) {
-      bannerFitLabel.textContent = curFit.charAt(0).toUpperCase() + curFit.slice(1);
-    }
-    bannerFitMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-      opt.classList.toggle('selected', opt.dataset.value === curFit);
-    });
-
-    bannerFitTrigger.addEventListener('click', (e) => {
-      e.stopPropagation();
-      bannerFitDropdown.classList.toggle('open');
-    });
-
-    bannerFitMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-      opt.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const val = opt.dataset.value;
-        localStorage.setItem('riff_banner_fit', val);
-        applyBannerFit(val);
-        if (bannerFitLabel) bannerFitLabel.textContent = opt.textContent;
-        bannerFitMenu.querySelectorAll('.m3-dropdown-option').forEach(o => o.classList.remove('selected'));
-        opt.classList.add('selected');
-        if (selectBannerFit) selectBannerFit.value = val;
-        bannerFitDropdown.classList.remove('open');
-      });
-    });
-
-    document.addEventListener('click', () => {
-      bannerFitDropdown.classList.remove('open');
-    });
   }
 
   const btnChooseCustomBg = document.getElementById('btn-choose-custom-bg');
@@ -10487,7 +10538,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const sliderCoverBgBrightness = document.getElementById('slider-cover-bg-brightness');
   const valCoverBgBrightness = document.getElementById('val-cover-bg-brightness');
   if (sliderCoverBgBrightness) {
-    const savedBrightness = parseInt(localStorage.getItem('riff_cover_bg_brightness') ?? '45', 10);
+    const savedBrightness = parseInt(localStorage.getItem('riff_cover_bg_brightness') ?? '100', 10);
     sliderCoverBgBrightness.value = savedBrightness;
     if (valCoverBgBrightness) valCoverBgBrightness.textContent = `${savedBrightness}%`;
     document.documentElement.style.setProperty('--cover-bg-brightness', (savedBrightness / 100).toString());
@@ -10508,24 +10559,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   registerFx(document.getElementById('artist-hero-backdrop'), 'hero', document.getElementById('view-artist'));
   document.body.classList.toggle('no-clip-fx', !getAdv('clip_fx', true));
   applyFxClip();
-
-  const sliderMeshBrightness = document.getElementById('slider-mesh-brightness');
-  const valMeshBrightness = document.getElementById('val-mesh-brightness');
-  if (sliderMeshBrightness) {
-    sliderMeshBrightness.value = state.meshBrightness;
-    if (valMeshBrightness) valMeshBrightness.textContent = `${state.meshBrightness}%`;
-    sliderMeshBrightness.addEventListener('input', (e) => {
-      const v = parseInt(e.target.value, 10);
-      if (valMeshBrightness) valMeshBrightness.textContent = `${v}%`;
-    });
-    sliderMeshBrightness.addEventListener('change', (e) => {
-      const v = parseInt(e.target.value, 10);
-      state.meshBrightness = v;
-      if (valMeshBrightness) valMeshBrightness.textContent = `${v}%`;
-      localStorage.setItem('riff_mesh_brightness', v.toString());
-      updateThemeFromState();
-    });
-  }
 
   const DEFAULT_MESH_CFG = {
     p1: { x: 20, y: 0 },
@@ -10715,42 +10748,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   attachDotDrag(dot1, 'p1');
   attachDotDrag(dot2, 'p2');
 
-  const paletteDropdown = document.getElementById('palette-style-dropdown');
-  const paletteTrigger = document.getElementById('palette-style-trigger');
-  const paletteLabel = document.getElementById('palette-style-trigger-label');
-  const paletteMenu = document.getElementById('palette-style-menu');
-  if (paletteDropdown && paletteTrigger && paletteMenu) {
-    const currentStyle = state.paletteStyle || 'classic';
-    const styleObj = PALETTE_STYLES[currentStyle] || PALETTE_STYLES.classic;
-    if (paletteLabel) paletteLabel.textContent = styleObj.label;
-    paletteMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-      opt.classList.toggle('selected', opt.dataset.value === currentStyle);
-    });
-
-    paletteTrigger.addEventListener('click', (e) => {
-      e.stopPropagation();
-      paletteDropdown.classList.toggle('open');
-    });
-
-    paletteMenu.querySelectorAll('.m3-dropdown-option').forEach(opt => {
-      opt.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const val = opt.dataset.value;
-        state.paletteStyle = val;
-        localStorage.setItem('riff_palette_style', state.paletteStyle);
-        if (paletteLabel) paletteLabel.textContent = opt.textContent;
-        paletteMenu.querySelectorAll('.m3-dropdown-option').forEach(o => o.classList.remove('selected'));
-        opt.classList.add('selected');
-        paletteDropdown.classList.remove('open');
-        updateThemeFromState();
-      });
-    });
-
-    document.addEventListener('click', () => {
-      paletteDropdown.classList.remove('open');
-    });
-  }
-
   const btnToggleAdv = document.getElementById('btn-toggle-adv-section');
   const advWrapper = document.getElementById('adv-collapsible-wrapper');
   if (btnToggleAdv && advWrapper) {
@@ -10901,34 +10898,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   function applyNoHandCursor(on) {
     document.body.classList.toggle('no-hand-cursor', !!on);
   }
-  const btnNoHandCursor = document.getElementById('btn-no-hand-cursor');
-  const noHand = localStorage.getItem('riff_no_hand_cursor') !== '0';
-  applyNoHandCursor(noHand);
-  if (btnNoHandCursor) {
-    btnNoHandCursor.classList.toggle('active', noHand);
-    btnNoHandCursor.addEventListener('click', () => {
-      const next = !btnNoHandCursor.classList.contains('active');
-      btnNoHandCursor.classList.toggle('active', next);
-      localStorage.setItem('riff_no_hand_cursor', next ? '1' : '0');
-      applyNoHandCursor(next);
-    });
-  }
+  applyNoHandCursor(true);
+  localStorage.removeItem('riff_no_hand_cursor');
 
   function applyHighlightButtons(on) {
     document.body.classList.toggle('highlight-buttons', !!on);
   }
-  const btnHighlightButtons = document.getElementById('btn-highlight-buttons');
-  const initialHighlightButtons = localStorage.getItem('riff_highlight_buttons') !== '0';
-  applyHighlightButtons(initialHighlightButtons);
-  if (btnHighlightButtons) {
-    btnHighlightButtons.classList.toggle('active', initialHighlightButtons);
-    btnHighlightButtons.addEventListener('click', () => {
-      const next = !btnHighlightButtons.classList.contains('active');
-      btnHighlightButtons.classList.toggle('active', next);
-      localStorage.setItem('riff_highlight_buttons', next ? '1' : '0');
-      applyHighlightButtons(next);
-    });
-  }
+  applyHighlightButtons(true);
+  localStorage.removeItem('riff_highlight_buttons');
 
   function watchSliderValue(input, onChange) {
     const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
@@ -11136,9 +11113,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (wrap._isCenterClick) {
           wrap._isCenterClick = false;
           if (typeof openTvKaraoke === 'function') {
-            openTvKaraoke(false);
+            openTvKaraoke(true);
           } else if (typeof window.openTvKaraoke === 'function') {
-            window.openTvKaraoke(false);
+            window.openTvKaraoke(true);
           } else if (typeof window.openFullscreenPlayer === 'function') {
             window.openFullscreenPlayer();
           }
@@ -11314,8 +11291,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     syncBgVideoPlayback();
     applyM3Cover();
   }
-  const btnBarWave = document.getElementById('btn-bar-wave');
-  const barWaveOn = localStorage.getItem('riff_bar_wave') !== '0';
+  const barWaveOn = true;
   function applyBarWave(on) {
     const vc = document.getElementById('visualizer-container');
     if (vc) {
@@ -11345,15 +11321,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
   applyBarWave(barWaveOn);
-  if (btnBarWave) {
-    btnBarWave.classList.toggle('active', barWaveOn);
-    btnBarWave.addEventListener('click', () => {
-      const next = !btnBarWave.classList.contains('active');
-      btnBarWave.classList.toggle('active', next);
-      localStorage.setItem('riff_bar_wave', next ? '1' : '0');
-      applyBarWave(next);
-    });
-  }
+  localStorage.removeItem('riff_bar_wave');
 
   const toggleM3Cover = document.getElementById('toggle-m3-cover');
   if (toggleM3Cover) {
@@ -11452,15 +11420,41 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  const SETTINGS_CATEGORIES = ['interface', 'theme', 'background', 'audio', 'tracks', 'integrations', 'about'];
+  let currentSettingsCat = 'interface';
+
   function showSettingsCategory(cat) {
     if (!cat || cat === 'appearance') cat = 'interface';
     let target = document.querySelector(`#view-settings .settings-section[data-cat="${cat}"]`);
     if (!target) {
       cat = 'interface';
     }
-    document.querySelectorAll('#view-settings .settings-section').forEach(s => s.classList.toggle('cat-hidden', s.dataset.cat !== cat));
-    document.querySelectorAll('#settings-nav .settings-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
-    const pane = document.querySelector('#view-settings .settings-pane'); if (pane) pane.scrollTop = 0;
+    const prevIdx = SETTINGS_CATEGORIES.indexOf(currentSettingsCat);
+    const nextIdx = SETTINGS_CATEGORIES.indexOf(cat);
+    const dir = (nextIdx !== -1 && prevIdx !== -1 && nextIdx < prevIdx) ? -1 : 1;
+    currentSettingsCat = cat;
+
+    const shiftIn = dir > 0 ? '20px' : '-20px';
+    document.querySelectorAll('#view-settings .settings-section').forEach((s) => {
+      const isMatch = s.dataset.cat === cat;
+      if (isMatch) {
+        s.style.setProperty('--settings-shift-x', shiftIn);
+        s.classList.remove('cat-hidden');
+      } else {
+        s.classList.add('cat-hidden');
+      }
+    });
+
+    document.querySelectorAll('#settings-nav .settings-nav-btn').forEach((b) => {
+      const isMatch = b.dataset.cat === cat;
+      b.classList.toggle('active', isMatch);
+      if (isMatch) {
+        b.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+    });
+
+    const pane = document.querySelector('#view-settings .settings-pane');
+    if (pane) pane.scrollTop = 0;
     try { localStorage.setItem('riff_settings_cat', cat); } catch (e) {}
     if (cat === 'custom-themes' && typeof renderThemeCards === 'function') renderThemeCards();
     if (cat === 'plugins' && typeof reloadPluginsList === 'function') reloadPluginsList();
@@ -11468,14 +11462,47 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   window.showSettingsCategory = showSettingsCategory;
 
+  function switchSettingsCategory(dir) {
+    const curIdx = SETTINGS_CATEGORIES.indexOf(currentSettingsCat);
+    if (curIdx === -1) return;
+    const targetIdx = curIdx + dir;
+    if (targetIdx >= 0 && targetIdx < SETTINGS_CATEGORIES.length) {
+      showSettingsCategory(SETTINGS_CATEGORIES[targetIdx]);
+    }
+  }
+  window.switchSettingsCategory = switchSettingsCategory;
+
   const settingsNav = document.getElementById('settings-nav');
   if (settingsNav) {
+    bindHorizontalWheel(settingsNav);
     settingsNav.addEventListener('click', (e) => {
       const btn = e.target.closest('.settings-nav-btn');
       if (btn && btn.dataset.cat) {
         showSettingsCategory(btn.dataset.cat);
       }
     });
+  }
+
+  const viewSettingsEl = document.getElementById('view-settings');
+  if (viewSettingsEl) {
+    let settingsTouchStartX = 0;
+    let settingsTouchStartY = 0;
+    viewSettingsEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) {
+        settingsTouchStartX = e.touches[0].clientX;
+        settingsTouchStartY = e.touches[0].clientY;
+      }
+    }, { passive: true });
+
+    viewSettingsEl.addEventListener('touchend', (e) => {
+      if (e.changedTouches.length > 0) {
+        const diffX = settingsTouchStartX - e.changedTouches[0].clientX;
+        const diffY = settingsTouchStartY - e.changedTouches[0].clientY;
+        if (Math.abs(diffX) > 60 && Math.abs(diffX) > Math.abs(diffY) * 1.4) {
+          switchSettingsCategory(diffX > 0 ? 1 : -1);
+        }
+      }
+    }, { passive: true });
   }
 
   let customThemes = [];
@@ -14318,10 +14345,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function updateDownloadCaptionPath() {
     const elPath = document.getElementById('download-caption-path');
     if (!elPath) return;
+    if (downloadDestination === 'offline') {
+      elPath.textContent = 'в приложении (офлайн)';
+      return;
+    }
     try {
       if (window.electronAPI && window.electronAPI.getDownloadDir) {
         const info = await window.electronAPI.getDownloadDir();
         if (info && info.dir) {
+          downloadTargetDir = info.dir;
           elPath.textContent = info.dir;
           return;
         }
@@ -14407,6 +14439,247 @@ document.addEventListener('DOMContentLoaded', async () => {
     openModal(el.downloadModal);
   }
 
+  // --- Выбор назначения: «офлайн в приложении» или «в папку» ---
+  function pluralTracks(count) {
+    const n = Math.abs(Number(count) || 0) % 100;
+    const n1 = n % 10;
+    if (n > 10 && n < 20) return `${count} треков`;
+    if (n1 === 1) return `${count} трек`;
+    if (n1 >= 2 && n1 <= 4) return `${count} трека`;
+    return `${count} треков`;
+  }
+
+  function setDownloadDestination(dest, persist = true) {
+    downloadDestination = dest === 'folder' ? 'folder' : 'offline';
+    if (persist) {
+      try { localStorage.setItem('riff_download_destination', downloadDestination); } catch (e) {}
+    }
+    document.querySelectorAll('.destination-chip').forEach(chip => {
+      chip.classList.toggle('active', chip.dataset.destination === downloadDestination);
+    });
+    updateDownloadCaptionPath();
+  }
+
+  async function getDownloadTargetDir() {
+    if (downloadTargetDir) return downloadTargetDir;
+    try {
+      if (window.electronAPI && window.electronAPI.getDownloadDir) {
+        const info = await window.electronAPI.getDownloadDir();
+        if (info && info.dir) {
+          downloadTargetDir = info.dir;
+          return downloadTargetDir;
+        }
+      }
+    } catch (e) {}
+    return '';
+  }
+
+  async function pickDownloadTargetDir() {
+    if (!window.electronAPI || !window.electronAPI.pickDownloadDir) {
+      showToast('Выбор папки доступен только в приложении', 'error');
+      return null;
+    }
+    let dir = null;
+    try { dir = await window.electronAPI.pickDownloadDir(); } catch (e) { dir = null; }
+    if (!dir) return null;
+    downloadTargetDir = dir;
+    updateDownloadCaptionPath();
+    return dir;
+  }
+
+  async function runTrackDownload(track, mode, dir) {
+    const params = new URLSearchParams({
+      id: String(track.id || ''),
+      title: track.title || 'Track',
+      artist: track.artist || 'Unknown',
+      format: selectedFormat || 'mp3',
+    });
+    if (mode === 'folder') {
+      if (!dir) throw new Error('Не выбрана папка');
+      params.set('save', '1');
+      params.set('dir', dir);
+    } else {
+      params.set('mode', 'offline');
+    }
+    const res = await fetch(`${apiBaseUrl()}/api/download?${params.toString()}`);
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try {
+        const err = await res.json();
+        if (err && err.error) message = err.error;
+      } catch (e) {}
+      throw new Error(message);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (data && data.success === false) throw new Error(data.error || 'Не удалось скачать трек');
+    return data || {};
+  }
+
+  let bulkDownloadActive = false;
+
+  async function downloadTracksTo(tracks, mode, dir, onProgress) {
+    const list = (Array.isArray(tracks) ? tracks : []).filter(t => t && t.platform !== 'local');
+    if (!list.length) {
+      showToast('Нет треков для скачивания', 'info');
+      return { done: 0, failed: 0, total: 0 };
+    }
+    if (bulkDownloadActive) {
+      showToast('Скачивание уже выполняется', 'info');
+      return { done: 0, failed: 0, total: 0 };
+    }
+    bulkDownloadActive = true;
+    const target = mode === 'folder' ? `в папку${dir ? ` ${dir}` : ''}` : 'в приложение (офлайн)';
+    showToast(
+      list.length === 1
+        ? `Скачивание ${target}: ${list[0].title || 'трек'}`
+        : `Скачивание ${pluralTracks(list.length)} ${target}`,
+      'info'
+    );
+    let done = 0;
+    let failed = 0;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        if (typeof onProgress === 'function') onProgress(i + 1, list.length);
+        if (list.length > 1) showToast(`[${i + 1}/${list.length}] ${list[i].title || 'Трек'}`, 'info');
+        try {
+          await runTrackDownload(list[i], mode, dir);
+          done++;
+        } catch (err) {
+          failed++;
+          console.error('[download] track failed:', list[i] && list[i].title, err && err.message);
+        }
+      }
+    } finally {
+      bulkDownloadActive = false;
+    }
+    await refreshOfflineTrackIds();
+    updateOfflineStorageUI();
+    if (failed === 0) {
+      showToast(list.length === 1 ? `Скачано ${target}` : `Скачано ${pluralTracks(done)} ${target}`, 'success');
+    } else {
+      showToast(`Скачано ${done}/${list.length} ${target}, ${failed} с ошибкой`, failed === list.length ? 'error' : 'warning');
+    }
+    return { done, failed, total: list.length };
+  }
+
+  // Что сейчас ждёт выбора: один трек или весь плейлист.
+  let pendingDownloadChoice = null;
+
+  async function openDownloadChoice(subject) {
+    const src = subject || {};
+    let tracks = [];
+    if (Array.isArray(src.tracks)) tracks = src.tracks;
+    else if (src.playlist && Array.isArray(src.playlist.tracks)) tracks = src.playlist.tracks;
+    else if (src.track) tracks = [src.track];
+    tracks = tracks.filter(t => t && t.platform !== 'local');
+    if (!tracks.length) {
+      showToast('Нет треков для скачивания', 'info');
+      return;
+    }
+
+    const modal = document.getElementById('download-choice-modal');
+    if (!modal) {
+      if (tracks.length === 1) openDownloadModal(tracks[0]);
+      else openDownloadAllModal({ name: src.name || 'Playlist', tracks });
+      return;
+    }
+
+    const single = !src.playlist && !Array.isArray(src.tracks) && tracks.length === 1;
+    const name = (src.playlist && src.playlist.name) || src.name || (single ? (tracks[0].title || 'Трек') : 'Плейлист');
+    pendingDownloadChoice = { tracks, single };
+
+    const dir = await getDownloadTargetDir();
+    const titleEl = document.getElementById('download-choice-title');
+    if (titleEl) titleEl.textContent = single ? 'Скачать трек' : 'Скачать плейлист';
+    const subjectTitleEl = document.getElementById('download-choice-subject-title');
+    if (subjectTitleEl) subjectTitleEl.textContent = name;
+    const subjectMetaEl = document.getElementById('download-choice-subject-meta');
+    if (subjectMetaEl) {
+      subjectMetaEl.textContent = single
+        ? (tracks[0].artist || 'неизвестный исполнитель')
+        : `${pluralTracks(tracks.length)} • ${String(selectedFormat || 'mp3').toUpperCase()}`;
+    }
+
+    const offlineHint = document.getElementById('dl-choice-offline-hint');
+    if (offlineHint) {
+      const firstId = String((tracks[0] && tracks[0].id) || '');
+      const alreadyOffline = !!firstId && (offlineTrackIds.has(firstId) || offlineTrackIds.has(firstId.replace(/^yt[-_]/, '')));
+      if (single && alreadyOffline) {
+        offlineHint.textContent = 'Уже сохранён — играет без интернета';
+      } else if (single) {
+        offlineHint.textContent = 'Скачает в память приложения — будет играть без интернета';
+      } else {
+        offlineHint.textContent = 'Скачает все треки в приложение — будут играть без интернета';
+      }
+    }
+    const folderHint = document.getElementById('dl-choice-folder-hint');
+    if (folderHint) {
+      folderHint.textContent = dir
+        ? `Спросит папку. По умолчанию: ${dir}`
+        : 'Спросит, в какую папку сохранить';
+    }
+
+    const advancedBtn = document.getElementById('dl-choice-advanced');
+    if (advancedBtn) advancedBtn.classList.toggle('hidden', !single);
+
+    openModal(modal);
+  }
+
+  function closeDownloadChoice() {
+    const modal = document.getElementById('download-choice-modal');
+    if (modal) closeModal(modal);
+    pendingDownloadChoice = null;
+  }
+
+  const downloadChoiceModal = document.getElementById('download-choice-modal');
+  if (downloadChoiceModal) {
+    const btnCloseChoice = document.getElementById('btn-close-download-choice');
+    const btnCancelChoice = document.getElementById('btn-cancel-download-choice');
+    if (btnCloseChoice) btnCloseChoice.addEventListener('click', closeDownloadChoice);
+    if (btnCancelChoice) btnCancelChoice.addEventListener('click', closeDownloadChoice);
+
+    const btnChoiceOffline = document.getElementById('dl-choice-offline');
+    if (btnChoiceOffline) {
+      btnChoiceOffline.addEventListener('click', async () => {
+        const pending = pendingDownloadChoice;
+        if (!pending) return;
+        closeDownloadChoice();
+        await downloadTracksTo(pending.tracks, 'offline', '');
+      });
+    }
+
+    const btnChoiceFolder = document.getElementById('dl-choice-folder');
+    if (btnChoiceFolder) {
+      btnChoiceFolder.addEventListener('click', async () => {
+        const pending = pendingDownloadChoice;
+        if (!pending) return;
+        closeDownloadChoice();
+        const dir = (await pickDownloadTargetDir()) || (await getDownloadTargetDir());
+        if (!dir) return;
+        await downloadTracksTo(pending.tracks, 'folder', dir);
+      });
+    }
+
+    const btnChoiceAdvanced = document.getElementById('dl-choice-advanced');
+    if (btnChoiceAdvanced) {
+      btnChoiceAdvanced.addEventListener('click', () => {
+        const pending = pendingDownloadChoice;
+        if (!pending || !pending.tracks.length) return;
+        const track = pending.tracks[0];
+        closeDownloadChoice();
+        setTimeout(() => openDownloadModal(track), 60);
+      });
+    }
+  }
+
+  document.querySelectorAll('.destination-chip').forEach(chip => {
+    chip.addEventListener('click', () => setDownloadDestination(chip.dataset.destination));
+  });
+
+  setDownloadDestination(downloadDestination, false);
+
+  window.openDownloadChoice = openDownloadChoice;
+
   function setDownloadFormat(fmt) {
     selectedFormat = fmt || 'mp3';
     localStorage.setItem('riff_download_format', selectedFormat);
@@ -14472,7 +14745,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (el.btnPlaybarMore) {
     el.btnPlaybarMore.addEventListener('click', () => {
       if (state.currentTrack) {
-        openDownloadModal(state.currentTrack);
+        openDownloadChoice({ track: state.currentTrack });
       } else {
         showToast('No track currently playing', 'info');
       }
@@ -14576,37 +14849,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (downloadBatch) {
         const tracks = downloadBatch.tracks;
         el.btnConfirmDownload.disabled = true;
-        let done = 0;
-        let failed = 0;
-        for (let i = 0; i < tracks.length; i++) {
-          const t = tracks[i];
-          if (el.downloadBtnText) el.downloadBtnText.textContent = `Downloading ${i + 1}/${tracks.length}`;
-          try {
-            const trackTitle = t.title || 'Track';
-            const trackArtist = t.artist || 'Unknown';
-            const safeTitle = `${trackArtist} - ${trackTitle}`.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
-            const downloadUrl = `http://127.0.0.1:${state.serverPort}/api/download?id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(trackTitle)}&artist=${encodeURIComponent(trackArtist)}&format=${selectedFormat}`;
-            const res = await fetch(downloadUrl);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const blob = await res.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = blobUrl;
-            a.download = `${safeTitle}.${selectedFormat}`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
-            done++;
-          } catch (err) {
-            failed++;
-            console.error('Download failed:', t.title || t.url || '', err.message);
-          }
+        const mode = downloadDestination;
+        const dir = mode === 'folder'
+          ? ((await pickDownloadTargetDir()) || (await getDownloadTargetDir()))
+          : '';
+        if (mode === 'folder' && !dir) {
+          el.btnConfirmDownload.disabled = false;
+          updateDownloadBtnLabel();
+          return;
         }
+        await downloadTracksTo(tracks, mode, dir, (index, total) => {
+          if (el.downloadBtnText) el.downloadBtnText.textContent = `Downloading ${index}/${total}`;
+        });
         el.btnConfirmDownload.disabled = false;
         downloadBatch = null;
         if (el.downloadModal) closeModal(el.downloadModal);
-        showToast(failed > 0 ? `Downloaded ${done}/${tracks.length} (${failed} failed)` : `Downloaded ${tracks.length} tracks`, failed > 0 ? 'error' : 'success');
         return;
       }
       if (!trackToDownload) return;
@@ -14623,6 +14880,32 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (endSec !== null && endSec <= startSec) {
         showToast('Trim end must be after start', 'error');
+        return;
+      }
+
+      // Без обрезки и эффектов не нужно декодировать аудио в браузере:
+      // сервер скачает и сконвертирует трек сам, в выбранный формат.
+      const wantsEffects = Boolean(document.getElementById('download-apply-effects')?.checked);
+      const knownDuration = Number(t.duration) || 0;
+      const wantsTrim = startSec > 0.5 || (endSec !== null && (knownDuration <= 0 || endSec < knownDuration - 1.5));
+      if (!wantsTrim && !wantsEffects) {
+        if (el.btnConfirmDownload) el.btnConfirmDownload.disabled = true;
+        const plainMode = downloadDestination;
+        const plainDir = plainMode === 'folder'
+          ? ((await pickDownloadTargetDir()) || (await getDownloadTargetDir()))
+          : '';
+        if (plainMode === 'folder' && !plainDir) {
+          if (el.btnConfirmDownload) el.btnConfirmDownload.disabled = false;
+          return;
+        }
+        showToast(`Скачивание: ${t.title || 'Трек'} (.${selectedFormat})`, 'info');
+        await downloadTracksTo([t], plainMode, plainDir);
+        if (el.btnConfirmDownload) {
+          el.btnConfirmDownload.disabled = false;
+          el.btnConfirmDownload.style.display = '';
+        }
+        updateDownloadBtnLabel();
+        if (el.downloadModal) closeModal(el.downloadModal);
         return;
       }
 
@@ -14719,23 +15002,43 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (downloadAbort?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
         let savedFilename = `${t.artist || 'Unknown'} - ${t.title || 'Track'}`;
+        // Обработанный в плеере буфер — это WAV, сохраняем его как WAV
+        // в офлайн-хранилище или в выбранную папку.
+        const saveParams = new URLSearchParams({
+          title: t.title || 'untitled',
+          artist: t.artist || 'unknown artist',
+          format: 'wav',
+          id: String(t.id || '')
+        });
+        const saveDir = downloadDestination === 'folder'
+          ? (downloadTargetDir || (await getDownloadTargetDir()))
+          : '';
+        if (downloadDestination === 'folder' && saveDir) {
+          saveParams.set('mode', 'folder');
+          saveParams.set('dir', saveDir);
+        } else {
+          saveParams.set('mode', 'offline');
+        }
+
+        let saved = null;
         try {
-          const encodeUrl = `http://127.0.0.1:${state.serverPort}/api/encode?title=${encodeURIComponent(t.title || 'untitled')}&artist=${encodeURIComponent(t.artist || 'unknown artist')}&format=${selectedFormat}&quality=${selectedQuality}`;
-          const resEncode = await fetch(encodeUrl, {
+          const resSave = await fetch(`${apiBaseUrl()}/api/save-audio?${saveParams.toString()}`, {
             method: 'POST',
             headers: { 'Content-Type': 'audio/wav' },
             body: wavBlob,
             signal: downloadAbort.signal
           });
-          if (resEncode.ok) {
-            const dataEncode = await resEncode.json();
-            if (dataEncode && dataEncode.success) {
-              savedFilename = dataEncode.filename || savedFilename;
-            }
-          } else {
-            throw new Error('Encode endpoint not available');
-          }
+          if (resSave.ok) saved = await resSave.json();
         } catch (_) {
+          saved = null;
+        }
+
+        if (saved && saved.success) {
+          savedFilename = saved.filename || savedFilename;
+          await refreshOfflineTrackIds();
+          updateOfflineStorageUI();
+          showToast(saved.path ? `Скачано: ${saved.path}` : `Скачано: ${savedFilename}`, 'success');
+        } else {
           const blobUrl = URL.createObjectURL(wavBlob);
           const a = document.createElement('a');
           a.href = blobUrl;
@@ -14744,9 +15047,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           a.click();
           document.body.removeChild(a);
           setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+          showToast(`Скачано: ${savedFilename}`, 'success');
         }
 
-        showToast(`Скачано: ${savedFilename}`, 'success');
         if (el.downloadModal) closeModal(el.downloadModal);
       } catch (err) {
         if (err.name === 'AbortError') return;
@@ -14765,80 +15068,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  // Сохранено для внешних вызовов: сначала спрашиваем, куда скачивать.
   async function downloadAllPlaylistTracks(playlist) {
     const pl = playlist || (state.playlists || []).find(p => p.id === state.currentPlaylistId);
     if (!pl || !Array.isArray(pl.tracks) || pl.tracks.length === 0) {
       showToast('В этом плейлисте нет треков', 'info');
       return;
     }
-    const tracks = pl.tracks.filter(t => t.platform !== 'local');
-    if (!tracks.length) {
-      showToast('В этом плейлисте нет треков для скачивания', 'info');
-      return;
-    }
-
-    const btn = document.getElementById('btn-download-playlist');
-    if (btn && btn.classList.contains('is-downloading')) {
-      showToast('Скачивание плейлиста уже выполняется...', 'info');
-      return;
-    }
-
-    if (btn) btn.classList.add('is-downloading');
-    showToast(`Скачивание «${pl.name || 'Плейлист'}» (${tracks.length} треков)...`, 'info');
-
-    let done = 0;
-    let failed = 0;
-
-    for (let i = 0; i < tracks.length; i++) {
-      const t = tracks[i];
-      const trackTitle = t.title || 'Track';
-      const trackArtist = t.artist || 'Unknown';
-      const safeTitle = `${trackArtist} - ${trackTitle}`.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
-      try {
-        const downloadUrl = `http://127.0.0.1:${state.serverPort}/api/download?id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(trackTitle)}&artist=${encodeURIComponent(trackArtist)}&format=mp3&save=1`;
-        const res = await fetch(downloadUrl);
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        await res.json();
-        done++;
-        showToast(`[${done}/${tracks.length}] Скачано: ${trackTitle}`, 'info');
-      } catch (err) {
-        try {
-          const fallbackUrl = `http://127.0.0.1:${state.serverPort}/api/download?id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(trackTitle)}&artist=${encodeURIComponent(trackArtist)}&format=mp3`;
-          const res = await fetch(fallbackUrl);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const blob = await res.blob();
-          const blobUrl = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = blobUrl;
-          a.download = `${safeTitle}.mp3`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
-          done++;
-          showToast(`[${done}/${tracks.length}] Скачано: ${trackTitle}`, 'info');
-        } catch (fErr) {
-          failed++;
-          console.error('[Download] Track failed:', trackTitle, fErr.message);
-        }
-      }
-    }
-
-    if (btn) btn.classList.remove('is-downloading');
-
-    if (failed === 0) {
-      showToast(`Все треки (${done}) успешно скачаны!`, 'success');
-    } else {
-      showToast(`Скачано ${done}/${tracks.length} треков (${failed} с ошибкой)`, failed > done ? 'error' : 'warning');
-    }
+    await openDownloadChoice({ playlist: pl, tracks: pl.tracks, name: pl.name || 'Плейлист' });
   }
 
   const btnDownloadPlaylist = document.getElementById('btn-download-playlist');
   if (btnDownloadPlaylist) {
     btnDownloadPlaylist.addEventListener('click', () => {
-      downloadAllPlaylistTracks();
+      const pl = (state.playlists || []).find(p => p.id === state.currentPlaylistId);
+      const tracks = (pl && Array.isArray(pl.tracks) ? pl.tracks : []).filter(t => t && t.platform !== 'local');
+      if (!tracks.length) {
+        showToast('В этом плейлисте нет треков для скачивания', 'info');
+        return;
+      }
+      openDownloadChoice({ playlist: pl, tracks, name: (pl && pl.name) || 'Плейлист' });
     });
   }
 
@@ -15606,8 +15855,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const headerLabel = document.querySelector('#section-my-wave .home-pane-label');
     if (headerLabel) {
-      const waveLabel = (state.isHotPicks && state.hotPicksTitle) ? state.hotPicksTitle : 'My Wave';
-      headerLabel.textContent = (mode === 'recent') ? 'Jump back in' : waveLabel;
+      const t = (typeof window !== 'undefined' && window.RizeI18n && typeof window.RizeI18n.t === 'function')
+        ? window.RizeI18n.t
+        : (k) => k;
+      let labelText;
+      if (mode === 'recent') {
+        labelText = t('home.jumpBack') || 'Jump back in';
+      } else if (state.isHotPicks) {
+        if (state.hotPicksTitle && state.hotPicksTitle !== 'Recommendations') {
+          labelText = state.hotPicksTitle;
+        } else {
+          labelText = t('home.recommendations') || 'Recommendations';
+        }
+      } else {
+        labelText = t('home.myWave') || 'My Wave';
+      }
+      headerLabel.textContent = labelText;
       headerLabel.style.cursor = availableModes().length > 1 ? 'pointer' : 'default';
       headerLabel.style.pointerEvents = 'auto';
       if (!headerLabel._hasToggleListener) {
@@ -15737,8 +16000,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const focusedMeta = document.getElementById('my-wave-focused-meta');
     const animTargets = [vibeGrid, focusedMeta].filter(Boolean);
 
-    const shiftOut = dir > 0 ? '-16px' : '16px';
-    const shiftIn = dir > 0 ? '16px' : '-16px';
+    const shiftOut = dir > 0 ? '-24px' : '24px';
+    const shiftIn = dir > 0 ? '24px' : '-24px';
 
     animTargets.forEach(el => {
       el.style.setProperty('--home-shift', shiftOut);
@@ -15785,6 +16048,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateHomeDots();
     renderHomeCarousel(homeMode);
     syncHomeAmbientVisibility();
+  }
+
+  if (typeof document !== 'undefined' && !document._hasRizeHomeLangListener) {
+    document._hasRizeHomeLangListener = true;
+    document.addEventListener('rize:langchange', () => {
+      renderHomeCarousel(homeMode);
+    });
   }
 
   function stepCarouselFocus(delta) {
@@ -16336,6 +16606,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/offline-library`);
       const data = await res.json();
       if (data && data.success) {
+        syncOfflineTrackIds(data.tracks);
         elSize.textContent = `${data.count} track${data.count === 1 ? '' : 's'} (${formatBytes(data.totalBytes)})`;
       } else {
         elSize.textContent = '0 tracks (0 B)';
@@ -16924,8 +17195,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     coverContainerEl.style.cursor = 'pointer';
     coverContainerEl.addEventListener('click', (e) => {
       if (e.target.closest('#btn-right-panel-art')) return;
-      if (typeof openTvKaraoke === 'function') openTvKaraoke(false);
-      else if (typeof window.openTvKaraoke === 'function') window.openTvKaraoke(false);
+      if (typeof openTvKaraoke === 'function') openTvKaraoke(true);
+      else if (typeof window.openTvKaraoke === 'function') window.openTvKaraoke(true);
     });
   }
 
@@ -17009,6 +17280,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadCustomThemes();
   applyCustomStyles();
   showSettingsCategory(localStorage.getItem('riff_settings_cat') || 'interface');
+  initAllHorizontalScrollContainers();
   refreshStacks();
   requestAnimationFrame(() => requestAnimationFrame(refreshStacks));
   initTvk();
@@ -17029,25 +17301,25 @@ document.addEventListener('DOMContentLoaded', async () => {
   let sleepTimerInterval = null;
 
   function syncSleepTimerButtons(value) {
-    if (!el.sleepTimerStatus) return;
-    const panel = el.sleepTimerStatus.closest('.audio-panel');
-    if (!panel) return;
-    panel.querySelectorAll('[data-sleep-minutes]').forEach((btn) => {
+    document.querySelectorAll('[data-sleep-minutes]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.sleepMinutes === value);
     });
   }
 
   function updateSleepTimerUI() {
-    if (!el.sleepTimerStatus) return;
+    const statuses = [el.sleepTimerStatus, el.sleepTimerStatusMain].filter(Boolean);
+    if (!statuses.length) return;
     if (!state.sleepTimer) {
-      el.sleepTimerStatus.textContent = 'Off';
-      el.sleepTimerStatus.classList.remove('active');
+      statuses.forEach(s => {
+        s.textContent = 'Off';
+        s.classList.remove('active');
+      });
       syncSleepTimerButtons(null);
       return;
     }
-    el.sleepTimerStatus.classList.add('active');
+    statuses.forEach(s => s.classList.add('active'));
     if (state.sleepTimer.mode === 'end') {
-      el.sleepTimerStatus.textContent = 'End of track';
+      statuses.forEach(s => s.textContent = 'End of track');
       syncSleepTimerButtons('end');
       return;
     }
@@ -17055,7 +17327,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const left = Math.max(0, state.sleepTimer.endsAt - Date.now());
     const mins = Math.floor(left / 60000);
     const secs = Math.floor((left % 60000) / 1000);
-    el.sleepTimerStatus.textContent = `${mins}:${String(secs).padStart(2, '0')}`;
+    const text = `${mins}:${String(secs).padStart(2, '0')}`;
+    statuses.forEach(s => s.textContent = text);
   }
 
   function fadeOutAndPause() {
@@ -17113,14 +17386,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }, 1000);
   }
 
-  if (el.sleepTimerStatus) {
-    const sleepPanel = el.sleepTimerStatus.closest('.audio-panel');
-    if (sleepPanel) {
-      sleepPanel.querySelectorAll('[data-sleep-minutes]').forEach((btn) => {
-        btn.addEventListener('click', () => setSleepTimer(btn.dataset.sleepMinutes));
-      });
-    }
-  }
+  document.querySelectorAll('[data-sleep-minutes]').forEach((btn) => {
+    btn.addEventListener('click', () => setSleepTimer(btn.dataset.sleepMinutes));
+  });
 
   let queueSaveTimer = null;
 
