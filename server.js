@@ -54,6 +54,13 @@ const PKG_VERSION = (() => {
   }
 })();
 
+if (process.platform === 'linux') {
+  try {
+    const { integrateLinuxAppImage } = require('./desktop-integration.js');
+    integrateLinuxAppImage();
+  } catch (_) {}
+}
+
 const FIREBASE_CONFIG_FIELDS = [
   'apiKey',
   'authDomain',

@@ -480,15 +480,17 @@ private fun StageWaveHeroSection(
                     }
                 }
 
-                // Head row: "Твоя волна" + Subtitle + Play/Pause button
-                Row(
+                // Head row: "Твоя волна" + Play/Pause button on the exact same horizontal level
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 14.dp, end = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             text = "Твоя волна",
                             style = MaterialTheme.typography.headlineMedium.copy(
@@ -498,32 +500,29 @@ private fun StageWaveHeroSection(
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Обычная",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                            color = VotifyColors.TextMuted,
-                        )
-                    }
 
-                    // Play button shifted higher and left
-                    Surface(
-                        onClick = onPlayWave,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        modifier = Modifier
-                            .offset(x = (-24).dp, y = (-22).dp)
-                            .size(76.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(if (isPlaying) R.string.player_pause else R.string.home_play_wave),
-                                tint = VotifyColors.Primary,
-                                modifier = Modifier.size(64.dp),
-                            )
+                        Surface(
+                            onClick = onPlayWave,
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            modifier = Modifier.size(56.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = stringResource(if (isPlaying) R.string.player_pause else R.string.home_play_wave),
+                                    tint = VotifyColors.Primary,
+                                    modifier = Modifier.size(52.dp),
+                                )
+                            }
                         }
                     }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Обычная",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                        color = VotifyColors.TextMuted,
+                    )
                 }
             }
         }

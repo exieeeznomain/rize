@@ -324,11 +324,16 @@ fun LibraryScreen(
 /** «Импортировать из сервиса» card: opens the import screen. */
 @Composable
 private fun ImportServiceCard(onImport: () -> Unit, modifier: Modifier = Modifier) {
+    val cardBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val iconCircleBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+    val iconTint = MaterialTheme.colorScheme.primary
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF1C1517))
+            .background(cardBg)
             .clickable(onClick = onImport)
             .padding(12.dp),
     ) {
@@ -341,13 +346,13 @@ private fun ImportServiceCard(onImport: () -> Unit, modifier: Modifier = Modifie
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF2E2427)),
+                    .background(iconCircleBg),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Outlined.Download,
                     contentDescription = null,
-                    tint = Color(0xFFF8EEEE),
+                    tint = iconTint,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -358,7 +363,7 @@ private fun ImportServiceCard(onImport: () -> Unit, modifier: Modifier = Modifie
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = Color(0xFFF8EEEE),
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -367,7 +372,7 @@ private fun ImportServiceCard(onImport: () -> Unit, modifier: Modifier = Modifie
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 13.sp,
                     ),
-                    color = Color(0xFFB79C9E),
+                    color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -375,7 +380,7 @@ private fun ImportServiceCard(onImport: () -> Unit, modifier: Modifier = Modifie
             Text(
                 text = "›",
                 fontSize = 24.sp,
-                color = Color(0xFFB79C9E),
+                color = subtitleColor,
                 modifier = Modifier.padding(end = 6.dp),
             )
         }

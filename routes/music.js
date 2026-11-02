@@ -61,6 +61,25 @@ const LYRICS_CACHE_TTL = 24 * 60 * 60 * 1000;
 // а не в папке загрузок пользователя: так их видит только плеер.
 const OFFLINE_DIR = path.join(PERSISTENT_DIR, 'offline');
 const OFFLINE_INDEX_FILE = path.join(OFFLINE_DIR, 'index.json');
+const LOCAL_LIBRARY_FILE = path.join(PERSISTENT_DIR, 'local_library.json');
+
+function loadLocalLibrary() {
+  try {
+    if (fs.existsSync(LOCAL_LIBRARY_FILE)) {
+      const data = JSON.parse(fs.readFileSync(LOCAL_LIBRARY_FILE, 'utf8'));
+      if (Array.isArray(data)) return data;
+    }
+  } catch (e) {}
+  return [];
+}
+
+function saveLocalLibrary(tracks) {
+  try {
+    fs.writeFileSync(LOCAL_LIBRARY_FILE, JSON.stringify(tracks, null, 2), 'utf8');
+  } catch (e) {
+    console.warn('[local-library] Save failed:', e.message);
+  }
+}
 
 function ensureOfflineDir() {
   fs.mkdirSync(OFFLINE_DIR, { recursive: true });
@@ -152,9 +171,17 @@ function isLoopbackRequest(req) {
 }
 
 function resolveRequestedDir(rawDir) {
-  const dir = String(rawDir || '').trim();
+  let dir = String(rawDir || '').trim();
   if (!dir || dir.includes('\0')) return null;
-  if (!path.isAbsolute(dir)) return null;
+  if (dir.toLowerCase() === 'downloads' || dir === '~/downloads') {
+    return path.join(os.homedir(), 'Downloads');
+  }
+  if (dir.startsWith('~/')) {
+    dir = path.join(os.homedir(), dir.slice(2));
+  }
+  if (!path.isAbsolute(dir)) {
+    return path.join(os.homedir(), 'Downloads', dir);
+  }
   return path.normalize(dir);
 }
 
@@ -2374,6 +2401,114 @@ async function getDeezerArtistData(name) {
     return true;
   }
 
+  // --- LOCAL LIBRARY ENDPOINTS ---
+  if (u.pathname === '/api/library' && req.method === 'GET') {
+    const list = loadLocalLibrary();
+    sendJson(res, 200, list);
+    return true;
+  }
+
+  if (u.pathname === '/api/library-add' && req.method === 'POST') {
+    try {
+      const body = await parseBody(req);
+      const items = Array.isArray(body?.items) ? body.items : (body ? [body] : []);
+      const current = loadLocalLibrary();
+      const existingIds = new Set(current.map(t => String(t.id || '')));
+      for (const item of items) {
+        if (!item || !item.id) continue;
+        if (!existingIds.has(String(item.id))) {
+          current.push({
+            id: String(item.id),
+            title: String(item.title || path.basename(item.path || item.id, path.extname(item.path || item.id))),
+            artist: String(item.artist || 'Unknown artist'),
+            album: String(item.album || ''),
+            duration: Number(item.duration) || 0,
+            path: String(item.path || item.id).replace(/^file:\/\//, ''),
+            platform: 'local',
+            addedAt: Date.now()
+          });
+          existingIds.add(String(item.id));
+        }
+      }
+      saveLocalLibrary(current);
+      sendJson(res, 200, { ok: true, count: current.length });
+    } catch (e) {
+      sendJson(res, 500, { error: e.message });
+    }
+    return true;
+  }
+
+  if (u.pathname === '/api/library-update' && req.method === 'POST') {
+    try {
+      const body = await parseBody(req);
+      const current = loadLocalLibrary();
+      const found = current.find(t => String(t.id) === String(body?.id));
+      if (found) {
+        if (body.duration) found.duration = Number(body.duration) || found.duration;
+        if (body.title) found.title = String(body.title);
+        if (body.artist) found.artist = String(body.artist);
+        saveLocalLibrary(current);
+      }
+      sendJson(res, 200, { ok: true });
+    } catch (e) {
+      sendJson(res, 500, { error: e.message });
+    }
+    return true;
+  }
+
+  if (u.pathname === '/api/library-remove' && req.method === 'POST') {
+    try {
+      const body = await parseBody(req);
+      let current = loadLocalLibrary();
+      current = current.filter(t => String(t.id) !== String(body?.id));
+      saveLocalLibrary(current);
+      sendJson(res, 200, { ok: true, count: current.length });
+    } catch (e) {
+      sendJson(res, 500, { error: e.message });
+    }
+    return true;
+  }
+
+  if (u.pathname === '/api/library-file' && req.method === 'GET') {
+    const rawId = u.searchParams.get('id') || '';
+    let filePath = decodeURIComponent(rawId).replace(/^local:/, '').replace(/^file:\/\//, '');
+    if (!path.isAbsolute(filePath)) {
+      const current = loadLocalLibrary();
+      const found = current.find(t => String(t.id) === rawId);
+      if (found && found.path) filePath = found.path;
+    }
+    if (!fs.existsSync(filePath)) {
+      sendJson(res, 404, { error: 'File not found on local disk' });
+      return true;
+    }
+    const stat = fs.statSync(filePath);
+    const range = req.headers.range;
+    const ext = path.extname(filePath).toLowerCase();
+    const mime = ext === '.flac' ? 'audio/flac' : (ext === '.wav' ? 'audio/wav' : (ext === '.ogg' ? 'audio/ogg' : 'audio/mpeg'));
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+      const chunksize = (end - start) + 1;
+      const file = fs.createReadStream(filePath, { start, end });
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': chunksize,
+        'Content-Type': mime,
+      });
+      file.pipe(res);
+    } else {
+      res.writeHead(200, {
+        'Content-Length': stat.size,
+        'Content-Type': mime,
+        'Accept-Ranges': 'bytes'
+      });
+      fs.createReadStream(filePath).pipe(res);
+    }
+    return true;
+  }
+
   // --- NATIVE FOLDER PICKER / DEFAULT DOWNLOAD DIR ---
   if (u.pathname === '/api/dialog/get-default-folder') {
     const defaultDir = path.join(os.homedir(), 'Downloads');
@@ -2383,18 +2518,30 @@ async function getDeezerArtistData(name) {
 
   if (u.pathname === '/api/dialog/pick-folder') {
     const defaultDir = path.join(os.homedir(), 'Downloads');
-    if (process.platform === 'linux' && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+    if (process.platform === 'win32') {
       const { exec } = require('child_process');
-      exec('zenity --file-selection --directory --title="Выберите папку для скачивания"', { timeout: 60000 }, (err, stdout) => {
+      const psScript = `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description = 'Выберите папку для сохранения музыки'; $f.ShowNewFolderButton = $true; if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }`;
+      exec(`powershell -NoProfile -NonInteractive -Command "${psScript}"`, { timeout: 60000 }, (err, stdout) => {
         if (!err && stdout && stdout.trim()) {
-          sendJson(res, 200, { dir: stdout.trim() });
+          sendJson(res, 200, { ok: true, dir: stdout.trim() });
         } else {
-          sendJson(res, 200, { dir: defaultDir });
+          sendJson(res, 200, { ok: false, dir: defaultDir, cancelled: true });
         }
       });
       return true;
     }
-    sendJson(res, 200, { dir: defaultDir });
+    if (process.platform === 'linux' && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+      const { exec } = require('child_process');
+      exec('zenity --file-selection --directory --title="Выберите папку для скачивания"', { timeout: 60000 }, (err, stdout) => {
+        if (!err && stdout && stdout.trim()) {
+          sendJson(res, 200, { ok: true, dir: stdout.trim() });
+        } else {
+          sendJson(res, 200, { ok: false, dir: defaultDir, cancelled: true });
+        }
+      });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, dir: defaultDir });
     return true;
   }
 

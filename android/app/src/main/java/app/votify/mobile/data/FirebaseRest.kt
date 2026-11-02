@@ -413,7 +413,7 @@ class FirebaseRest(private val config: FirebaseConfig) {
      * owner per firestore.rules). Holds the whole library + settings as one JSON blob.
      */
     suspend fun pushUserSync(idToken: String, uid: String, blob: String): Unit = withContext(Dispatchers.IO) {
-        val url = "https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/users/$uid"
+        val url = "${docUrl("users/$uid")}&updateMask.fieldPaths=sync&updateMask.fieldPaths=updatedAt"
         val body = buildJsonObject {
             put("fields", buildJsonObject {
                 put("sync", buildJsonObject { put("stringValue", blob) })

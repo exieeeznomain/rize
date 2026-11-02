@@ -3729,14 +3729,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      if (track.platform === 'local') {
-        const streamUrl = `http://127.0.0.1:${state.serverPort}/api/library-file?id=${encodeURIComponent(track.id)}`;
-        if (currentToken !== state.loadToken) return;
-        el.nativeAudio.preload = 'auto';
-        el.nativeAudio.src = streamUrl;
-        playSmooth();
-        applyAudioSettings();
-        return;
+      const isMobilePath = track.id && (String(track.id).includes('/data/user/') || String(track.id).includes('app.votify.mobile') || String(track.id).startsWith('content://'));
+      if (track.platform === 'local' && !isMobilePath) {
+        let exists = false;
+        try {
+          const chk = await fetch(`http://127.0.0.1:${state.serverPort}/api/library-file?id=${encodeURIComponent(track.id)}`, { method: 'HEAD', signal });
+          exists = chk.ok;
+        } catch (_) {}
+
+        if (exists) {
+          const streamUrl = `http://127.0.0.1:${state.serverPort}/api/library-file?id=${encodeURIComponent(track.id)}`;
+          if (currentToken !== state.loadToken) return;
+          el.nativeAudio.preload = 'auto';
+          el.nativeAudio.src = streamUrl;
+          playSmooth();
+          applyAudioSettings();
+          return;
+        }
       }
 
       let resolvedUrl = track.url;
@@ -8199,32 +8208,66 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (el.queueTracksList) renderTracks(el.queueTracksList, state.queue, 'queue');
   }
 
+  function getCombinedLocalTracks() {
+    const list = Array.isArray(state.localTracks) ? [...state.localTracks] : [];
+    const seenIds = new Set(list.map(t => String(t.id || '')));
+    const seenSigs = new Set(list.map(t => `${String(t.title || '').toLowerCase()}::${String(t.artist || '').toLowerCase()}`));
+
+    if (Array.isArray(state.playlists)) {
+      for (const pl of state.playlists) {
+        if (!pl) continue;
+        const isLocalPl = /мои\s*треки|локальн|local|импорт/i.test(pl.name || '');
+        const tracks = Array.isArray(pl.tracks) ? pl.tracks : [];
+        for (const tr of tracks) {
+          if (!tr) continue;
+          const tid = String(tr.id || '');
+          const sig = `${String(tr.title || '').toLowerCase()}::${String(tr.artist || '').toLowerCase()}`;
+          const isLocalTrack = tid.startsWith('local:') || tr.platform === 'local' || isLocalPl;
+          if (isLocalTrack && !seenIds.has(tid) && !seenSigs.has(sig)) {
+            seenIds.add(tid);
+            seenSigs.add(sig);
+            list.push({
+              ...tr,
+              platform: tr.platform || 'local',
+              isSyncedLocal: true
+            });
+          }
+        }
+      }
+    }
+    return list;
+  }
+
   function updateLocalBadge() {
-    if (el.localCount) el.localCount.textContent = (state.localTracks && state.localTracks.length) || 0;
+    const total = getCombinedLocalTracks().length;
+    if (el.localCount) el.localCount.textContent = total;
   }
 
   async function renderLocalView(forceFetch = true) {
     if (forceFetch || !state.localTracks) {
       try {
         const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/library`);
-        state.localTracks = await res.json();
+        if (res.ok) {
+          state.localTracks = await res.json();
+        }
       } catch (e) {
         if (!Array.isArray(state.localTracks)) state.localTracks = [];
       }
     }
+    const combinedTracks = getCombinedLocalTracks();
     updateLocalBadge();
     const query = el.localSearchInput ? normalizeSearch(el.localSearchInput.value) : '';
-    let filtered = state.localTracks || [];
+    let filtered = combinedTracks;
     if (query) {
       filtered = filtered.filter(t => matchesTrackQuery(t, query));
     }
     if (el.localSubtitle) {
       el.localSubtitle.textContent = query
-        ? `${filtered.length} of ${state.localTracks.length} tracks`
-        : `${state.localTracks.length} tracks in library`;
+        ? `${filtered.length} of ${combinedTracks.length} tracks`
+        : `${combinedTracks.length} tracks in library`;
     }
     if (el.localTracksList) {
-      if (!state.localTracks || state.localTracks.length === 0) {
+      if (!combinedTracks || combinedTracks.length === 0) {
         el.localTracksList.style.paddingTop = '0px';
         el.localTracksList.style.paddingBottom = '0px';
         el.localTracksList.innerHTML = `
@@ -11983,6 +12026,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  function applyHomeRecommendations(show) {
+    const hero = document.getElementById('home-hero');
+    if (hero) {
+      if (show) {
+        hero.style.removeProperty('display');
+      } else {
+        hero.style.setProperty('display', 'none', 'important');
+      }
+    }
+  }
+
+  const toggleHomeRecommendations = document.getElementById('toggle-home-recommendations');
+  const initialShowRecommendations = localStorage.getItem('riff_show_recommendations') !== '0';
+  applyHomeRecommendations(initialShowRecommendations);
+  if (toggleHomeRecommendations) {
+    toggleHomeRecommendations.classList.toggle('active', initialShowRecommendations);
+    toggleHomeRecommendations.addEventListener('click', () => {
+      const next = !toggleHomeRecommendations.classList.contains('active');
+      toggleHomeRecommendations.classList.toggle('active', next);
+      localStorage.setItem('riff_show_recommendations', next ? '1' : '0');
+      applyHomeRecommendations(next);
+    });
+  }
+
   if (btnWavyProgress) {
     btnWavyProgress.addEventListener('click', () => {
       const isWavy = localStorage.getItem('riff_wavy_progress') !== 'false';
@@ -15230,16 +15297,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     return 'Downloads';
   }
 
-  async function pickDownloadTargetDir() {
+  async function pickDownloadTargetDir(options = {}) {
     let dir = null;
+    let cancelled = false;
     if (window.electronAPI && window.electronAPI.pickDownloadDir) {
-      try { dir = await window.electronAPI.pickDownloadDir(); } catch (e) { dir = null; }
+      try {
+        dir = await window.electronAPI.pickDownloadDir();
+        if (!dir) cancelled = true;
+      } catch (e) {
+        dir = null;
+      }
     }
-    if (!dir) {
+    if (!dir && !cancelled) {
       try {
         const res = await fetch(`${apiBaseUrl()}/api/dialog/pick-folder`);
         const data = await res.json();
-        if (data && data.dir) dir = data.dir;
+        if (data && data.dir && !data.cancelled) {
+          dir = data.dir;
+        } else if (data && data.cancelled) {
+          cancelled = true;
+        }
       } catch (_) {}
     }
     if (dir) {
@@ -15247,6 +15324,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       try { localStorage.setItem('riff_download_folder', dir); } catch (_) {}
       updateDownloadCaptionPath();
       return dir;
+    }
+    if (cancelled && options.forcePrompt) {
+      return null;
     }
     return await getDownloadTargetDir();
   }
@@ -15570,11 +15650,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const pending = pendingDownloadChoice;
         if (!pending) return;
         closeDownloadChoice();
-        let dir = downloadTargetDir || localStorage.getItem('riff_download_folder');
-        if (!dir) dir = 'Downloads';
-        if (dir === 'Downloads') {
-          dir = await getDownloadTargetDir().catch(() => 'Downloads');
-        }
+        let dir = await pickDownloadTargetDir({ forcePrompt: true });
         if (!dir) dir = 'Downloads';
         await downloadTracksTo(pending.tracks, 'folder', dir);
       });
@@ -15593,7 +15669,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   document.querySelectorAll('.destination-chip').forEach(chip => {
-    chip.addEventListener('click', () => setDownloadDestination(chip.dataset.destination));
+    chip.addEventListener('click', async () => {
+      setDownloadDestination(chip.dataset.destination);
+      if (chip.dataset.destination === 'folder') {
+        await pickDownloadTargetDir();
+      }
+    });
   });
 
   setDownloadDestination(downloadDestination, false);
@@ -18834,9 +18915,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         localStorage.setItem('devsize_favorites', JSON.stringify(state.favorites));
         localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
         if (state.currentView === 'favorites') renderFavoritesView();
+        if (state.currentView === 'local') renderLocalView(false);
         updateFavoriteIcon();
       }
       updatePlaylistsUI();
+      updateLocalBadge();
     } finally {
       isCloudSyncApplying = false;
     }
@@ -18924,9 +19007,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         localStorage.setItem('devsize_favorites', JSON.stringify(state.favorites));
         localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
         if (state.currentView === 'favorites') renderFavoritesView();
+        if (state.currentView === 'local') renderLocalView(false);
         updateFavoriteIcon();
       }
       updatePlaylistsUI();
+      updateLocalBadge();
     } finally {
       isCloudSyncApplying = false;
     }
