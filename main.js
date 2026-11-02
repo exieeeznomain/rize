@@ -32,6 +32,7 @@ const fs = require('fs');
 const net = require('net');
 const { DiscordPresence } = require('./discord-presence.js');
 const { startGoogleOAuth, isGoogleClientId } = require('./google-oauth.js');
+const { integrateLinuxAppImage } = require('./desktop-integration.js');
 
 let PORT = 17217;
 let mainWindow = null;
@@ -469,6 +470,7 @@ async function checkGitHubForUpdates() {
 }
 
 app.whenReady().then(async () => {
+  integrateLinuxAppImage({ app });
   if (!discordPresence.start()) {
     console.warn('[discord] Rich Presence disabled: invalid Discord Application ID');
   }

@@ -42,6 +42,7 @@
     },
     "files": [
       "main.js",
+      "desktop-integration.js",
       "discord-presence.js",
       "google-oauth.js",
       "firebase-config.json",
