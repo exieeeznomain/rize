@@ -11,11 +11,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +25,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
@@ -147,11 +151,12 @@ import app.votify.mobile.ui.theme.VotifyColors
 import app.votify.mobile.ui.theme.parseWorkshopSpec
 import app.votify.mobile.ui.theme.VotifyTheme
 
-/** Dotify-style nav icons (design/screens/home.html): rounded house, magnifier, folder. */
+/** Dotify-style nav icons (design/screens/home.html): rounded house, folder, magnifier, profile. */
 private enum class Tab(val route: String, val label: Int, val icon: Int, val iconSelected: Int) {
     Home("home", R.string.nav_home, R.drawable.ic_nav_home_outline, R.drawable.ic_nav_home_filled),
-    Search("search", R.string.nav_search, R.drawable.ic_nav_search_outline, R.drawable.ic_nav_search_filled),
     Library("library", R.string.nav_library, R.drawable.ic_nav_library_outline, R.drawable.ic_nav_library_filled),
+    Search("search", R.string.nav_search, R.drawable.ic_nav_search_outline, R.drawable.ic_nav_search_filled),
+    Profile("profile", R.string.profile_title, R.drawable.ic_nav_profile_outline, R.drawable.ic_nav_profile_filled),
 }
 
 private object Routes {
@@ -526,6 +531,34 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                                         androidx.compose.ui.graphics.Color.Black.copy(alpha = bgDimAlpha),
                                     ),
                                 )
+                            } else {
+                                // Dynamic adaptive ambient cover layer (syncing cleanly like PC without circle shapes)
+                                val ambCover = playerState.current?.cover ?: homeVm.state.collectAsStateWithLifecycle().value.wave.firstOrNull()?.cover.orEmpty()
+                                if (ambCover.isNotBlank()) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        coil.compose.AsyncImage(
+                                            model = coil.request.ImageRequest.Builder(LocalContext.current)
+                                                .data(ambCover)
+                                                .crossfade(600)
+                                                .build(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    alpha = 0.35f
+                                                    scaleX = 2.4f
+                                                    scaleY = 2.4f
+                                                }
+                                                .blur(90.dp),
+                                        )
+                                        Box(
+                                            Modifier.fillMaxSize().background(
+                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.40f)
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
                         NavHost(
@@ -946,6 +979,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                     swipeNavigation = cp.playerSwipes,
                     iosSlider = cp.sliderStyle == "ios",
                     sliderStyle = cp.sliderStyle,
+                    playerDesign = cp.playerDesign,
                 ),
                 isFavorite = currentIsFavorite,
                 lyricsVisible = lyricsVisible,
@@ -1149,7 +1183,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
     }
 }
 
-/** Nav bar: base dock or floating island with customizable height, alpha transparency and frosted blur. */
+/** Nav bar: floating Liquid Glass pill navigation bar matching RIZE mockups (height 70dp, 4 tabs). */
 @Composable
 private fun VotifyNavBar(
     selected: Tab,
@@ -1160,48 +1194,34 @@ private fun VotifyNavBar(
     val view = androidx.compose.ui.platform.LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val heightDp = cp.navBarHeight.coerceIn(48, 80).dp
-    val isIsland = cp.navBarIsland
-    // Одна формула стекла с интерфейсом: панель больше не имеет собственных ползунков,
-    // поэтому её плотность и размытие совпадают с карточками один-в-один.
+    val heightDp = 70.dp
     val spec = rememberGlassSpec()
-    val effectiveBlurDp = spec.effectiveBlurDp
-    val tintAlpha = spec.tintAlpha
+    val shape = RoundedCornerShape(35.dp)
 
-    val shape = if (isIsland) RoundedCornerShape(32.dp) else RoundedCornerShape(0.dp)
-    val outerModifier = if (isIsland) {
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 6.dp)
-    } else {
-        Modifier.fillMaxWidth()
-    }
+    val outerModifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp)
+        .padding(bottom = 10.dp)
 
-    val baseColor = if (isIsland) Color(0xFF141416) else Color(0xFF101012)
+    val baseColor = Color(0xFF101012)
+    val borderModifier = Modifier.border(
+        width = 1.dp,
+        color = Color.White.copy(alpha = if (spec.enabled) 0.16f else 0.10f),
+        shape = shape,
+    )
 
-    val borderModifier = if (isIsland || spec.enabled) {
-        Modifier.border(
-            width = 0.5.dp,
-            color = Color.White.copy(alpha = spec.borderAlpha),
-            shape = shape,
-        )
-    } else Modifier
-
-    val blurSurfaceModifier = if (effectiveBlurDp > 0) {
+    val blurSurfaceModifier = if (spec.effectiveBlurDp > 0) {
         Modifier.hazeChild(
             state = hazeState,
             shape = shape,
             style = HazeStyle(
-                tint = baseColor.copy(alpha = tintAlpha),
-                blurRadius = effectiveBlurDp.dp,
-                // 0f — без зерна: по умолчанию haze добавляет шум 0.15, и на панели
-                // была видна зернистость.
+                tint = baseColor.copy(alpha = if (spec.enabled) 0.65f else 0.90f),
+                blurRadius = spec.effectiveBlurDp.dp,
                 noiseFactor = 0f,
             ),
         )
     } else {
-        Modifier.background(baseColor.copy(alpha = if (spec.enabled) spec.alphaFraction else 1f))
+        Modifier.background(baseColor.copy(alpha = 0.90f))
     }
 
     Box(
@@ -1214,14 +1234,15 @@ private fun VotifyNavBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (!isIsland) Modifier.windowInsetsPadding(NavigationBarDefaults.windowInsets) else Modifier)
-                .height(heightDp),
+                .height(heightDp)
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Tab.entries.forEach { tab ->
                 val isSelected = tab == selected
                 val scale by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isSelected) 1.16f else 1.0f,
+                    targetValue = if (isSelected) 1.18f else 1.0f,
                     animationSpec = androidx.compose.animation.core.spring(
                         dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
                         stiffness = androidx.compose.animation.core.Spring.StiffnessLow,
@@ -1229,23 +1250,24 @@ private fun VotifyNavBar(
                     label = "navScale",
                 )
                 val rotation by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isSelected) {
-                        when (tab) {
-                            Tab.Home -> -7f
-                            Tab.Search -> -14f
-                            Tab.Library -> 12f
-                        }
-                    } else 0f,
+                    targetValue = if (isSelected) -5f else 0f,
                     animationSpec = androidx.compose.animation.core.spring(
                         dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                        stiffness = androidx.compose.animation.core.Spring.StiffnessLow,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
                     ),
-                    label = "navRotation",
+                    label = "navRot",
                 )
+                val bgAlpha by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isSelected) 0.16f else 0.0f,
+                    animationSpec = androidx.compose.animation.core.tween(200),
+                    label = "navBgAlpha",
+                )
+
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                        .size(width = 62.dp, height = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.White.copy(alpha = bgAlpha))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -1255,17 +1277,17 @@ private fun VotifyNavBar(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Без акцентной подложки: она дёргалась при смене цвета и выглядела чужеродно.
-                    // Активная вкладка выделяется только цветом и размером иконки.
                     Icon(
                         painter = painterResource(if (isSelected) tab.iconSelected else tab.icon),
                         contentDescription = stringResource(tab.label),
-                        tint = if (isSelected) VotifyColors.IconAccent else VotifyColors.TextMuted,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            rotationZ = rotation
-                        },
+                        tint = if (isSelected) Color.White else Color(0xFF8E8E93),
+                        modifier = Modifier
+                            .size(26.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                rotationZ = rotation
+                            },
                     )
                 }
             }
@@ -1279,7 +1301,7 @@ private class AppViewModelFactory(private val app: VotifyApp) : ViewModelProvide
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
         modelClass.isAssignableFrom(HomeViewModel::class.java) -> HomeViewModel(app.music, app.library, app.applicationContext) as T
         modelClass.isAssignableFrom(SearchViewModel::class.java) -> SearchViewModel(app.music) as T
-        modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(app.library, app.player, app.music) as T
+        modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(app.library, app.player, app.music, app.applicationContext, app.settings) as T
         modelClass.isAssignableFrom(PlayerViewModel::class.java) -> PlayerViewModel(app.music, app.player, app.library) as T
         modelClass.isAssignableFrom(ArtistViewModel::class.java) -> ArtistViewModel(app.music) as T
         modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(app.api, app.settings, app.library, app) as T

@@ -924,6 +924,11 @@ function downloadCurrentTrack(format = 'mp3') {
     if (typeof showToast === 'function') showToast('Выберите трек для скачивания');
     return;
   }
+  // Спрашиваем, куда сохранить: в приложение (офлайн) или в папку.
+  if (typeof window.openDownloadChoice === 'function') {
+    window.openDownloadChoice({ track });
+    return;
+  }
   const id = track.id || '';
   const title = track.title || 'Track';
   const artist = track.artist || 'Unknown';
@@ -1821,6 +1826,12 @@ const translations = {
     'empty-msg': 'Ничего не найдено',
     'no-playlists-msg': 'У вас еще нет плейлистов',
     'tracks-count': 'Треков: ',
+    'audio.engine': 'Аудио-движок стриминга',
+    'audio.engineHint': 'Основной (yt-dlp + Opus 160 kbps) или Audius REST API (до 320 kbps)',
+    'audio.downloadFormat': 'Формат скачивания',
+    'audio.downloadFormatHint': 'Формат файлов при экспорте (теги и обложка вшиваются)',
+    'audio.enhancer': 'Улучшение звука',
+    'audio.enhancerHint': 'Гармоники, четкость вокала и глубина баса',
   },
   en: {
     logo: 'Music',
@@ -1848,6 +1859,12 @@ const translations = {
     'empty-msg': 'Nothing found',
     'no-playlists-msg': 'You have no playlists yet',
     'tracks-count': 'Tracks: ',
+    'audio.engine': 'Audio Streaming Engine',
+    'audio.engineHint': 'Default (yt-dlp + Opus 160 kbps) or Audius REST API (up to 320 kbps)',
+    'audio.downloadFormat': 'Download Format',
+    'audio.downloadFormatHint': 'Export file format with embedded tags and cover art',
+    'audio.enhancer': 'Sound Enhancer',
+    'audio.enhancerHint': 'Hardware-quality harmonics, clarity and depth',
   },
   uk: {
     logo: 'Music',
@@ -1875,6 +1892,12 @@ const translations = {
     'empty-msg': 'Нічого не знайдено',
     'no-playlists-msg': 'У вас ще немає плейлистів',
     'tracks-count': 'Треків: ',
+    'audio.engine': 'Аудіо-движок стрімінгу',
+    'audio.engineHint': 'Основний (yt-dlp + Opus 160 kbps) або Audius REST API (до 320 kbps)',
+    'audio.downloadFormat': 'Формат завантаження',
+    'audio.downloadFormatHint': 'Формат файлів при експорті (теги та обкладинка вшиваються)',
+    'audio.enhancer': 'Покращення звуку',
+    'audio.enhancerHint': 'Гармоніки, чіткість вокалу та глибина басу',
   },
 };
 
@@ -1883,11 +1906,19 @@ function applyLanguage(lang) {
   saveSettings();
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const key = el.getAttribute('data-i18n');
-    if (translations[lang] && translations[lang][key]) el.innerText = translations[lang][key];
+    let val = (typeof window !== 'undefined' && window.RizeI18n && typeof window.RizeI18n.t === 'function')
+      ? window.RizeI18n.t(key)
+      : null;
+    if (!val && translations[lang] && translations[lang][key]) val = translations[lang][key];
+    if (val) el.innerText = val;
   });
   document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
     const key = el.getAttribute('data-i18n-placeholder');
-    if (translations[lang] && translations[lang][key]) el.placeholder = translations[lang][key];
+    let val = (typeof window !== 'undefined' && window.RizeI18n && typeof window.RizeI18n.t === 'function')
+      ? window.RizeI18n.t(key)
+      : null;
+    if (!val && translations[lang] && translations[lang][key]) val = translations[lang][key];
+    if (val) el.placeholder = val;
   });
   const labels =
     lang === 'en'
@@ -8939,17 +8970,6 @@ const bgGradients = {
 // applyUISettings). An earlier duplicate listener here re-applied the legacy
 // font dict and undid the picked family, so it was removed.
 
-// Liquid Glass mode (morph-toggle checkbox)
-const liquidGlassToggle = document.getElementById('toggle-liquid-glass');
-if (liquidGlassToggle) {
-  liquidGlassToggle.checked = !!appSettings.liquidGlass;
-  liquidGlassToggle.addEventListener('change', () => {
-    appSettings.liquidGlass = liquidGlassToggle.checked;
-    applyAppearance();
-    saveSettings();
-  });
-}
-
 // Compact mode (morph-toggle checkbox)
 const compactToggle = document.getElementById('toggle-compact');
 if (compactToggle) {
@@ -9928,7 +9948,6 @@ function applyAppearance() {
   root.style.setProperty('--radius-lg', Math.min(32, r + 6) + 'px');
   // Compact & Liquid Glass
   document.body.classList.toggle('compact-ui', !!appSettings.compactUI);
-  document.body.classList.toggle('liquid-glass-enabled', !!appSettings.liquidGlass);
   document.body.dataset.density = appSettings.density || 'comfortable';
   document.body.dataset.trackCardStyle = appSettings.trackCardStyle || 'default';
   document.body.classList.toggle('no-accent-glow', appSettings.accentGlow === false);
@@ -13229,7 +13248,7 @@ window.addEventListener('message', (e) => {
   let availableInfo = null;
   let isDownloading = false;
 
-  const currentAppVersion = '1.2.1';
+  const currentAppVersion = '1.3.0';
   let updateDismissed = false;
 
   function showBanner(msg, actionLabel = 'Обновить') {

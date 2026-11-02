@@ -38,3 +38,9 @@ This project strictly enforces high engineering standards, zero code placeholder
 
 ## 6. Live Web Documentation (Web-Search Protocol)
 - When dealing with third-party libraries, updated frameworks, or unfamiliar APIs, perform a live web search using available tools to read the official latest documentation instead of guessing.
+
+---
+
+## 7. Desktop Launcher & App Menu Maintenance (Always Sync Shortcuts)
+- After any code modification, bugfix, or feature addition, **always** execute `bash scripts/update-desktop-shortcut.sh` (or `npm run update:desktop`).
+- Ensures `~/.local/share/applications/rize.desktop`, `~/.local/share/applications/votify.desktop`, `~/.local/bin/rize`, and `~/.local/bin/votify` are refreshed with the latest icon and point directly to the project runner so the user can immediately launch the current codebase from the system application launcher / menu (DMS, Spotlight, GNOME, etc.).

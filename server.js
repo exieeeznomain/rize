@@ -9,6 +9,7 @@ const {
   saveNetworkConfig,
   getNetworkConfig,
   getLanAddresses,
+  STATIC_MIME_TYPES,
 } = require('./routes/utils.js');
 const { handleAuthRoutes } = require('./routes/auth.js');
 const { handleMusicRoutes } = require('./routes/music.js');
@@ -30,17 +31,19 @@ try {
 
 let riffPort = 38472;
 let riffStarted = false;
-try {
-  const riffServer = require('./riff-source/server.js');
-  riffServer.startServer(38472).then(p => {
-    riffPort = p;
-    riffStarted = true;
-    console.log(`[Riff API] Internal server running on port ${p}`);
-  }).catch(e => {
-    console.warn('[Riff API start warning]:', e.message);
-  });
-} catch (e) {
-  // riff-source optional
+if (!process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'test') {
+  try {
+    const riffServer = require('./riff-source/server.js');
+    riffServer.startServer(38472).then(p => {
+      riffPort = p;
+      riffStarted = true;
+      console.log(`[Riff API] Internal server running on port ${p}`);
+    }).catch(e => {
+      console.warn('[Riff API start warning]:', e.message);
+    });
+  } catch (e) {
+    // riff-source optional
+  }
 }
 
 const PKG_VERSION = (() => {
@@ -63,6 +66,9 @@ const FIREBASE_VENDOR_FILES = {
   '/vendor/firebase-app-compat.js': 'firebase-app-compat.js',
   '/vendor/firebase-auth-compat.js': 'firebase-auth-compat.js',
   '/vendor/firebase-firestore-compat.js': 'firebase-firestore-compat.js',
+  '/vendor/firebase-app-compat.js.map': 'firebase-app-compat.js.map',
+  '/vendor/firebase-auth-compat.js.map': 'firebase-auth-compat.js.map',
+  '/vendor/firebase-firestore-compat.js.map': 'firebase-firestore-compat.js.map',
 };
 
 function loadFirebaseConfig() {
@@ -192,6 +198,24 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, { ok: true });
       return;
     }
+    if (u.pathname === '/api/launcher/install' && (req.method === 'POST' || req.method === 'GET')) {
+      const scriptPath = path.join(__dirname, 'scripts', 'update-desktop-shortcut.sh');
+      if (fs.existsSync(scriptPath)) {
+        const { execFile } = require('child_process');
+        execFile('bash', [scriptPath], (err, stdout) => {
+          if (err) {
+            console.error('[launcher] install error:', err);
+            sendJson(res, 500, { success: false, error: err.message });
+          } else {
+            console.log('[launcher] desktop shortcut updated successfully');
+            sendJson(res, 200, { success: true, stdout });
+          }
+        });
+      } else {
+        sendJson(res, 200, { success: true, noop: true });
+      }
+      return;
+    }
     if (serveFirebaseVendor(u.pathname, res)) return;
 
     // Корень — редирект на уникальный URL: ломает любые кэши прокси/браузера,
@@ -248,6 +272,121 @@ const server = http.createServer(async (req, res) => {
     // --- DEMO (offline catalog covers/audio) ---
     if (require('./routes/demo.js').handleDemoRoutes(req, res, u)) return;
 
+    // --- LOCAL MEDIA ENDPOINT (custom backgrounds & local assets) ---
+    if ((u.pathname === '/api/local-media' || u.pathname === '/api/local-file') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const requestedFile = u.searchParams.get('file') || u.searchParams.get('path');
+      if (!requestedFile) {
+        sendJson(res, 400, { error: 'Missing file parameter' });
+        return;
+      }
+
+      let decodedPath = '';
+      try {
+        decodedPath = decodeURIComponent(requestedFile);
+      } catch (_) {
+        decodedPath = requestedFile;
+      }
+
+      if (decodedPath.startsWith('file://')) {
+        try {
+          decodedPath = decodeURIComponent(new URL(decodedPath).pathname);
+          if (process.platform === 'win32' || /^\/[a-zA-Z]:/.test(decodedPath)) {
+            decodedPath = decodedPath.replace(/^\//, '');
+          }
+        } catch (_) {
+          decodedPath = decodedPath.replace(/^file:\/\//, '');
+          if (/^\/[a-zA-Z]:/.test(decodedPath)) decodedPath = decodedPath.replace(/^\//, '');
+        }
+      }
+
+      const resolvedPath = path.resolve(decodedPath);
+      let stat;
+      try {
+        stat = await fs.promises.stat(resolvedPath);
+      } catch (err) {
+        sendJson(res, 404, { error: 'File not found: ' + err.message });
+        return;
+      }
+
+      if (!stat.isFile()) {
+        sendJson(res, 400, { error: 'Target is not a file' });
+        return;
+      }
+
+      const ext = path.extname(resolvedPath).toLowerCase();
+      const MEDIA_MIMES = {
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.png': 'image/png',
+        '.webp': 'image/webp',
+        '.gif': 'image/gif',
+        '.bmp': 'image/bmp',
+        '.svg': 'image/svg+xml',
+        '.ico': 'image/x-icon',
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+        '.ogg': 'video/ogg',
+        '.ogv': 'video/ogg',
+        '.mov': 'video/quicktime',
+        '.m4v': 'video/mp4',
+        '.mp3': 'audio/mpeg',
+        '.flac': 'audio/flac',
+        '.wav': 'audio/wav',
+      };
+      const contentType = MEDIA_MIMES[ext] || (STATIC_MIME_TYPES && STATIC_MIME_TYPES[ext]) || 'application/octet-stream';
+      const fileSize = stat.size;
+      const range = req.headers.range;
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+
+      if (range) {
+        const parts = range.replace(/bytes=/, '').split('-');
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+
+        if (isNaN(start) || isNaN(end) || start >= fileSize || end >= fileSize || start > end) {
+          res.writeHead(416, {
+            'Content-Range': `bytes */${fileSize}`,
+          });
+          res.end();
+          return;
+        }
+
+        const chunkSize = (end - start) + 1;
+        res.writeHead(206, {
+          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+          'Content-Length': chunkSize,
+        });
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        const stream = fs.createReadStream(resolvedPath, { start, end });
+        stream.on('error', () => {
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
+        stream.pipe(res);
+      } else {
+        res.writeHead(200, {
+          'Content-Length': fileSize,
+        });
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        const stream = fs.createReadStream(resolvedPath);
+        stream.on('error', () => {
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
+        stream.pipe(res);
+      }
+      return;
+    }
+
     // --- RIFF PORT ENDPOINT ---
     if (u.pathname === '/api/riff-port' && req.method === 'GET') {
       let token = '';
@@ -302,38 +441,42 @@ const server = http.createServer(async (req, res) => {
 
 const port = Number(process.env.VOTIFY_PORT || process.env.PORT || 17217);
 
-server.on('error', err => {
-  if (err.code === 'EADDRINUSE') {
-    console.log(`Port ${port} busy, retrying...`);
-    setTimeout(() => {
-      try {
-        server.listen(port, '0.0.0.0');
-      } catch (e) {
-        // ignore port retry errors
-      }
-    }, 2000);
-  } else {
-    console.error('Server error:', err.message);
-  }
-});
+const isTestEnv = !!process.env.NODE_TEST_CONTEXT || process.env.NODE_ENV === 'test';
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`RIZE server running at http://0.0.0.0:${port}`);
-  // Ярлык на телефоне: этот же адрес, но по IP в локальной сети.
-  getLanAddresses().forEach(ip => console.log(`RIZE на телефоне: http://${ip}:${port}`));
-  if (!process.env.VOTIFY_PORT) {
-    try {
-      const { exec } = require('child_process');
-      const url = `http://127.0.0.1:${port}`;
-      const isWindows = process.platform === 'win32';
-      const isMac = process.platform === 'darwin';
-      const cmd = isWindows ? `start ${url}` : isMac ? `open ${url}` : `xdg-open ${url}`;
-      exec(cmd);
-    } catch (e) {
-      // ignore browser open errors
+if (!isTestEnv) {
+  server.on('error', err => {
+    if (err.code === 'EADDRINUSE') {
+      console.log(`Port ${port} busy, retrying...`);
+      setTimeout(() => {
+        try {
+          server.listen(port, '0.0.0.0');
+        } catch (e) {
+          // ignore port retry errors
+        }
+      }, 2000);
+    } else {
+      console.error('Server error:', err.message);
     }
-  }
-});
+  });
+
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`RIZE server running at http://0.0.0.0:${port}`);
+    // Ярлык на телефоне: этот же адрес, но по IP в локальной сети.
+    getLanAddresses().forEach(ip => console.log(`RIZE на телефоне: http://${ip}:${port}`));
+    if (!process.env.VOTIFY_PORT) {
+      try {
+        const { exec } = require('child_process');
+        const url = `http://127.0.0.1:${port}`;
+        const isWindows = process.platform === 'win32';
+        const isMac = process.platform === 'darwin';
+        const cmd = isWindows ? `start ${url}` : isMac ? `open ${url}` : `xdg-open ${url}`;
+        exec(cmd);
+      } catch (e) {
+        // ignore browser open errors
+      }
+    }
+  });
+}
 
 process.on('uncaughtException', err => {
   console.error('Uncaught:', err.message);

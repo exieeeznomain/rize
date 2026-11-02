@@ -22,6 +22,9 @@ data class CustomPrefs(
     val canvas: Boolean = false,
 
     // ---- Аудио ----
+    val audioEngine: String = "ytdlp", // ytdlp | audius
+    val downloadFormat: String = "opus", // opus | ogg | mp3 | flac
+    val exportToDownloads: Boolean = true,
     val caching: Boolean = false,
     val gapless: Boolean = true,
     val crossfade: Boolean = false,
@@ -80,6 +83,7 @@ data class CustomPrefs(
     val navBarIsland: Boolean = false,
 
     // ---- Плеер ----
+    val playerDesign: String = "bitchord", // bitchord (BitChord / С текстами на фото) | new (New player) | old (Old player)
     val playerStyle: String = "vinyl", // vinyl | square | blur  (maps ArtworkStyle)
     val titleAlign: String = "center", // center | left
     val sliderStyle: String = "ios", // ios | classic

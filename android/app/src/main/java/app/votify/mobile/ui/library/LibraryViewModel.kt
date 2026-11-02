@@ -46,6 +46,8 @@ class LibraryViewModel(
     private val library: LibraryRepository,
     private val player: PlayerController,
     private val music: app.votify.mobile.data.MusicRepository,
+    private val context: android.content.Context? = null,
+    private val settings: app.votify.mobile.data.SettingsRepository? = null,
 ) : ViewModel() {
 
     private fun <T> stream(flow: Flow<T>, initial: T): StateFlow<T> =
@@ -132,6 +134,20 @@ class LibraryViewModel(
             }
             _messages.tryEmit(UiMessage(R.string.toast_download_started))
             val ok = music.downloadTrackTracked(track.id)
+            if (ok && context != null && settings != null) {
+                try {
+                    val cp = app.votify.mobile.data.parseCustomPrefs(settings.settings.first().customPrefs)
+                    if (cp.exportToDownloads) {
+                        music.exportTrack(
+                            context = context,
+                            trackId = track.id,
+                            title = track.title,
+                            artist = track.artist,
+                            format = cp.downloadFormat,
+                        )
+                    }
+                } catch (_: Throwable) {}
+            }
             _messages.tryEmit(
                 UiMessage(if (ok) R.string.toast_download_track_done else R.string.toast_download_track_failed, listOf(track.title)),
             )

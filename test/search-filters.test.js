@@ -3,45 +3,42 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-test('Search filters UI in index.html contains exactly 2 filters: Музыка and Плейлисты', () => {
+test('Search filters UI in index.html is simplified without pills, directly displaying artist and music tracks', () => {
   const htmlPath = path.join(__dirname, '..', 'src', 'index.html');
   const html = fs.readFileSync(htmlPath, 'utf8');
 
-  // Find the #search-filters container
-  const filterSectionMatch = html.match(/<div class="search-filters" id="search-filters">([\s\S]*?)<\/div>/);
-  assert.ok(filterSectionMatch, 'search-filters container exists');
+  // Verify search-filters container and filter pills are completely removed
+  assert.ok(!html.includes('id="search-filters"'), 'search-filters container must be removed');
+  assert.ok(!html.includes('data-filter="music"'), 'filter-pill music must be removed');
+  assert.ok(!html.includes('data-filter="playlists"'), 'filter-pill playlists must be removed');
 
-  const filterSection = filterSectionMatch[1];
-  const pills = [...filterSection.matchAll(/<button class="filter-pill[^"]*" data-filter="([^"]+)">([^<]+)<\/button>/g)];
-
-  assert.equal(pills.length, 2, 'There must be exactly 2 search filters');
-
-  assert.equal(pills[0][1], 'music', 'First filter must have data-filter="music"');
-  assert.equal(pills[0][2].trim(), 'Музыка', 'First filter label must be "Музыка"');
-
-  assert.equal(pills[1][1], 'playlists', 'Second filter must have data-filter="playlists"');
-  assert.equal(pills[1][2].trim(), 'Плейлисты', 'Second filter label must be "Плейлисты"');
-
-  // Verify removed legacy pills are not inside #search-filters
-  assert.ok(!filterSection.includes('data-filter="all"'), 'Filter "all" should not be in search-filters');
-  assert.ok(!filterSection.includes('data-filter="albums"'), 'Filter "albums" should not be in search-filters');
-  assert.ok(!filterSection.includes('data-filter="art"'), 'Filter "art" should not be in search-filters');
+  // Verify search-results-container directly contains artist card and music tracks list
+  const resultsContainerMatch = html.match(/<div class="search-results-container[^"]*" id="search-results-container">([\s\S]*?)<\/div>\s*<\/section>/);
+  assert.ok(resultsContainerMatch, 'search-results-container exists');
+  const inner = resultsContainerMatch[1];
+  assert.ok(inner.includes('id="search-artist-card-container"'), 'artist/author card container must exist in search results');
+  assert.ok(inner.includes('id="search-tracks-list"'), 'music tracks list must exist in search results');
 });
 
-test('Search filters behavior in main.js defaults to music and handles instant switching', () => {
+test('Search filters behavior in main.js defaults to music and handles track rendering', () => {
   const mainPath = path.join(__dirname, '..', 'src', 'main.js');
   const main = fs.readFileSync(mainPath, 'utf8');
 
   // Default activeSearchFilter is 'music'
   assert.match(main, /let activeSearchFilter = 'music';/);
 
-  // Filter pill click listener caches and triggers renderSearchResults
-  assert.match(main, /activeSearchFilter = pill\.getAttribute\('data-filter'\) \|\| 'music';/);
-  assert.match(main, /renderSearchResults\(lastSearchTracks,\s*searchCurrentQuery,\s*lastSearchFoundPlaylists\)/);
-
-  // renderSearchResults handles both filters cleanly
-  assert.match(main, /const isPlaylistsFilter = activeSearchFilter === 'playlists';/);
+  // renderSearchResults handles music tracks cleanly
   assert.match(main, /const isMusicFilter = activeSearchFilter === 'music' \|\| activeSearchFilter === 'tracks';/);
   assert.match(main, /Музыка не найдена/);
-  assert.match(main, /Плейлистов не найдено/);
+});
+
+test('fetchArtistCardForSearch in app.js only renders artist cards for verified artists or genuine artist matches', () => {
+  const appPath = path.join(__dirname, '..', 'src', 'app.js');
+  const app = fs.readFileSync(appPath, 'utf8');
+
+  // Verify fetchArtistCardForSearch validates real artist match and does not echo arbitrary song titles
+  assert.match(app, /const isVerified = Boolean\(data\.artistData\?\.isVerified \|\| data\.artistDetails\?\.picture\);/);
+  assert.match(app, /matchingArtistTracks\.length >= 2/);
+  assert.match(app, /const isRealArtistMatch = \(isVerified && \(normA === normQ/);
+  assert.match(app, /if \(!isRealArtistMatch\) \{\s*container\.innerHTML = '';\s*return;\s*\}/);
 });

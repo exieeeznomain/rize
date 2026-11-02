@@ -36,6 +36,20 @@ fun AudioSettingsScreen(
             SettingsSectionLabel(stringResource(R.string.settings_audio))
             SettingsCard {
                 SettingsValueRow(
+                    title = "Аудио-движок",
+                    subtitle = if (prefs.audioEngine == "audius") "Audius REST API (320 kbps)" else "yt-dlp (приоритет Opus, 128-160 kbps, мин. задержка)",
+                    value = if (prefs.audioEngine == "audius") "Audius API" else "Основной (Opus)",
+                    trailing = Icons.Outlined.Headphones,
+                    options = listOf(
+                        "ytdlp" to "Основной движок (yt-dlp Opus)",
+                        "audius" to "Audius API (до 320 kbps)",
+                    ),
+                    onPick = { key ->
+                        viewModel.updatePrefs { it.copy(audioEngine = key) }
+                    },
+                )
+                SettingsDivider()
+                SettingsValueRow(
                     title = stringResource(R.string.settings_quality),
                     subtitle = stringResource(R.string.settings_quality_sub),
                     value = qualityLabel(settings.audioQuality),
@@ -134,6 +148,35 @@ fun AudioSettingsScreen(
                     subtitle = stringResource(R.string.settings_volume_skip_sub),
                     checked = settings.volumeButtonsSkip,
                     onChange = viewModel::setVolumeButtonsSkip,
+                )
+            }
+
+            SettingsSectionLabel("Офлайн и экспорт")
+            SettingsCard {
+                SettingsToggleRow(
+                    title = "Экспорт в файлы («Загрузки»)",
+                    subtitle = "Сохранять в системные Загрузки (Scoped Storage) помимо внутреннего кэша",
+                    checked = prefs.exportToDownloads,
+                    onChange = { v -> viewModel.updatePrefs { it.copy(exportToDownloads = v) } },
+                )
+                SettingsDivider()
+                SettingsValueRow(
+                    title = "Формат скачивания",
+                    subtitle = "Формат файлов при экспорте (теги и обложка вшиваются)",
+                    value = when (prefs.downloadFormat) {
+                        "ogg" -> "OGG (.ogg)"
+                        "mp3" -> "MP3 (.mp3, 320k)"
+                        "flac" -> "FLAC (.flac)"
+                        else -> "Opus (.opus)"
+                    },
+                    trailing = Icons.Outlined.Speaker,
+                    options = listOf(
+                        "opus" to "Opus (.opus, приоритет качества)",
+                        "ogg" to "OGG (.ogg Vorbis)",
+                        "mp3" to "MP3 (.mp3, 320 kbps)",
+                        "flac" to "FLAC (.flac lossless)",
+                    ),
+                    onPick = { v -> viewModel.updatePrefs { it.copy(downloadFormat = v) } },
                 )
             }
         }

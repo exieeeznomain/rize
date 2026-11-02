@@ -11,9 +11,9 @@ except Exception as e:
     sys.exit(1)
 
 quality_formats = {
-    'high': 'bestaudio[abr>=192]/bestaudio/best',
-    'medium': 'bestaudio[abr<=192]/bestaudio/best',
-    'low': 'worstaudio/bestaudio[abr<=96]/bestaudio/best',
+    'high': 'bestaudio[acodec=opus]/bestaudio[ext=webm]/bestaudio[abr>=160]/bestaudio/best',
+    'medium': 'bestaudio[acodec=opus][abr<=160]/bestaudio[ext=webm]/bestaudio[abr<=160]/bestaudio/best',
+    'low': 'worstaudio/bestaudio[acodec=opus][abr<=96]/bestaudio[abr<=96]/bestaudio/best',
 }
 
 stdout_lock = threading.Lock()
@@ -66,10 +66,15 @@ def process_request(req_id, video_id, quality):
         info = ydl.extract_info(url, download=False)
         stream_url = info.get('url') if info else None
         if not stream_url and info and 'formats' in info:
-            for f in reversed(info['formats']):
-                if f.get('acodec') != 'none' and f.get('url'):
-                    stream_url = f['url']
-                    break
+            # Prioritize opus formats (128-160 kbps, minimal latency & traffic)
+            opus_fmts = [f for f in info['formats'] if f.get('acodec') != 'none' and f.get('url') and 'opus' in str(f.get('acodec', '')).lower()]
+            if opus_fmts:
+                stream_url = opus_fmts[-1]['url']
+            else:
+                for f in reversed(info['formats']):
+                    if f.get('acodec') != 'none' and f.get('url'):
+                        stream_url = f['url']
+                        break
 
         with cancelled_lock:
             if req_id in cancelled_ids:

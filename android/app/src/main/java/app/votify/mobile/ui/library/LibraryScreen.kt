@@ -1,5 +1,6 @@
 package app.votify.mobile.ui.library
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.votify.mobile.R
 import app.votify.mobile.data.Track
@@ -66,10 +69,12 @@ import app.votify.mobile.ui.components.VotifyCard
 import app.votify.mobile.ui.components.pluralTracks
 import app.votify.mobile.ui.theme.VotifyColors
 
-private enum class LibraryFilter(val label: Int) {
-    All(R.string.library_filter_all),
-    Playlists(R.string.library_filter_playlists),
-    History(R.string.library_filter_history),
+private enum class LibraryFilter(val title: String) {
+    All("Все"),
+    Playlists("Плейлисты"),
+    History("История"),
+    Tracks("Треки"),
+    Artists("Артисты"),
 }
 
 /**
@@ -106,50 +111,70 @@ fun LibraryScreen(
     ) {
         item {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    stringResource(R.string.library_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = VotifyColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
+                    text = "Моя медиатека",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.8).sp,
+                    ),
+                    color = Color.White,
                 )
-                var settingsAngle by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-                val animatedRotation by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = settingsAngle,
-                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                    label = "settingsSpin",
-                )
-                CircleIconButton(
-                    onClick = {
-                        settingsAngle += 360f
-                        onOpenSettings()
-                    },
-                    size = 36.dp,
-                    contentDescription = stringResource(R.string.nav_settings),
+                Surface(
+                    onClick = onOpenSettings,
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    modifier = Modifier.size(44.dp),
                 ) {
-                    Icon(
-                        Icons.Outlined.Settings,
-                        null,
-                        tint = VotifyColors.TextSecondary,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .graphicsLayer { rotationZ = animatedRotation },
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.nav_settings),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
 
         item {
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                modifier = Modifier.padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
             ) {
                 items(LibraryFilter.entries) { f ->
-                    PillChip(text = stringResource(f.label), selected = f == filter, onClick = { filter = f })
+                    val isSelected = f == filter
+                    Surface(
+                        onClick = { filter = f },
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (isSelected) Color.White.copy(alpha = 0.20f) else Color.Transparent,
+                        border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.height(40.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        ) {
+                            Text(
+                                text = f.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                ),
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.65f),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -296,112 +321,124 @@ fun LibraryScreen(
     }
 }
 
-/** «Импортировать из сервиса» card (design/screens/library.png): opens the import screen. */
+/** «Импортировать из сервиса» card: opens the import screen. */
 @Composable
 private fun ImportServiceCard(onImport: () -> Unit, modifier: Modifier = Modifier) {
-    VotifyCard(modifier.fillMaxWidth(), onClick = onImport, contentPadding = PaddingValues(16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xFF1C1517))
+            .clickable(onClick = onImport)
+            .padding(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             Box(
                 Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(VotifyColors.SurfaceContainerHigh),
+                    .background(Color(0xFF2E2427)),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Download, null, tint = VotifyColors.TextPrimary, modifier = Modifier.size(22.dp)) }
-            Spacer(Modifier.width(12.dp))
+            ) {
+                Icon(
+                    Icons.Outlined.Download,
+                    contentDescription = null,
+                    tint = Color(0xFFF8EEEE),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
             Column(Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.library_import),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = VotifyColors.TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "Импортировать из сервиса",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = Color(0xFFF8EEEE),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    stringResource(R.string.library_import_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VotifyColors.TextMuted,
+                    text = "Spotify, YouTube, SoundCloud",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                    ),
+                    color = Color(0xFFB79C9E),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = VotifyColors.TextMuted)
+            Text(
+                text = "›",
+                fontSize = 24.sp,
+                color = Color(0xFFB79C9E),
+                modifier = Modifier.padding(end = 6.dp),
+            )
         }
     }
 }
 
 @Composable
 private fun FavoritesHero(favorites: List<Track>, onOpen: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) {
-    VotifyCard(modifier.fillMaxWidth(), onClick = onOpen, contentPadding = PaddingValues(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // 2x2 cover mosaic (or a heart when empty)
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.White.copy(alpha = 0.08f),
+        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             Box(
                 Modifier
-                    .size(76.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(VotifyColors.SurfaceContainerHigh),
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
             ) {
-                if (favorites.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Favorite, null, tint = VotifyColors.TextPrimary, modifier = Modifier.size(28.dp))
-                    }
-                } else {
-                    val cells = listOf(
-                        Alignment.TopStart, Alignment.TopEnd,
-                        Alignment.BottomStart, Alignment.BottomEnd,
-                    )
-                    cells.forEachIndexed { i, align ->
-                        Box(Modifier.align(align).size(37.dp).padding(1.dp)) {
-                            val cover = favorites.getOrNull(i)?.cover.orEmpty()
-                            if (i == 3 && favorites.size > 4) {
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(VotifyColors.SurfaceContainerHighest),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        "+${favorites.size - 3}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = VotifyColors.TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            } else {
-                                Artwork(cover, size = 37.dp, shape = RoundedCornerShape(8.dp))
-                            }
-                        }
-                    }
-                }
+                Icon(
+                    Icons.Filled.Favorite,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp),
+                )
             }
-            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.library_favorites),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = VotifyColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
+                    text = "Любимые",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = Color.White,
                 )
-                Spacer(Modifier.height(2.dp))
                 Text(
-                    if (favorites.isEmpty()) stringResource(R.string.library_favorites_empty)
-                    else pluralTracks(favorites.size) + " · " + stringResource(R.string.library_favorites_play),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VotifyColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = pluralTracks(favorites.size),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                    ),
+                    color = Color.White.copy(alpha = 0.65f),
                 )
             }
             IconButton(
                 onClick = onPlay,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = Icons.Filled.PlayArrow,
                     contentDescription = stringResource(R.string.player_play),
-                    tint = Color(0xFFAAAAAA),
+                    tint = accent,
                     modifier = Modifier.size(40.dp),
                 )
             }
@@ -421,54 +458,34 @@ private fun PlaylistGridCard(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF1A1A1A))
-            .clickable(onClick = onClick),
+        modifier = modifier.clickable(onClick = onClick),
     ) {
-        Box(
-            Modifier
+        Artwork(
+            url = p.cover,
+            size = 150.dp,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
-                .background(VotifyColors.SurfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (p.cover.isNullOrBlank()) {
-                Icon(
-                    Icons.Outlined.QueueMusic,
-                    null,
-                    tint = VotifyColors.TextMuted.copy(alpha = 0.5f),
-                    modifier = Modifier.size(44.dp),
-                )
-            } else {
-                Artwork(
-                    p.cover.orEmpty(),
-                    size = 180.dp,
-                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-        ) {
-            Text(
-                p.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
+                .aspectRatio(1f),
+        )
+        Text(
+            text = p.name,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                pluralTracks(p.trackCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = VotifyColors.TextMuted,
-            )
-        }
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            text = pluralTracks(p.trackCount),
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.sp,
+            ),
+            color = Color.White.copy(alpha = 0.65f),
+        )
     }
 }
 
@@ -478,45 +495,41 @@ private fun NewPlaylistGridCard(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF1A1A1A))
-            .clickable(onClick = onClick),
+        modifier = modifier.clickable(onClick = onClick),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .background(VotifyColors.SurfaceContainerHigh),
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Outlined.Add,
                 null,
-                tint = VotifyColors.TextSecondary,
-                modifier = Modifier.size(40.dp),
+                tint = Color.White.copy(alpha = 0.65f),
+                modifier = Modifier.size(36.dp),
             )
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-        ) {
-            Text(
-                stringResource(R.string.library_new_playlist),
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
+        Text(
+            text = "Новый",
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.action_create),
-                style = MaterialTheme.typography.bodySmall,
-                color = VotifyColors.TextMuted,
-            )
-        }
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            text = "Создать",
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.sp,
+            ),
+            color = Color.White.copy(alpha = 0.65f),
+        )
     }
 }
 
@@ -524,50 +537,33 @@ private fun NewPlaylistGridCard(
 private fun PlaylistCard(p: PlaylistSummary, onClick: () -> Unit) {
     Column(
         Modifier
-            .width(148.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF1A1A1A))
+            .width(150.dp)
             .clickable(onClick = onClick),
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .background(VotifyColors.SurfaceContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (p.cover.isNullOrBlank()) {
-                Icon(
-                    Icons.Outlined.QueueMusic,
-                    null,
-                    tint = VotifyColors.TextMuted.copy(alpha = 0.5f),
-                    modifier = Modifier.size(36.dp),
-                )
-            } else {
-                Artwork(
-                    p.cover.orEmpty(),
-                    size = 148.dp,
-                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        Column(Modifier.fillMaxWidth().padding(10.dp)) {
-            Text(
-                p.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
+        Artwork(
+            url = p.cover,
+            size = 150.dp,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.size(150.dp),
+        )
+        Text(
+            text = p.name,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                pluralTracks(p.trackCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = VotifyColors.TextMuted,
-            )
-        }
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            text = pluralTracks(p.trackCount),
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.sp,
+            ),
+            color = Color.White.copy(alpha = 0.65f),
+        )
     }
 }
 
@@ -575,36 +571,36 @@ private fun PlaylistCard(p: PlaylistSummary, onClick: () -> Unit) {
 private fun NewPlaylistCard(onClick: () -> Unit) {
     Column(
         Modifier
-            .width(148.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF1A1A1A))
+            .width(150.dp)
             .clickable(onClick = onClick),
     ) {
         Box(
             Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .background(VotifyColors.SurfaceContainerHigh),
+                .size(150.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Outlined.Add, null, tint = VotifyColors.TextSecondary, modifier = Modifier.size(36.dp))
+            Icon(Icons.Outlined.Add, null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(36.dp))
         }
-        Column(Modifier.fillMaxWidth().padding(10.dp)) {
-            Text(
-                stringResource(R.string.library_new_playlist),
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
+        Text(
+            text = "Новый",
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                stringResource(R.string.action_create),
-                style = MaterialTheme.typography.bodySmall,
-                color = VotifyColors.TextMuted,
-            )
-        }
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            text = "Создать",
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.sp,
+            ),
+            color = Color.White.copy(alpha = 0.65f),
+        )
     }
 }
 

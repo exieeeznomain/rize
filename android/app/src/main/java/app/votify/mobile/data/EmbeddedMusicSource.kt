@@ -584,6 +584,63 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
     }
 
     /**
+     * Экспорт трека в публичные «Загрузки» устройства (Scoped Storage через MediaStore.Downloads).
+     * Сохраняет трек с метаданными (название, исполнитель) в целевом формате (opus, ogg, mp3, flac).
+     */
+    fun exportTrackToPublicDownloads(
+        context: android.content.Context,
+        trackId: String,
+        title: String,
+        artist: String,
+        format: String = "opus"
+    ): Boolean {
+        return runCatching {
+            val cachedFile = downloadTrack(trackId, AudioQuality.High)
+            if (!cachedFile.exists() || cachedFile.length() == 0L) return false
+
+            val ext = when (format.lowercase()) {
+                "ogg" -> "ogg"
+                "mp3" -> "mp3"
+                "flac" -> "flac"
+                else -> "opus"
+            }
+            val mimeType = when (ext) {
+                "ogg" -> "audio/ogg"
+                "mp3" -> "audio/mpeg"
+                "flac" -> "audio/flac"
+                else -> "audio/opus"
+            }
+            val safeTitle = title.replace(Regex("[^a-zA-Z0-9а-яА-ЯёЁ _\\-]"), "").trim().ifBlank { "Track" }
+            val safeArtist = artist.replace(Regex("[^a-zA-Z0-9а-яА-ЯёЁ _\\-]"), "").trim().ifBlank { "Artist" }
+            val fileName = "$safeArtist - $safeTitle.$ext"
+
+            val resolver = context.contentResolver
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val contentValues = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/RIZE")
+                    put(android.provider.MediaStore.Audio.Media.TITLE, title)
+                    put(android.provider.MediaStore.Audio.Media.ARTIST, artist)
+                }
+                val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
+                    ?: return false
+                resolver.openOutputStream(uri)?.use { out ->
+                    cachedFile.inputStream().use { input ->
+                        input.copyTo(out)
+                    }
+                }
+            } else {
+                val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+                val targetDir = java.io.File(downloadsDir, "RIZE").apply { mkdirs() }
+                val targetFile = java.io.File(targetDir, fileName)
+                cachedFile.copyTo(targetFile, overwrite = true)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
      * Качает трек кусками в несколько соединений (HTTP Range). Одно соединение с
      * googlevideo упирается в собственный потолок скорости, поэтому плейлист из
      * сотни треков уходил в часы; 4 потока на трек дают кратный прирост.
@@ -727,6 +784,13 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val cached = streamCache[cacheKey]
         if (cached != null && System.currentTimeMillis() - cached.at < STREAM_TTL_MS) return cached.url
 
+        if (trackId.startsWith("audius_")) {
+            val audiusStream = resolveAudiusStreamUrl(trackId)
+                ?: throw IOException("Не удалось получить аудиопоток Audius")
+            streamCache[cacheKey] = CachedUrl(audiusStream, System.currentTimeMillis())
+            return audiusStream
+        }
+
         if (trackId.startsWith("sc_")) {
             val scStream = resolveSoundcloudStreamDirect(trackId.removePrefix("sc_"))
                 ?: throw IOException("Не удалось получить аудиопоток SoundCloud")
@@ -828,15 +892,73 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         }
     }
 
+    private fun isOpusStream(stream: AudioStream): Boolean {
+        val codec = stream.codec?.lowercase() ?: ""
+        val fmt = stream.format?.name?.lowercase() ?: ""
+        return "opus" in codec || "opus" in fmt || "webm" in fmt || "ogg" in fmt
+    }
+
     private fun pickAudioStream(streams: List<AudioStream>, quality: AudioQuality): AudioStream? {
         val progressive = streams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-        val byBitrate = progressive.sortedBy { it.averageBitrate }
+        val opusOnly = progressive.filter { isOpusStream(it) }
+        val candidates = if (opusOnly.isNotEmpty()) opusOnly else progressive
+
+        val byBitrate = candidates.sortedBy { it.averageBitrate }
         val known = byBitrate.filter { it.averageBitrate > 0 }.ifEmpty { byBitrate }
         return when (quality) {
             AudioQuality.Low -> known.firstOrNull { it.averageBitrate >= 48_000 } ?: known.firstOrNull()
-            AudioQuality.Medium -> known.firstOrNull { it.averageBitrate >= 96_000 } ?: known.lastOrNull()
+            AudioQuality.Medium -> known.firstOrNull { it.averageBitrate in 96_000..160_000 } ?: known.lastOrNull()
             AudioQuality.High -> known.lastOrNull()
-        } ?: progressive.firstOrNull()
+        } ?: candidates.firstOrNull() ?: progressive.firstOrNull()
+    }
+
+    private const val AUDIUS_API_BASE = "https://api.audius.co"
+    private const val AUDIUS_APP_NAME = "RIZE"
+
+    fun searchAudius(query: String, limit: Int = 20): List<Track> {
+        val encodedQuery = java.net.URLEncoder.encode(query, "UTF-8")
+        val url = "$AUDIUS_API_BASE/v1/tracks/search?query=$encodedQuery&app_name=$AUDIUS_APP_NAME"
+        val request = OkHttpRequest.Builder().url(url).build()
+        val response = runCatching { http.newCall(request).execute() }.getOrNull() ?: return emptyList()
+        if (!response.isSuccessful) {
+            response.close()
+            return emptyList()
+        }
+        val body = response.body?.string().orEmpty()
+        response.close()
+        if (body.isBlank()) return emptyList()
+        val jsonEl = runCatching { json.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
+        val data = jsonEl.jsonObject["data"]?.jsonArray ?: return emptyList()
+        return data.mapNotNull { item ->
+            val obj = item.jsonObject
+            val id = "audius_" + (obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null)
+            val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: "Unknown Track"
+            val user = obj["user"]?.jsonObject
+            val artist = user?.get("name")?.jsonPrimitive?.contentOrNull ?: "Unknown Artist"
+            val duration = obj["duration"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
+            val artwork = obj["artwork"]?.jsonObject
+            val artworkUrl = artwork?.get("480x480")?.jsonPrimitive?.contentOrNull
+                ?: artwork?.get("150x150")?.jsonPrimitive?.contentOrNull
+                ?: ""
+            Track(
+                id = id,
+                title = title,
+                artist = artist,
+                cover = artworkUrl,
+                url = "$AUDIUS_API_BASE/v1/tracks/${id.removePrefix("audius_")}/stream?app_name=$AUDIUS_APP_NAME",
+                duration = duration.toInt(),
+            )
+        }.take(limit)
+    }
+
+    fun resolveAudiusStreamUrl(trackId: String): String? {
+        val rawId = trackId.removePrefix("audius_")
+        val streamUrl = "$AUDIUS_API_BASE/v1/tracks/$rawId/stream?app_name=$AUDIUS_APP_NAME"
+        val req = OkHttpRequest.Builder().url(streamUrl).head().build()
+        val resp = runCatching { http.newCall(req).execute() }.getOrNull()
+        val finalUrl = resp?.request?.url?.toString() ?: streamUrl
+        resp?.close()
+        return finalUrl
     }
 
     // ------------------------------------------------------------------ lyrics

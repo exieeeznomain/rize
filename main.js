@@ -2,6 +2,11 @@ const { app, BrowserWindow, shell, ipcMain, Tray, Menu, screen, globalShortcut, 
 const { pathToFileURL } = require('url');
 
 app.setName('RIZE');
+try {
+  process.title = 'rize';
+} catch (e) {
+  // Ignore if unsupported
+}
 if (process.platform === 'win32') {
   app.setAppUserModelId('app.rize.desktop');
 } else if (process.platform === 'linux') {
@@ -9,6 +14,10 @@ if (process.platform === 'win32') {
     app.setDesktopName('rize.desktop');
   }
 }
+
+// Memory optimizations for Chromium runtime
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=256');
+app.commandLine.appendSwitch('disable-site-isolation-trials');
 
 let autoUpdater = null;
 try {
@@ -198,6 +207,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       backgroundThrottling: false,
+      webSecurity: false,
     },
     icon: path.join(__dirname, 'src/icon.png'),
     show: false,
@@ -249,7 +259,10 @@ function createWindow() {
 function createTray() {
   if (tray) return;
   try {
-    tray = new Tray(path.join(__dirname, 'src/icon.png'));
+    const trayIconFile = fs.existsSync(path.join(__dirname, 'src/tray-icon.png'))
+      ? path.join(__dirname, 'src/tray-icon.png')
+      : path.join(__dirname, 'src/icon.png');
+    tray = new Tray(trayIconFile);
     tray.setToolTip('RIZE');
 
     const showWindow = () => {
@@ -377,10 +390,51 @@ function setupAutoUpdater() {
 }
 
 async function checkGitHubForUpdates() {
-  // Fallback for dev or when electron-updater not available — check GitHub releases API
+  // Check GitLab releases first, then fallback to GitHub API
   try {
     const https = require('https');
     const currentVersion = app.getVersion();
+
+    const fetchGitLab = () => new Promise((resolve, reject) => {
+      const req = https.get('https://gitlab.com/exieeez/rize/-/raw/releases/latest.yml', {
+        headers: { 'User-Agent': 'RIZE-Updater' }
+      }, res => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          https.get(res.headers.location, r2 => {
+            let d = '';
+            r2.on('data', c => d += c);
+            r2.on('end', () => resolve(d));
+          }).on('error', reject);
+          return;
+        }
+        if (res.statusCode !== 200) return reject(new Error('GitLab HTTP ' + res.statusCode));
+        let d = '';
+        res.on('data', c => d += c);
+        res.on('end', () => resolve(d));
+      });
+      req.on('error', reject);
+    });
+
+    try {
+      const yml = await fetchGitLab();
+      const match = yml.match(/version:\s*([0-9a-zA-Z.-]+)/);
+      if (match && match[1]) {
+        const latest = match[1].replace(/^v/, '');
+        console.log(`[updater] GitLab latest: ${latest}, current: ${currentVersion}`);
+        const cmp = latest.localeCompare(currentVersion, undefined, { numeric: true });
+        if (cmp > 0 || !app.isPackaged) {
+          mainWindow?.webContents.send('update:available', {
+            version: latest,
+            releaseNotes: 'Material You dynamic equalizer, remix studio, and stability improvements',
+            releaseName: 'RIZE v' + latest
+          });
+          return;
+        }
+      }
+    } catch (e) {
+      console.log('[updater] GitLab check fallback to GitHub:', e.message);
+    }
+
     const options = {
       hostname: 'api.github.com',
       path: '/repos/exieeez/RIZE/releases/latest',
@@ -398,7 +452,7 @@ async function checkGitHubForUpdates() {
             console.log(`[updater] GitHub latest: ${latest}, current: ${currentVersion}`);
             const cmp = latest.localeCompare(currentVersion, undefined, { numeric: true });
             if (cmp > 0 || !app.isPackaged) {
-              const displayVer = cmp > 0 ? latest : '2.4.0';
+              const displayVer = cmp > 0 ? latest : '1.3.0';
               mainWindow?.webContents.send('update:available', {
                 version: displayVer,
                 releaseNotes: release.body || 'Студийный эквалайзер, перевод текстов и оффлайн-треки',
@@ -509,7 +563,96 @@ ipcMain.handle('pick-media', async () => {
     ]
   });
   if (result.canceled || !result.filePaths || !result.filePaths.length) return null;
-  return pathToFileURL(result.filePaths[0]).href;
+  const filePath = result.filePaths[0];
+  return `/api/local-media?file=${encodeURIComponent(filePath)}`;
+});
+
+// --- Download folder (папка для локального сохранения треков) ---
+const DOWNLOAD_SETTINGS_FILE = path.join(userDataPath, 'downloads.json');
+
+function getDefaultDownloadDir() {
+  try {
+    return app.getPath('downloads');
+  } catch (e) {
+    return path.join(app.getPath('home'), 'Downloads');
+  }
+}
+
+function readDownloadSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(DOWNLOAD_SETTINGS_FILE, 'utf8'));
+    const dir = raw && typeof raw.dir === 'string' && path.isAbsolute(raw.dir) ? raw.dir : '';
+    return { dir: dir || getDefaultDownloadDir(), isCustom: !!dir };
+  } catch (e) {
+    return { dir: getDefaultDownloadDir(), isCustom: false };
+  }
+}
+
+function writeDownloadSettings(dir) {
+  try {
+    fs.writeFileSync(DOWNLOAD_SETTINGS_FILE, JSON.stringify({ dir: dir || '' }, null, 2));
+  } catch (e) {
+    console.warn('[downloads] Could not save download folder:', e.message);
+  }
+}
+
+ipcMain.handle('download:get-dir', () => readDownloadSettings());
+
+ipcMain.handle('download:pick-dir', async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  const current = readDownloadSettings();
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Куда сохранить треки',
+    defaultPath: current.dir,
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths || !result.filePaths.length) return null;
+  const dir = result.filePaths[0];
+  writeDownloadSettings(dir);
+  return dir;
+});
+
+ipcMain.handle('download:set-dir', (event, dir) => {
+  const target = String(dir || '').trim();
+  if (!target || !path.isAbsolute(target)) return { ok: false, error: 'Invalid folder' };
+  writeDownloadSettings(target);
+  return { ok: true, dir: target };
+});
+
+ipcMain.handle('download:reset-dir', () => {
+  writeDownloadSettings('');
+  return { ok: true, dir: getDefaultDownloadDir() };
+});
+
+ipcMain.handle('show-save-dialog', async (event, options = {}) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  const current = readDownloadSettings();
+  const defaultDir = current.dir || getDefaultDownloadDir();
+  const safeFilename = (options.filename || 'track.opus').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_');
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: options.title || 'Сохранить трек на устройство',
+    defaultPath: options.defaultPath || path.join(defaultDir, safeFilename),
+    filters: options.filters || [
+      { name: 'Audio (Opus)', extensions: ['opus'] },
+      { name: 'Audio (MP3)', extensions: ['mp3'] },
+      { name: 'Audio (FLAC)', extensions: ['flac'] },
+      { name: 'Audio (OGG)', extensions: ['ogg'] },
+      { name: 'All Files', extensions: ['*'] }
+    ]
+  });
+  if (result.canceled || !result.filePath) return null;
+  return result.filePath;
+});
+
+ipcMain.handle('download:open-folder', async (event, target) => {
+  const dir = String(target || '').trim();
+  if (!dir || !path.isAbsolute(dir)) return false;
+  try {
+    await shell.openPath(dir);
+    return true;
+  } catch (e) {
+    return false;
+  }
 });
 
 ipcMain.handle('google-auth:start', async event => {

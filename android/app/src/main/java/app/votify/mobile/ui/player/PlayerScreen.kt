@@ -42,12 +42,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -62,6 +64,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.VolumeDown
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Pause
@@ -73,6 +76,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
@@ -81,8 +85,12 @@ import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Share
@@ -177,6 +185,7 @@ data class PlayerVisuals(
     val swipeNavigation: Boolean = true,
     val iosSlider: Boolean = true,
     val sliderStyle: String = "ios",
+    val playerDesign: String = "bitchord",
 )
 
 private data class AudioOutputInfo(
@@ -223,6 +232,29 @@ fun PlayerScreen(
     val track = state.current
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showAudioOutputSheet by remember { mutableStateOf(false) }
+
+    // PC-style tinted background: dominant color of the current cover, fading to black.
+    val palette = rememberArtworkPalette(
+        track?.cover,
+        enabled = true,
+        isDark = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark,
+    )
+    val topColor by animateColorAsState(palette?.top ?: VotifyColors.SurfaceBase, tween(600), label = "bgTop")
+    val bottomColor by animateColorAsState(palette?.bottom ?: VotifyColors.SurfaceBase, tween(600), label = "bgBottom")
+
+    val rawAccentColor = when {
+        visuals.themedSliderHex.isNotBlank() ->
+            runCatching { Color(android.graphics.Color.parseColor(visuals.themedSliderHex)) }.getOrDefault(palette?.accent ?: VotifyColors.Primary)
+        else -> palette?.accent ?: VotifyColors.Primary
+    }
+    val accentColor by animateColorAsState(rawAccentColor, tween(350), label = "accentColor")
+
+    if (showAudioOutputSheet) {
+        AudioOutputBottomSheet(
+            onDismiss = { showAudioOutputSheet = false },
+        )
+    }
 
     if (showSpeedSheet) {
         SpeedPresetBottomSheet(
@@ -231,6 +263,7 @@ fun PlayerScreen(
             currentPitchLinked = state.pitchLinked,
             currentReverb = state.reverbPreset,
             currentBass = state.bassBoost,
+            accentColor = accentColor,
             onRemixChange = onSetRemix,
             onSavePreset = { speed, pitch, linked, reverb, bass ->
                 onSaveSpeedPreset(speed, pitch, linked, reverb, bass)
@@ -248,6 +281,7 @@ fun PlayerScreen(
         EqualizerBottomSheet(
             initialPreset = initialEqualizerPreset,
             initialBands = parsedBands,
+            accentColor = accentColor,
             onBandsChange = onEqualizerChange,
             onSavePreset = { bands, preset ->
                 onSaveEqualizer(bands, preset)
@@ -256,23 +290,6 @@ fun PlayerScreen(
             onDismiss = { showEqualizerSheet = false },
         )
     }
-
-    // PC-style tinted background: dominant color of the current cover, fading to black.
-    val palette = rememberArtworkPalette(
-        track?.cover,
-        enabled = background == PlayerBackground.Artwork || background == PlayerBackground.Lava || visuals.accentFromArt,
-        isDark = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark,
-    )
-    val topColor by animateColorAsState(palette?.top ?: VotifyColors.SurfaceBase, tween(600), label = "bgTop")
-    val bottomColor by animateColorAsState(palette?.bottom ?: VotifyColors.SurfaceBase, tween(600), label = "bgBottom")
-
-    val rawAccentColor = when {
-        visuals.accentFromArt -> palette?.accent ?: VotifyColors.Primary
-        visuals.themedSliderHex.isNotBlank() ->
-            runCatching { Color(android.graphics.Color.parseColor(visuals.themedSliderHex)) }.getOrDefault(VotifyColors.Primary)
-        else -> VotifyColors.Primary
-    }
-    val accentColor by animateColorAsState(rawAccentColor, tween(350), label = "accentColor")
 
     Box(
         Modifier
@@ -337,13 +354,40 @@ fun PlayerScreen(
         }
         }
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp),
-        ) {
+        val isOldPlayer = visuals.playerDesign == "old" || visuals.playerDesign == "classic"
+        if (!isOldPlayer) {
+            BitChordPlayerLayout(
+                state = state,
+                isFavorite = isFavorite,
+                isDownloaded = isDownloaded,
+                lyricsVisible = lyricsVisible,
+                lyrics = lyrics,
+                onCollapse = onCollapse,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onSeek = onSeek,
+                onSeekToMs = onSeekToMs,
+                onToggleFavorite = onToggleFavorite,
+                onToggleLyrics = onToggleLyrics,
+                onOpenQueue = onOpenQueue,
+                onAddToPlaylist = onAddToPlaylist,
+                onDownload = onDownload,
+                onOpenMenu = onOpenMenu,
+                onShare = onShare,
+                onOpenArtist = onOpenArtist,
+                onOpenEqualizer = { showEqualizerSheet = true },
+                onOpenRemix = { showSpeedSheet = true },
+                accentColor = accentColor,
+            )
+        } else {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp),
+            ) {
             // Header: round liquid glass buttons on edges, profile capsule in center (1-to-1 with screenshot)
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
@@ -658,170 +702,1182 @@ fun PlayerScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Main glass transport dock (Repeat, Prev, Big White Play/Pause, Next, Shuffle) - 1-to-1 match
-            Surface(
-                shape = RoundedCornerShape(32.dp),
-                color = Color.Transparent,
-                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .votifyGlass(
-                        shape = RoundedCornerShape(32.dp),
-                        baseColor = if (glassSpec.enabled) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
-                        spec = glassSpec,
-                        hazeState = playerHazeState,
-                    ),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val repeatOn = state.repeatMode != Player.REPEAT_MODE_OFF
-                    IconButton(onClick = onCycleRepeat) {
-                        Icon(
-                            if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                            stringResource(R.string.player_repeat),
-                            tint = if (repeatOn) Color(0xFFF5A623) else Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Filled.SkipPrevious, stringResource(R.string.player_previous), tint = Color.White, modifier = Modifier.size(30.dp))
-                    }
-                    // Prominent white circular Play/Pause button
-                    Surface(
-                        onClick = onPlayPause,
-                        shape = CircleShape,
-                        color = Color.White,
-                        contentColor = Color.Black,
-                        modifier = Modifier.size(64.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                stringResource(if (state.isPlaying) R.string.player_pause else R.string.player_play),
-                                tint = Color.Black,
-                                modifier = Modifier.size(34.dp),
-                            )
-                        }
-                    }
-                    IconButton(onClick = onNext, modifier = Modifier.size(48.dp), enabled = state.hasNext) {
-                        Icon(Icons.Filled.SkipNext, stringResource(R.string.player_next), tint = Color.White, modifier = Modifier.size(30.dp))
-                    }
-                    IconButton(onClick = onToggleShuffle) {
-                        Icon(Icons.Filled.Shuffle, stringResource(R.string.player_shuffle), tint = if (state.shuffle) Color(0xFFF5A623) else Color.White.copy(alpha = 0.6f), modifier = Modifier.size(24.dp))
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Two bottom glass capsules: Left (♡, ⊕, ⤓) and Right (T, 🎚, ⏱) - 1-to-1 match
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Left capsule: Favorite, Add to Playlist (⊕), Offline download (⤓)
+            val isNewPlayer = visuals.playerDesign != "old" && visuals.playerDesign != "classic"
+            if (isNewPlayer) {
+                // New player (Default): Spacious layout with enlarged controls
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(32.dp),
                     color = Color.Transparent,
                     border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
+                        .fillMaxWidth()
                         .votifyGlass(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(32.dp),
                             baseColor = if (glassSpec.enabled) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
                             spec = glassSpec,
                             hazeState = playerHazeState,
                         ),
                 ) {
                     Row(
-                        Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val repeatOn = state.repeatMode != Player.REPEAT_MODE_OFF
+                        IconButton(onClick = onCycleRepeat, modifier = Modifier.size(44.dp)) {
+                            Icon(
+                                if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                stringResource(R.string.player_repeat),
+                                tint = if (repeatOn) Color(0xFFF5A623) else Color.White.copy(alpha = 0.6f),
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        IconButton(onClick = onPrevious, modifier = Modifier.size(52.dp)) {
+                            Icon(Icons.Filled.SkipPrevious, stringResource(R.string.player_previous), tint = Color.White, modifier = Modifier.size(34.dp))
+                        }
+                        // Enlarged prominent white circular Play/Pause button (76dp)
+                        Surface(
+                            onClick = onPlayPause,
+                            shape = CircleShape,
+                            color = Color.White,
+                            contentColor = Color.Black,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.size(76.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    stringResource(if (state.isPlaying) R.string.player_pause else R.string.player_play),
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(38.dp),
+                                )
+                            }
+                        }
+                        IconButton(onClick = onNext, modifier = Modifier.size(52.dp), enabled = state.hasNext) {
+                            Icon(Icons.Filled.SkipNext, stringResource(R.string.player_next), tint = Color.White, modifier = Modifier.size(34.dp))
+                        }
+                        IconButton(onClick = onToggleShuffle, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Filled.Shuffle, stringResource(R.string.player_shuffle), tint = if (state.shuffle) Color(0xFFF5A623) else Color.White.copy(alpha = 0.6f), modifier = Modifier.size(26.dp))
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Unified bottom actions capsule: larger buttons with zero horizontal compression
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp)
+                        .votifyGlass(
+                            shape = RoundedCornerShape(28.dp),
+                            baseColor = if (glassSpec.enabled) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
+                            spec = glassSpec,
+                            hazeState = playerHazeState,
+                        ),
+                ) {
+                    Row(
+                        Modifier.fillMaxSize().padding(horizontal = 10.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onToggleFavorite) {
+                        IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                                 stringResource(R.string.player_favorite),
                                 tint = if (isFavorite) accentColor else Color.White,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(26.dp),
                             )
                         }
-                        IconButton(onClick = onAddToPlaylist) {
+                        IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Outlined.AddCircleOutline,
                                 stringResource(R.string.action_add_to_playlist),
                                 tint = Color.White,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(26.dp),
                             )
                         }
-                        IconButton(onClick = onDownload) {
+                        IconButton(onClick = onDownload, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 if (isDownloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download,
                                 contentDescription = stringResource(R.string.action_download_playlist),
                                 tint = if (isDownloaded) accentColor else Color.White,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(26.dp),
                             )
                         }
-                    }
-                }
-
-                // Right capsule: Lyrics (T), Equalizer (🎚), Speed preset (⏱)
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .votifyGlass(
-                            shape = RoundedCornerShape(24.dp),
-                            baseColor = if (glassSpec.enabled) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
-                            spec = glassSpec,
-                            hazeState = playerHazeState,
-                        ),
-                ) {
-                    Row(
-                        Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = onToggleLyrics) {
+                        IconButton(onClick = onToggleLyrics, modifier = Modifier.size(48.dp)) {
                             Text(
                                 text = "T",
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp),
                                 fontWeight = FontWeight.Bold,
                                 color = if (lyricsVisible) Color(0xFFF5A623) else Color.White,
+                            )
+                        }
+                        IconButton(onClick = { showEqualizerSheet = true }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Outlined.GraphicEq,
+                                contentDescription = "Эквалайзер",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp),
                             )
                         }
                         val isRemixActive = Math.abs(state.speed - 1.0f) > 0.02f ||
                                 Math.abs(state.pitch - 1.0f) > 0.02f ||
                                 state.reverbPreset != "none" ||
                                 state.bassBoost
-                        IconButton(onClick = { showEqualizerSheet = true }) {
-                            Icon(
-                                Icons.Outlined.GraphicEq,
-                                contentDescription = "Эквалайзер",
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        IconButton(onClick = { showSpeedSheet = true }) {
+                        IconButton(onClick = { showSpeedSheet = true }, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.Outlined.Speed,
                                 contentDescription = stringResource(R.string.remix_menu),
                                 tint = if (isRemixActive) Color(0xFFF5A623) else Color.White,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Design 2 (Classic): Original dual capsule layout
+                Surface(
+                    shape = RoundedCornerShape(32.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .votifyGlass(
+                            shape = RoundedCornerShape(32.dp),
+                            baseColor = if (glassSpec.enabled) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
+                            spec = glassSpec,
+                            hazeState = playerHazeState,
+                        ),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val repeatOn = state.repeatMode != Player.REPEAT_MODE_OFF
+                        IconButton(onClick = onCycleRepeat) {
+                            Icon(
+                                if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                stringResource(R.string.player_repeat),
+                                tint = if (repeatOn) Color(0xFFF5A623) else Color.White.copy(alpha = 0.6f),
                                 modifier = Modifier.size(24.dp),
                             )
+                        }
+                        IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Filled.SkipPrevious, stringResource(R.string.player_previous), tint = Color.White, modifier = Modifier.size(30.dp))
+                        }
+                        // Prominent white circular Play/Pause button
+                        Surface(
+                            onClick = onPlayPause,
+                            shape = CircleShape,
+                            color = Color.White,
+                            contentColor = Color.Black,
+                            modifier = Modifier.size(64.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    stringResource(if (state.isPlaying) R.string.player_pause else R.string.player_play),
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                        }
+                        IconButton(onClick = onNext, modifier = Modifier.size(48.dp), enabled = state.hasNext) {
+                            Icon(Icons.Filled.SkipNext, stringResource(R.string.player_next), tint = Color.White, modifier = Modifier.size(30.dp))
+                        }
+                        IconButton(onClick = onToggleShuffle) {
+                            Icon(Icons.Filled.Shuffle, stringResource(R.string.player_shuffle), tint = if (state.shuffle) Color(0xFFF5A623) else Color.White.copy(alpha = 0.6f), modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Two bottom glass capsules: Left (♡, ⊕, ⤓) and Right (T, 🎚, ⏱) - 1-to-1 match
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // Left capsule: Favorite, Add to Playlist (⊕), Offline download (⤓)
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .votifyGlass(
+                                shape = RoundedCornerShape(24.dp),
+                                baseColor = if (glassSpec.enabled) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
+                                spec = glassSpec,
+                                hazeState = playerHazeState,
+                            ),
+                    ) {
+                        Row(
+                            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onToggleFavorite) {
+                                Icon(
+                                    if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                    stringResource(R.string.player_favorite),
+                                    tint = if (isFavorite) accentColor else Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                            IconButton(onClick = onAddToPlaylist) {
+                                Icon(
+                                    Icons.Outlined.AddCircleOutline,
+                                    stringResource(R.string.action_add_to_playlist),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                            IconButton(onClick = onDownload) {
+                                Icon(
+                                    if (isDownloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download,
+                                    contentDescription = stringResource(R.string.action_download_playlist),
+                                    tint = if (isDownloaded) accentColor else Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Right capsule: Lyrics (T), Equalizer (🎚), Speed preset (⏱)
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .votifyGlass(
+                                shape = RoundedCornerShape(24.dp),
+                                baseColor = if (glassSpec.enabled) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
+                                spec = glassSpec,
+                                hazeState = playerHazeState,
+                            ),
+                    ) {
+                        Row(
+                            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onToggleLyrics) {
+                                Text(
+                                    text = "T",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (lyricsVisible) Color(0xFFF5A623) else Color.White,
+                                )
+                            }
+                            val isRemixActive = Math.abs(state.speed - 1.0f) > 0.02f ||
+                                    Math.abs(state.pitch - 1.0f) > 0.02f ||
+                                    state.reverbPreset != "none" ||
+                                    state.bassBoost
+                            IconButton(onClick = { showEqualizerSheet = true }) {
+                                Icon(
+                                    Icons.Outlined.GraphicEq,
+                                    contentDescription = "Эквалайзер",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                            IconButton(onClick = { showSpeedSheet = true }) {
+                                Icon(
+                                    Icons.Outlined.Speed,
+                                    contentDescription = stringResource(R.string.remix_menu),
+                                    tint = if (isRemixActive) Color(0xFFF5A623) else Color.White,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+}
+
+@Composable
+private fun BitChordPlayerLayout(
+    state: PlayerUiState,
+    isFavorite: Boolean,
+    isDownloaded: Boolean,
+    lyricsVisible: Boolean,
+    lyrics: LyricsState,
+    onCollapse: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onSeekToMs: (Long) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onToggleLyrics: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onShare: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenRemix: () -> Unit,
+    accentColor: Color,
+) {
+    val track = state.current
+    val context = LocalContext.current
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val maxVolume = remember(audioManager) { audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15 }
+    var currentVolume by remember(audioManager) {
+        mutableFloatStateOf((audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (maxVolume / 2)).toFloat())
+    }
+
+    var showArtwork by remember { mutableStateOf(false) }
+    var isTranslated by remember { mutableStateOf(false) }
+    var translatedLines by remember(lyrics) { mutableStateOf<List<String>?>(null) }
+    var isTranslating by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(track?.id) {
+        if (lyrics is LyricsState.Hidden) {
+            onToggleLyrics()
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 6.dp)
+            .pointerInput(Unit) {
+                var totalY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { totalY = 0f },
+                    onDragEnd = { if (totalY > 100f) onCollapse() },
+                ) { _, dragAmount ->
+                    totalY += dragAmount
+                    if (totalY > 140f) onCollapse()
+                }
+            },
+    ) {
+        // Drag handle row with clear collapse arrow
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconButton(
+                onClick = onCollapse,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = "Свернуть",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clickable(onClick = onCollapse)
+                    .pointerInput(Unit) {
+                        var totalY = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { totalY = 0f },
+                            onDragEnd = { if (totalY > 20f) onCollapse() },
+                        ) { _, dragAmount ->
+                            totalY += dragAmount
+                            if (totalY > 35f) onCollapse()
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .width(44.dp)
+                        .height(5.dp)
+                        .background(Color.White.copy(alpha = 0.5f), CircleShape)
+                )
+            }
+
+            Spacer(Modifier.width(40.dp))
+        }
+
+        // Header: Mini Cover + Title/Artist + Menu button
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                Modifier.weight(1f).padding(end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!track?.cover.isNullOrBlank()) {
+                    AsyncImage(
+                        model = track?.cover,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.MusicNote,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = track?.title ?: "—",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = track?.artist ?: "",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = Color.White.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { track?.artist?.let(onOpenArtist) },
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(Color.White.copy(alpha = 0.14f), CircleShape),
+            ) {
+                Icon(
+                    Icons.Outlined.MoreHoriz,
+                    contentDescription = "Menu",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+
+        // Center: Synced Lyrics (or Cover Art)
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (showArtwork || lyrics is LyricsState.NotFound) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.92f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(22.dp))
+                            .shadow(16.dp, RoundedCornerShape(22.dp))
+                            .background(Color.Black.copy(alpha = 0.3f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!track?.cover.isNullOrBlank()) {
+                            AsyncImage(
+                                model = track?.cover,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Icon(
+                                Icons.Outlined.MusicNote,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.5f),
+                                modifier = Modifier.size(80.dp),
+                            )
+                        }
+                    }
+
+                    if (lyrics is LyricsState.NotFound) {
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = stringResource(R.string.lyrics_not_found),
+                            color = Color.White.copy(alpha = 0.5f),
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            } else {
+                when (lyrics) {
+                    LyricsState.Hidden, LyricsState.Loading -> {
+                        CircularProgressIndicator(
+                            color = Color.White.copy(alpha = 0.6f),
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                    is LyricsState.Loaded -> {
+                        BitChordLyricsView(
+                            lyrics = lyrics.lyrics,
+                            positionMs = state.positionMs,
+                            onSeekToMs = onSeekToMs,
+                            translatedLines = if (isTranslated) translatedLines else null,
+                            isTranslated = isTranslated,
+                            isTranslating = isTranslating,
+                            onToggleTranslate = {
+                                isTranslated = !isTranslated
+                                if (isTranslated && translatedLines == null) {
+                                    isTranslating = true
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val raw = lyrics.lyrics.lines.map { it.text }
+                                        val res = translateLyricsLines(raw)
+                                        withContext(Dispatchers.Main) {
+                                            translatedLines = res
+                                            isTranslating = false
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    LyricsState.NotFound -> Unit
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Progress bar
+        BitChordScrubber(
+            progress = state.progress,
+            positionMs = state.positionMs,
+            durationMs = state.durationMs,
+            onSeek = onSeek,
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        // Transport controls
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onPrevious,
+                modifier = Modifier.size(54.dp),
+            ) {
+                Icon(
+                    Icons.Filled.SkipPrevious,
+                    contentDescription = stringResource(R.string.player_previous),
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp),
+                )
+            }
+
+            Spacer(Modifier.width(36.dp))
+
+            IconButton(
+                onClick = onPlayPause,
+                modifier = Modifier.size(64.dp),
+            ) {
+                Icon(
+                    if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = stringResource(if (state.isPlaying) R.string.player_pause else R.string.player_play),
+                    tint = Color.White,
+                    modifier = Modifier.size(52.dp),
+                )
+            }
+
+            Spacer(Modifier.width(36.dp))
+
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier.size(54.dp),
+                enabled = state.hasNext,
+            ) {
+                Icon(
+                    Icons.Filled.SkipNext,
+                    contentDescription = stringResource(R.string.player_next),
+                    tint = if (state.hasNext) Color.White else Color.White.copy(alpha = 0.35f),
+                    modifier = Modifier.size(38.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // Native Volume Slider
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.VolumeDown,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .size(20.dp)
+                    .clickable {
+                        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                        currentVolume = 0f
+                    },
+            )
+
+            BitChordVolumeSlider(
+                volume = currentVolume,
+                maxVolume = maxVolume.toFloat(),
+                onVolumeChange = { newVol ->
+                    currentVolume = newVol
+                    audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, newVol.toInt(), 0)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp),
+            )
+
+            Icon(
+                Icons.AutoMirrored.Outlined.VolumeUp,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .size(20.dp)
+                    .clickable {
+                        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, maxVolume, 0)
+                        currentVolume = maxVolume.toFloat()
+                    },
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // Bottom actions row
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = { showArtwork = !showArtwork },
+                modifier = Modifier.size(44.dp),
+            ) {
+                BitChordLyricsIcon(
+                    tint = if (!showArtwork) Color.White else Color.White.copy(alpha = 0.45f),
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color.White.copy(alpha = 0.12f),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.Headphones,
+                        contentDescription = "Ремиксы (скорость, тембр)",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clickable(onClick = onOpenRemix),
+                    )
+                    Icon(
+                        Icons.Outlined.GraphicEq,
+                        contentDescription = "Эквалайзер",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clickable(onClick = onOpenEqualizer),
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenQueue,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.QueueMusic,
+                    contentDescription = stringResource(R.string.player_queue),
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "This phone",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BitChordLyricsView(
+    lyrics: LyricsModel,
+    positionMs: Long,
+    onSeekToMs: (Long) -> Unit,
+    translatedLines: List<String>?,
+    isTranslated: Boolean,
+    isTranslating: Boolean,
+    onToggleTranslate: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val active = lyrics.activeIndex(positionMs)
+
+    LaunchedEffect(active) {
+        if (active >= 0) {
+            listState.animateScrollToItem(index = active, scrollOffset = -180)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 24.dp, bottom = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        itemsIndexed(lyrics.lines) { i, line ->
+            val isActive = lyrics.synced && i == active
+            val displayText = if (translatedLines != null && i < translatedLines.size) {
+                translatedLines[i].ifBlank { line.text.ifBlank { "♪" } }
+            } else {
+                line.text.ifBlank { "♪" }
+            }
+
+            Text(
+                text = displayText,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = if (isActive) 28.sp else 22.sp,
+                    lineHeight = if (isActive) 34.sp else 28.sp,
+                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                ),
+                color = if (isActive) Color.White else Color.White.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = lyrics.synced) { onSeekToMs(line.timeMs) },
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(16.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .background(Color.White.copy(alpha = 0.15f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Language,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clickable(onClick = onToggleTranslate)
+                        .background(
+                            if (isTranslated) Color.White else Color.White.copy(alpha = 0.15f),
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isTranslating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = if (isTranslated) Color.Black else Color.White,
+                        )
+                    } else {
+                        Icon(
+                            Icons.Outlined.Translate,
+                            contentDescription = "Translate",
+                            tint = if (isTranslated) Color.Black else Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = "Lyrics by lrc.red",
+                color = Color.White.copy(alpha = 0.5f),
+                fontSize = 13.sp,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BitChordScrubber(
+    progress: Float,
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Float) -> Unit,
+) {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val displayProgress = dragging ?: progress
+
+    Column(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { pos ->
+                        onSeek((pos.x / size.width.toFloat()).coerceIn(0f, 1f))
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        },
+                        onDragEnd = {
+                            dragging?.let(onSeek)
+                            dragging = null
+                        },
+                        onDragCancel = { dragging = null },
+                        onHorizontalDrag = { change, _ ->
+                            dragging = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val totalWidth = maxWidth
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))
+            )
+            Box(
+                Modifier
+                    .width(totalWidth * displayProgress.coerceIn(0f, 1f))
+                    .height(4.dp)
+                    .background(Color.White, RoundedCornerShape(2.dp))
+            )
+        }
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val currentMs = if (dragging != null) (dragging!! * durationMs).toLong() else positionMs
+            val remainingMs = maxOf(0L, durationMs - currentMs)
+            Text(
+                text = formatDuration(currentMs),
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = "-${formatDuration(remainingMs)}",
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BitChordVolumeSlider(
+    volume: Float,
+    maxVolume: Float,
+    onVolumeChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val displayFraction = (dragging ?: (volume / maxVolume.coerceAtLeast(1f))).coerceIn(0f, 1f)
+
+    BoxWithConstraints(
+        modifier
+            .height(20.dp)
+            .pointerInput(maxVolume) {
+                detectTapGestures { pos ->
+                    val fraction = (pos.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onVolumeChange(fraction * maxVolume)
+                }
+            }
+            .pointerInput(maxVolume) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        dragging = fraction
+                    },
+                    onDragEnd = {
+                        dragging?.let { onVolumeChange(it * maxVolume) }
+                        dragging = null
+                    },
+                    onDragCancel = { dragging = null },
+                    onHorizontalDrag = { change, _ ->
+                        val fraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        dragging = fraction
+                        onVolumeChange(fraction * maxVolume)
+                    },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val totalWidth = maxWidth
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))
+        )
+        Box(
+            Modifier
+                .width(totalWidth * displayFraction)
+                .height(4.dp)
+                .background(Color.White, RoundedCornerShape(2.dp))
+        )
+    }
+}
+
+@Composable
+private fun BitChordLyricsIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(24.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.9.dp.toPx()
+        val path = Path().apply {
+            moveTo(w * 0.16f, h * 0.18f)
+            lineTo(w * 0.84f, h * 0.18f)
+            quadraticBezierTo(w * 0.94f, h * 0.18f, w * 0.94f, h * 0.28f)
+            lineTo(w * 0.94f, h * 0.68f)
+            quadraticBezierTo(w * 0.94f, h * 0.78f, w * 0.84f, h * 0.78f)
+            lineTo(w * 0.38f, h * 0.78f)
+            lineTo(w * 0.18f, h * 0.94f)
+            lineTo(w * 0.22f, h * 0.78f)
+            lineTo(w * 0.16f, h * 0.78f)
+            quadraticBezierTo(w * 0.06f, h * 0.78f, w * 0.06f, h * 0.68f)
+            lineTo(w * 0.06f, h * 0.28f)
+            quadraticBezierTo(w * 0.06f, h * 0.18f, w * 0.16f, h * 0.18f)
+            close()
+        }
+        drawPath(
+            path = path,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.28f, h * 0.42f),
+            end = Offset(w * 0.72f, h * 0.42f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.28f, h * 0.58f),
+            end = Offset(w * 0.56f, h * 0.58f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AudioOutputBottomSheet(
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val devices = remember(audioManager) {
+        audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.toList() ?: emptyList()
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF16161A),
+        contentColor = Color.White,
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(vertical = 12.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .background(Color.White.copy(alpha = 0.4f), CircleShape)
+            )
+        },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 8.dp)
+                .navigationBarsPadding(),
+        ) {
+            Text(
+                text = "Устройства воспроизведения",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Текущий аудиовывод и управление звуком",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+            Spacer(Modifier.height(18.dp))
+
+            val bt = devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            }
+            val wired = devices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+            val activeDeviceName = when {
+                bt != null -> bt.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth гарнитура"
+                wired != null -> "Проводные наушники"
+                else -> "Динамик этого телефона"
+            }
+            val activeIcon = if (bt != null || wired != null) Icons.Outlined.Headphones else Icons.AutoMirrored.Outlined.VolumeUp
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.White.copy(alpha = 0.08f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .background(Color.White.copy(alpha = 0.12f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            activeIcon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = activeDeviceName,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Подключено и активно",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF10B981),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Button(
+                onClick = {
+                    onDismiss()
+                    runCatching {
+                        val intent = android.content.Intent(android.provider.Settings.ACTION_SOUND_SETTINGS).apply {
+                            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                        context.startActivity(intent)
+                    }
+                },
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White.copy(alpha = 0.12f),
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+            ) {
+                Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Системные настройки звука", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -1532,6 +2588,7 @@ private fun SpeedPresetBottomSheet(
     currentPitchLinked: Boolean,
     currentReverb: String,
     currentBass: Boolean,
+    accentColor: Color,
     onRemixChange: (speed: Float, pitch: Float, pitchLinked: Boolean, reverb: String, bass: Boolean) -> Unit,
     onSavePreset: (speed: Float, pitch: Float, pitchLinked: Boolean, reverb: String, bass: Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -1543,6 +2600,9 @@ private fun SpeedPresetBottomSheet(
     var selectedBass by remember(currentBass) { mutableStateOf(currentBass) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val onAccentColor = if (accentColor.luminance() > 0.5f) Color(0xFF111113) else Color.White
+    val onAccentSubColor = if (accentColor.luminance() > 0.5f) Color(0xFF333336) else Color.White.copy(alpha = 0.75f)
 
     fun applyChange(
         speed: Float = selectedSpeed,
@@ -1563,7 +2623,7 @@ private fun SpeedPresetBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF141416),
+        containerColor = accentColor.copy(alpha = 0.08f).compositeOver(Color(0xFF141416)),
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = {
             Box(
@@ -1598,8 +2658,8 @@ private fun SpeedPresetBottomSheet(
                         applyChange(speed = 0.85f, pitch = 0.85f, linked = true, reverb = "hall", bass = true)
                     },
                     shape = RoundedCornerShape(20.dp),
-                    color = if (isSlowed) Color.White else Color(0xFF1C1C1E),
-                    contentColor = if (isSlowed) Color(0xFF111113) else Color.White,
+                    color = if (isSlowed) accentColor else Color(0xFF1C1C1E),
+                    contentColor = if (isSlowed) onAccentColor else Color.White,
                     modifier = Modifier
                         .weight(1f)
                         .height(96.dp),
@@ -1619,7 +2679,7 @@ private fun SpeedPresetBottomSheet(
                         Text(
                             stringResource(R.string.remix_preset_slowed),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSlowed) Color(0xFF555558) else Color.White.copy(alpha = 0.6f),
+                            color = if (isSlowed) onAccentSubColor else Color.White.copy(alpha = 0.6f),
                         )
                     }
                 }
@@ -1630,8 +2690,8 @@ private fun SpeedPresetBottomSheet(
                         applyChange(speed = 1.0f, pitch = 1.0f, linked = true, reverb = "none", bass = false)
                     },
                     shape = RoundedCornerShape(20.dp),
-                    color = if (isDefault) Color.White else Color(0xFF1C1C1E),
-                    contentColor = if (isDefault) Color(0xFF111113) else Color.White,
+                    color = if (isDefault) accentColor else Color(0xFF1C1C1E),
+                    contentColor = if (isDefault) onAccentColor else Color.White,
                     modifier = Modifier
                         .weight(1f)
                         .height(96.dp),
@@ -1651,7 +2711,7 @@ private fun SpeedPresetBottomSheet(
                         Text(
                             stringResource(R.string.remix_preset_clean),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isDefault) Color(0xFF555558) else Color.White.copy(alpha = 0.6f),
+                            color = if (isDefault) onAccentSubColor else Color.White.copy(alpha = 0.6f),
                         )
                     }
                 }
@@ -1662,8 +2722,8 @@ private fun SpeedPresetBottomSheet(
                         applyChange(speed = 1.25f, pitch = 1.25f, linked = true, reverb = "none", bass = false)
                     },
                     shape = RoundedCornerShape(20.dp),
-                    color = if (isSpeedup) Color.White else Color(0xFF1C1C1E),
-                    contentColor = if (isSpeedup) Color(0xFF111113) else Color.White,
+                    color = if (isSpeedup) accentColor else Color(0xFF1C1C1E),
+                    contentColor = if (isSpeedup) onAccentColor else Color.White,
                     modifier = Modifier
                         .weight(1f)
                         .height(96.dp),
@@ -1683,7 +2743,7 @@ private fun SpeedPresetBottomSheet(
                         Text(
                             "1.25× • Nightcore",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSpeedup) Color(0xFF555558) else Color.White.copy(alpha = 0.6f),
+                            color = if (isSpeedup) onAccentSubColor else Color.White.copy(alpha = 0.6f),
                         )
                     }
                 }
@@ -1707,7 +2767,7 @@ private fun SpeedPresetBottomSheet(
                         Icon(
                             if (pitchLinked) Icons.Outlined.Lock else Icons.Outlined.Tune,
                             contentDescription = null,
-                            tint = if (pitchLinked) Color.White else Color.White.copy(alpha = 0.65f),
+                            tint = if (pitchLinked) accentColor else Color.White.copy(alpha = 0.65f),
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
@@ -1727,13 +2787,13 @@ private fun SpeedPresetBottomSheet(
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (pitchLinked) Color.White else Color(0xFF333336),
+                        color = if (pitchLinked) accentColor else Color(0xFF333336),
                     ) {
                         Text(
                             if (pitchLinked) stringResource(R.string.opt_on) else stringResource(R.string.opt_off),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (pitchLinked) Color(0xFF111113) else Color.White.copy(alpha = 0.7f),
+                            color = if (pitchLinked) onAccentColor else Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
@@ -1757,7 +2817,7 @@ private fun SpeedPresetBottomSheet(
                     String.format(java.util.Locale.US, "%.2f×", selectedSpeed),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = accentColor,
                 )
             }
 
@@ -1787,8 +2847,8 @@ private fun SpeedPresetBottomSheet(
                         val tickHeight = if (isMajor) 16.dp else 9.dp
                         val tickWidth = if (isMajor || isCurrent) 2.dp else 1.2.dp
                         val tickColor = when {
-                            isCurrent -> Color.White
-                            isPassed -> Color.White.copy(alpha = 0.7f)
+                            isCurrent -> accentColor
+                            isPassed -> accentColor.copy(alpha = 0.75f)
                             else -> Color.White.copy(alpha = 0.22f)
                         }
                         Box(
@@ -1812,8 +2872,8 @@ private fun SpeedPresetBottomSheet(
                 valueRange = 0.5f..2.0f,
                 steps = 29,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
+                    thumbColor = accentColor,
+                    activeTrackColor = accentColor,
                     inactiveTrackColor = Color.White.copy(alpha = 0.22f),
                 ),
                 modifier = Modifier
@@ -1838,7 +2898,7 @@ private fun SpeedPresetBottomSheet(
                         String.format(java.util.Locale.US, "%.2f×", selectedPitch),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = accentColor,
                     )
                 }
                 Slider(
@@ -1850,8 +2910,8 @@ private fun SpeedPresetBottomSheet(
                     valueRange = 0.5f..1.5f,
                     steps = 19,
                     colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor,
                         inactiveTrackColor = Color.White.copy(alpha = 0.22f),
                     ),
                     modifier = Modifier
@@ -1886,8 +2946,8 @@ private fun SpeedPresetBottomSheet(
                         Surface(
                             onClick = { applyChange(reverb = code) },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) Color.White else Color(0xFF1C1C1E),
-                            contentColor = if (isSelected) Color(0xFF111113) else Color.White,
+                            color = if (isSelected) accentColor else Color(0xFF1C1C1E),
+                            contentColor = if (isSelected) onAccentColor else Color.White,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(38.dp),
@@ -1922,7 +2982,7 @@ private fun SpeedPresetBottomSheet(
                         Icon(
                             Icons.Outlined.GraphicEq,
                             contentDescription = null,
-                            tint = if (selectedBass) Color.White else Color.White.copy(alpha = 0.65f),
+                            tint = if (selectedBass) accentColor else Color.White.copy(alpha = 0.65f),
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
@@ -1942,13 +3002,13 @@ private fun SpeedPresetBottomSheet(
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selectedBass) Color.White else Color(0xFF333336),
+                        color = if (selectedBass) accentColor else Color(0xFF333336),
                     ) {
                         Text(
                             if (selectedBass) stringResource(R.string.opt_on) else stringResource(R.string.opt_off),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (selectedBass) Color(0xFF111113) else Color.White.copy(alpha = 0.7f),
+                            color = if (selectedBass) onAccentColor else Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
@@ -1962,8 +3022,8 @@ private fun SpeedPresetBottomSheet(
                 onClick = { onSavePreset(selectedSpeed, selectedPitch, pitchLinked, selectedReverb, selectedBass) },
                 shape = RoundedCornerShape(26.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color(0xFF111113),
+                    containerColor = accentColor,
+                    contentColor = onAccentColor,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1995,6 +3055,7 @@ private fun SpeedPresetBottomSheet(
 private fun EqualizerBottomSheet(
     initialPreset: String,
     initialBands: List<Float>,
+    accentColor: Color,
     onBandsChange: (List<Float>) -> Unit,
     onSavePreset: (bands: List<Float>, preset: String) -> Unit,
     onDismiss: () -> Unit,
@@ -2003,6 +3064,8 @@ private fun EqualizerBottomSheet(
         mutableStateOf(if (initialBands.size == 10) initialBands else listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f))
     }
     var currentPreset by remember(initialPreset) { mutableStateOf(initialPreset) }
+
+    val onAccentColor = if (accentColor.luminance() > 0.5f) Color(0xFF111113) else Color.White
 
     val presets = remember {
         listOf(
@@ -2036,7 +3099,7 @@ private fun EqualizerBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF141416),
+        containerColor = accentColor.copy(alpha = 0.08f).compositeOver(Color(0xFF141416)),
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = {
             Box(
@@ -2087,11 +3150,11 @@ private fun EqualizerBottomSheet(
                     Surface(
                         onClick = { applyPreset(key) },
                         shape = RoundedCornerShape(18.dp),
-                        color = if (isSelected) Color.White else Color(0xFF1E1E22),
-                        contentColor = if (isSelected) Color(0xFF111113) else Color.White,
+                        color = if (isSelected) accentColor else Color(0xFF1E1E22),
+                        contentColor = if (isSelected) onAccentColor else Color.White,
                         border = BorderStroke(
                             0.5.dp,
-                            if (isSelected) Color.White else Color.White.copy(alpha = 0.1f),
+                            if (isSelected) accentColor else Color.White.copy(alpha = 0.1f),
                         ),
                         modifier = Modifier.height(36.dp),
                     ) {
@@ -2229,7 +3292,7 @@ private fun EqualizerBottomSheet(
                     drawPath(
                         fillPath,
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color(0xFF3B82F6).copy(alpha = 0.35f), Color.Transparent),
+                            colors = listOf(accentColor.copy(alpha = 0.38f), Color.Transparent),
                             startY = 0f,
                             endY = size.height,
                         ),
@@ -2238,24 +3301,24 @@ private fun EqualizerBottomSheet(
                     // Draw spline curve
                     drawPath(
                         curvePath,
-                        color = Color(0xFF60A5FA),
+                        color = accentColor,
                         style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
                     )
 
                     // Draw draggable point handles
                     points.forEach { pt ->
                         drawCircle(
-                            color = Color(0xFF3B82F6).copy(alpha = 0.35f),
+                            color = accentColor.copy(alpha = 0.35f),
                             radius = 11.dp.toPx(),
                             center = pt,
                         )
                         drawCircle(
-                            color = Color(0xFF60A5FA),
+                            color = accentColor,
                             radius = 6.dp.toPx(),
                             center = pt,
                         )
                         drawCircle(
-                            color = Color.White,
+                            color = onAccentColor,
                             radius = 3.dp.toPx(),
                             center = pt,
                         )
@@ -2301,8 +3364,8 @@ private fun EqualizerBottomSheet(
                         Text(
                             text = gainText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (gain != 0f) Color.White else Color.White.copy(alpha = 0.6f),
-                            fontWeight = FontWeight.Medium,
+                            color = if (gain != 0f) accentColor else Color.White.copy(alpha = 0.6f),
+                            fontWeight = if (gain != 0f) FontWeight.SemiBold else FontWeight.Medium,
                             fontSize = 10.sp,
                         )
                     }
@@ -2333,8 +3396,8 @@ private fun EqualizerBottomSheet(
                     onClick = { onSavePreset(bands, currentPreset) },
                     shape = RoundedCornerShape(24.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color(0xFF111113),
+                        containerColor = accentColor,
+                        contentColor = onAccentColor,
                     ),
                     contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
                 ) {

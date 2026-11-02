@@ -65,7 +65,11 @@
 
     setZoomFactor: (factor) => {
       try {
-        document.documentElement.style.zoom = factor;
+        if (typeof factor === 'number' && Number.isFinite(factor) && Math.abs(factor - 1.0) > 0.01) {
+          document.documentElement.style.zoom = factor;
+        } else {
+          document.documentElement.style.zoom = '';
+        }
       } catch (e) {}
     },
 
@@ -102,8 +106,25 @@
     getDataDir: () => Promise.resolve(''),
     pickDataDir: () => Promise.resolve(null),
     setDataDir: (dir, move) => Promise.resolve(true),
-    getDownloadDir: () => Promise.resolve(''),
-    pickDownloadDir: () => Promise.resolve(null),
+    getDownloadDir: async () => {
+      try {
+        const res = await fetch('/api/dialog/get-default-folder');
+        const data = await res.json();
+        return data && data.dir ? { dir: data.dir } : { dir: '' };
+      } catch (_) {
+        return { dir: '' };
+      }
+    },
+    pickDownloadDir: async () => {
+      try {
+        const res = await fetch('/api/dialog/pick-folder');
+        const data = await res.json();
+        return data && data.dir ? data.dir : null;
+      } catch (_) {
+        return null;
+      }
+    },
+    showSaveDialog: (options) => Promise.resolve(null),
     setDownloadDir: (dir) => Promise.resolve(true),
     resetDownloadDir: () => Promise.resolve(true),
 
@@ -122,7 +143,14 @@
     setTrayOnClose: (enabled) => {},
     getMultiInstance: () => Promise.resolve(false),
     setMultiInstance: (v) => {},
-    onMediaCommand: (cb) => {},
+    onPlayerAction: (cb) => {
+      window._tauriPlayerActionCallbacks = window._tauriPlayerActionCallbacks || [];
+      window._tauriPlayerActionCallbacks.push(cb);
+    },
+    onMediaCommand: (cb) => {
+      window._tauriPlayerActionCallbacks = window._tauriPlayerActionCallbacks || [];
+      window._tauriPlayerActionCallbacks.push(cb);
+    },
     toggleMiniWindow: () => {},
     isWindows: navigator.userAgent.indexOf('Windows') !== -1,
     setMediaKeys: (v) => {},
@@ -166,6 +194,25 @@
 
   window.electronAPI = bridge;
   window.isTauriEnvironment = true;
+
+  window.handlePlayerAction = function (action) {
+    try {
+      if ((action === 'play-pause' || action === 'toggle') && typeof window.togglePlayPause === 'function') {
+        window.togglePlayPause();
+      } else if (action === 'next' && typeof window.playNext === 'function') {
+        window.playNext();
+      } else if (action === 'prev' && typeof window.playPrev === 'function') {
+        window.playPrev();
+      }
+    } catch (e) {
+      console.warn('[tauri-bridge] handlePlayerAction error:', e);
+    }
+    if (window._tauriPlayerActionCallbacks) {
+      window._tauriPlayerActionCallbacks.forEach(cb => {
+        try { cb(action); } catch (_) {}
+      });
+    }
+  };
 
   // Listen for message from iframe (welcome onboarding modal)
   window.addEventListener('message', (event) => {
@@ -217,13 +264,15 @@
       }
     });
 
-    // Check if tutorial is already done or needs to be shown
-    const tutorialDone = localStorage.getItem('riff_tutorial_done') === 'true';
+    // Check if welcome onboarding is already done or needs to be shown
+    const isDone = localStorage.getItem('votify_welcome_done') === '1';
     const welcomeModal = document.getElementById('welcome-onboarding-modal');
     if (welcomeModal) {
-      if (!tutorialDone) {
+      if (!isDone) {
+        welcomeModal.classList.remove('hidden');
         welcomeModal.style.display = 'block';
       } else {
+        welcomeModal.classList.add('hidden');
         welcomeModal.style.display = 'none';
       }
     }

@@ -226,5 +226,8 @@ class MusicRepository(
     /** Mark ids as downloaded after scanning the offline storage. */
     fun seedDownloaded(ids: Set<String>) = DownloadTracker.seedDownloaded(ids)
 
+    fun exportTrack(context: android.content.Context, trackId: String, title: String, artist: String, format: String = "opus"): Boolean =
+        EmbeddedMusicSource.exportTrackToPublicDownloads(context, trackId, title, artist, format)
+
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 }

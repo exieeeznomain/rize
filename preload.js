@@ -20,6 +20,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setAppIcon: iconName => ipcRenderer.invoke('set-app-icon', iconName),
   getServerPort: () => ipcRenderer.invoke('get-server-port'),
   pickMedia: () => ipcRenderer.invoke('pick-media'),
+  // Download destinations
+  getDownloadDir: () => ipcRenderer.invoke('download:get-dir'),
+  pickDownloadDir: () => ipcRenderer.invoke('download:pick-dir'),
+  pickDownloadFolder: () => ipcRenderer.invoke('download:pick-dir'),
+  setDownloadDir: dir => ipcRenderer.invoke('download:set-dir', dir),
+  resetDownloadDir: () => ipcRenderer.invoke('download:reset-dir'),
+  openFolder: target => ipcRenderer.invoke('download:open-folder', target),
+  showSaveDialog: options => ipcRenderer.invoke('show-save-dialog', options),
   // Auto-updater like Discord
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   installUpdate: () => ipcRenderer.invoke('install-update'),

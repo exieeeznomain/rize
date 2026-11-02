@@ -401,19 +401,26 @@
       this.hqCompressor.release.value = 0.1;
 
       switch (this.hqSettings.engine) {
+        case 'studio':
         case 'hqmusic-3':
           satAmount = 0.5;
           break;
+        case 'clarity':
         case 'glyphs-7B':
           satAmount = 0.2;
           baseAir = 2.5;
           this.hqAir.frequency.value = 9000;
           break;
+        case 'warmth':
+        case 'bass':
         case 'fyro1.1':
           satAmount = 0.2;
           baseBass = 3.0;
           this.hqBass.frequency.value = 80;
           this.hqCompressor.ratio.value = 2.0;
+          break;
+        default:
+          satAmount = 0.3;
           break;
       }
 
@@ -494,18 +501,13 @@
       const s = this.audioSettings;
 
       if (audioElement) {
-        if (s.speedPitch !== 1.0 || s.pitch !== 0) {
-          audioElement.preservesPitch = false;
-          audioElement.webkitPreservesPitch = false;
-          audioElement.mozPreservesPitch = false;
-          const pitchMultiplier = Math.pow(2, s.pitch / 12);
-          audioElement.playbackRate = s.speedPitch * pitchMultiplier;
-        } else {
-          audioElement.preservesPitch = true;
-          audioElement.webkitPreservesPitch = true;
-          audioElement.mozPreservesPitch = true;
-          audioElement.playbackRate = s.speed;
-        }
+        const preserve = s.preservePitch !== false && (!s.pitch || s.pitch === 0);
+        audioElement.preservesPitch = preserve;
+        audioElement.webkitPreservesPitch = preserve;
+        audioElement.mozPreservesPitch = preserve;
+        const pitchMultiplier = Math.pow(2, (s.pitch || 0) / 12);
+        const speed = s.speed || 1.0;
+        audioElement.playbackRate = Math.max(0.25, Math.min(4.0, speed * pitchMultiplier));
       }
 
       if (s.eq) this.setEq(s.eq);
@@ -541,7 +543,7 @@
       const s = this.audioSettings;
       const eqMod = s.eq ? (s.eq.low !== 0 || s.eq.mid !== 0 || s.eq.high !== 0) : false;
       const eqBandsMod = Array.isArray(s.eqBands) ? s.eqBands.some(v => v !== 0) : false;
-      return s.speed !== 1.0 || s.speedPitch !== 1.0 || s.pitch !== 0 ||
+      return (s.speed !== 1.0) || ((s.pitch || 0) !== 0) || (s.preservePitch === false) ||
         s.reverb !== 0 || s.distortion !== 0 || s.volume !== 1.0 || s.echo !== 0 || eqMod || eqBandsMod;
     }
 

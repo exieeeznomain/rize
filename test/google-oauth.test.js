@@ -68,3 +68,23 @@ test('completes the loopback OAuth flow and exchanges the code', async () => {
   assert.equal(tokenRequest.options.body.get('client_secret'), 'desktop-client-key');
   assert.ok(tokenRequest.options.body.get('code_verifier'));
 });
+
+test('firebase-client gracefully catches credential-already-in-use during anonymous Google login and falls back to signInWithCredential', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const clientCode = fs.readFileSync(path.join(__dirname, '..', 'src', 'firebase-client.js'), 'utf8');
+
+  // Verify linkWithCredential has catch fallback for auth/credential-already-in-use
+  assert.match(
+    clientCode,
+    /current\.linkWithCredential\(googleCredential\)[\s\S]*?catch\s*\((?:linkErr|err)\)\s*\{[\s\S]*?auth\/credential-already-in-use[\s\S]*?signInWithCredential\(googleCredential\)/,
+    'signInWithGoogle must catch auth/credential-already-in-use and fall back to signInWithCredential'
+  );
+
+  // Verify linkWithPopup has catch fallback for auth/credential-already-in-use
+  assert.match(
+    clientCode,
+    /current\.linkWithPopup\(provider\)[\s\S]*?catch\s*\((?:linkErr|err)\)\s*\{[\s\S]*?auth\/credential-already-in-use[\s\S]*?signInWithPopup\(provider\)/,
+    'signInWithGoogle popup mode must catch auth/credential-already-in-use and fall back to signInWithPopup'
+  );
+});

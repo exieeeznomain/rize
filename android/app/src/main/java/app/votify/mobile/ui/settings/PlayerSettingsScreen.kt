@@ -56,6 +56,36 @@ fun PlayerSettingsScreen(
                 .padding(bottom = 32.dp),
         ) {
 
+            // ВНЕШНИЙ ВИД ПЛЕЕРА (BitChord vs New player vs Old player)
+            SettingsSectionLabel("Внешний вид экрана воспроизведения")
+            SettingsCard {
+                val currentDesign = prefs.playerDesign
+                val isOld = currentDesign == "old" || currentDesign == "classic"
+                SettingsValueRow(
+                    title = "Дизайн плеера",
+                    subtitle = if (isOld) "Old player (классический)" else "New player",
+                    value = if (isOld) "Old player" else "New player",
+                    trailing = if (isOld) Icons.Outlined.MusicNote else Icons.Outlined.AutoAwesome,
+                    choiceOptions = listOf(
+                        ChoiceOption(
+                            "new",
+                            "New player",
+                            "Современный плеер с крупными синхронными текстами, мини-обложкой и чистым управлением",
+                            Icons.Outlined.AutoAwesome,
+                        ),
+                        ChoiceOption(
+                            "old",
+                            "Old player",
+                            "Классический плеер с обложкой и стандартными кнопками",
+                            Icons.Outlined.MusicNote,
+                        ),
+                    ),
+                    onPick = { key ->
+                        viewModel.updatePrefs { it.copy(playerDesign = key) }
+                    },
+                )
+            }
+
             // СТИЛЬ ПЛЕЕРА
             SettingsSectionLabel(stringResource(R.string.settings_player_style))
             SettingsCard {

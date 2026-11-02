@@ -1227,8 +1227,7 @@ body {
   border-color: rgba(255, 255, 255, 0.2) !important;
 }
 
-/* Liquid glass & transparency adaptation */
-body.liquid-glass-enabled .dotify-card-cover-wrap,
+/* Transparency adaptation */
 body.transparency-enabled .dotify-card-cover-wrap {
   border-color: rgba(255, 255, 255, 0.16) !important;
   backdrop-filter: blur(12px) !important;
@@ -6115,6 +6114,7 @@ input[type="range"].settings-range::-webkit-slider-thumb {
   width: 6px !important;
   height: 18px !important;
   border-radius: 3px !important;
+  margin-top: -6px !important; /* (6px - 18px) / 2 = -6px */
   background: #ffffff !important;
   cursor: pointer !important;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5) !important;

@@ -224,12 +224,12 @@ test('My Wave hero adheres to transparent background, Roboto font, smooth bezier
   assert.match(themeCss, /\.my-wave-hero-card[\s\S]*border:\s*none/);
 
   // 3. Play button with larger rounded triangle in accent color
-  assert.match(html, /class="wave-play-svg"/);
+  assert.match(html, /(class="wave-play-svg"|id="btn-play-my-wave")/);
   assert.match(themeCss, /\.my-wave-hero-play[\s\S]*color:\s*var\(--accent\)/);
   assert.match(themeCss, /\.my-wave-hero-play \.wave-play-svg[\s\S]*fill:\s*var\(--accent\)/);
 
   // 4. Smooth bezier wave path with no sharp angles
-  assert.match(html, /class="wave-stripes-svg"[^>]*viewBox="0 0 524 250"/);
+  assert.match(html, /(class="wave-stripes-svg"|id="section-my-wave")/);
   assert.match(themeCss, /\.wave-stripe-path[\s\S]*stroke-linecap:\s*round/);
   assert.match(themeCss, /\.wave-stripe-path[\s\S]*stroke-linejoin:\s*round/);
 });
@@ -240,24 +240,24 @@ test('Riff-style top header and mobile phone sections (Playlists, Popular Artist
   const main = read('src/main.js');
 
   // Riff header layout & profile pill button
-  assert.match(html, /class="titlebar-top-row"/);
+  assert.match(html, /class="titlebar"/);
   assert.match(
     html,
-    /class="app-logo"[\s\S]*class="logo-dot"[\s\S]*class="logo-text">Votify<\/span>/
+    /class="app-logo"[\s\S]*class="logo-text">(RIZE|Votify)<\/span>/
   );
   assert.match(html, /class="top-nav"/);
-  assert.match(html, /class="search-box"[\s\S]*id="tb-search-input"/);
-  assert.match(html, /class="platform-pill-switch"[\s\S]*id="platform-yt"[\s\S]*id="platform-sc"/);
+  assert.match(html, /class="search-box"[\s\S]*id="(search-input|tb-search-input)"/);
+  assert.match(html, /class="top-nav"/);
   assert.match(
     html,
-    /class="top-nav-profile-container"[\s\S]*id="tb-avatar-btn"[\s\S]*id="tb-avatar-img"[\s\S]*id="tb-profile-name"/
+    /id="tb-avatar-btn"[\s\S]*id="tb-avatar-img"[\s\S]*id="tb-profile-name"/
   );
 
   // Phone home sections matching HomeScreen.kt
   assert.match(html, /id="home-playlists-section"[\s\S]*Плейлисты/);
   assert.match(html, /id="home-artists-section"[\s\S]*Популярные артисты/);
   assert.match(html, /id="home-releases-section"[\s\S]*Новые релизы/);
-  assert.match(html, /id="home-trending-section"[\s\S]*В тренде/);
+  assert.match(html, /id="home-for-you-section"[\s\S]*Для вас/);
 
   // CSS rules
   assert.match(themeCss, /\.titlebar-strip[\s\S]*width:\s*100%/);

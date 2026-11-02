@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" style="background: #121214 !important; background-color: #121214 !important;">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>RIZE</title>
   <link id="app-favicon" rel="icon" type="image/png" href="assets/logo.png">
   <script src="tauri-bridge.js"></script>
@@ -14,8 +14,8 @@
 </head>
 <body class="no-nav-transition">
   <div id="fx-root"></div>
-  <div class="welcome-onboarding-modal" id="welcome-onboarding-modal" style="display:none; position:fixed; inset:0; z-index:999999; background:transparent;">
-    <iframe id="welcome-frame" src="riff-welcome.html" style="width:100%; height:100%; border:none; outline:none; background:transparent;"></iframe>
+  <div class="welcome-onboarding-modal hidden" id="welcome-onboarding-modal">
+    <iframe id="welcome-frame" src="riff-welcome.html" allowtransparency="true"></iframe>
   </div>
 
 
@@ -112,7 +112,7 @@
 
     <div class="top-nav-actions-group" data-no-drag>
       <button class="tb-avatar-btn" id="tb-avatar-btn" title="Профиль" type="button" aria-label="Профиль">
-        <img id="tb-avatar-img" class="top-nav-avatar-img" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><rect width='128' height='128' rx='64' fill='%23262626'/><path d='M64 28a20 20 0 1 0 0 40 20 20 0 0 0 0-40zm0 48c-22.1 0-40 13.4-40 30v4h80v-4c0-16.6-17.9-30-40-30z' fill='%23888888'/></svg>" alt="Аватар" />
+        <img id="tb-avatar-img" class="top-nav-avatar-img" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><defs><linearGradient id='tag' x1='0%25' y1='0%25' x2='100%25' y2='100%25'><stop offset='0%25' stop-color='%237c4dff'/><stop offset='100%25' stop-color='%23b388ff'/></linearGradient></defs><rect width='128' height='128' rx='64' fill='url(%23tag)'/><text x='64' y='72' font-family='Roboto, system-ui, sans-serif' font-size='56' font-weight='700' fill='%23ffffff' text-anchor='middle' dominant-baseline='central'>G</text></svg>" alt="Аватар" />
         <span class="top-nav-profile-name" id="tb-profile-name" style="display:none;"></span>
       </button>
     </div>
@@ -263,10 +263,6 @@
         </div>
 
         <div class="search-results-container hidden" id="search-results-container">
-          <div class="search-filters" id="search-filters">
-            <button class="filter-pill active" data-filter="music">Музыка</button>
-            <button class="filter-pill" data-filter="playlists">Плейлисты</button>
-          </div>
           <div id="search-artist-card-container"></div>
           <div id="search-albums-container"></div>
           <div class="tracks-list" id="search-tracks-list"></div>
@@ -846,6 +842,36 @@
                   <button type="button" class="btn-outline-pill" id="btn-reset-audio-main" data-i18n="audio.resetAll">Reset audio settings</button>
                 </div>
 
+                <!-- Audio Engine & Stream Priority -->
+                <div class="m3-group" id="audio-engine-group">
+                  <div class="setting-item">
+                    <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
+                      <div style="display: flex; flex-direction: column; gap: 2px;">
+                        <span class="setting-name" data-i18n="audio.engine">Аудио-движок</span>
+                        <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n="audio.engineHint">Выбор источника захвата и стриминга аудио</span>
+                      </div>
+                      <div class="engine-seg" id="audio-engine-seg" role="group" aria-label="Audio Engine">
+                        <button type="button" class="engine-seg-btn active" id="engine-btn-ytdlp" data-engine="ytdlp">Основной (yt-dlp Opus)</button>
+                        <button type="button" class="engine-seg-btn" id="engine-btn-audius" data-engine="audius">Audius API (320 kbps)</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="setting-item" id="audio-download-format-row">
+                    <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
+                      <div style="display: flex; flex-direction: column; gap: 2px;">
+                        <span class="setting-name" data-i18n="audio.downloadFormat">Формат скачивания</span>
+                        <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n="audio.downloadFormatHint">Формат файлов при экспорте (теги и обложка вшиваются)</span>
+                      </div>
+                      <select class="pill-select" id="select-download-format" aria-label="Формат скачивания">
+                        <option value="opus" selected>Opus (.opus / .ogg)</option>
+                        <option value="mp3">MP3 (.mp3, 320 kbps)</option>
+                        <option value="flac">FLAC (.flac lossless)</option>
+                        <option value="m4a">M4A (.m4a AAC)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
                 <!-- Dynamics & Enhancer -->
                 <div class="m3-group">
                   <div class="setting-item">
@@ -1302,7 +1328,7 @@
                   </div>
                   <div style="display: flex; flex-direction: column;">
                     <span class="setting-name">RIZE</span>
-                    <span id="about-version" style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Version 1.2.1</span>
+                    <span id="about-version" style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Version 1.3.0</span>
                   </div>
                 </div>
                 <button class="btn-pill-primary" id="btn-check-updates" style="padding: 6px 14px; font-size: calc(12px * var(--font-scale, 1));" data-i18n="btn.checkUpdates">Check for updates</button>
@@ -1339,7 +1365,7 @@
               </svg>
               <span data-i18n="about.playerName">RIZE Music Player</span>
             </span>
-            <span class="settings-version-tag">v1.2.0</span>
+            <span class="settings-version-tag">v1.3.0</span>
           </div>
             </div>
           </div>
@@ -1441,7 +1467,10 @@
         <div class="track-title-marquee">
           <span class="track-title" id="playbar-title">No track playing</span>
         </div>
-        <span class="track-artist" id="playbar-artist">Select a track to listen</span>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span class="track-artist" id="playbar-artist">Select a track to listen</span>
+          <span class="track-engine-badge" id="playbar-engine-badge" title="Аудио-движок">OPUS 160K</span>
+        </div>
       </div>
       <button class="btn-icon-pill" id="btn-toggle-fav" title="Favorite">
         <svg id="fav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path></svg>
@@ -2533,6 +2562,19 @@
       </div>
       <div class="r"><span>Скорость анимации</span><b id="val-tvk-speed">500ms</b></div>
       <input class="slim pill-range" type="range" id="tvk-speed" min="0" max="1500" step="50" value="500">
+      <div class="r">
+        <span>Синхронизация текста</span>
+        <div class="tvk-offset-ctrls" style="display:flex; align-items:center; gap:6px;">
+          <button type="button" class="tvk-offset-btn" id="btn-tvk-offset-minus" title="Сдвинуть вперёд">-100</button>
+          <b id="val-tvk-offset">0ms</b>
+          <button type="button" class="tvk-offset-btn" id="btn-tvk-offset-plus" title="Задержать текст">+100</button>
+        </div>
+      </div>
+      <input class="slim pill-range" type="range" id="tvk-offset" min="-1000" max="1000" step="50" value="0">
+      <div class="tvk-offset-presets" style="display: flex; gap: 8px; margin: 4px 0 10px 0;">
+        <button type="button" class="tvk-preset-btn" id="btn-tvk-rap-preset" style="font-size: 11px; padding: 4px 10px; border-radius: 12px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); color: #fff; cursor: pointer;">⚡ Ру рэп (+250ms)</button>
+        <button type="button" class="tvk-preset-btn" id="btn-tvk-zero-preset" style="font-size: 11px; padding: 4px 10px; border-radius: 12px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); color: #fff; cursor: pointer;">0ms</button>
+      </div>
       <div class="r"><span>Градиентный фон</span><button type="button" class="sw on" id="tvk-v1" aria-label="Фон"></button></div>
       <div class="r"><span>Свечение текста</span><button type="button" class="sw" id="tvk-v2" aria-label="Свечение"></button></div>
       <div class="r"><span>Яркость фона</span><b id="val-tvk-vis-opacity">85%</b></div>
@@ -2606,6 +2648,32 @@
   </div>
 
   <div class="toast-container" id="toast-container"></div>
+
+  <!-- Floating Parallel Download Progress Banner -->
+  <div class="dl-floating-banner hidden" id="dl-progress-banner">
+    <div class="dl-fb-inner">
+      <div class="dl-fb-icon">
+        <svg class="dl-fb-spinner" id="dl-fb-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="12" cy="12" r="10" stroke-opacity="0.25"></circle>
+          <path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"></path>
+        </svg>
+        <svg class="dl-fb-check hidden" id="dl-fb-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" style="color: var(--md-sys-color-primary, #D0BCFF);">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </div>
+      <div class="dl-fb-content">
+        <div class="dl-fb-header">
+          <b class="dl-fb-title" id="dl-fb-title">Скачивание офлайн</b>
+          <span class="dl-fb-badge" id="dl-fb-badge">0/0</span>
+        </div>
+        <div class="dl-fb-subtitle" id="dl-fb-subtitle">Подготовка...</div>
+        <div class="dl-fb-bar">
+          <div class="dl-fb-bar-fill" id="dl-fb-bar-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+      <button type="button" class="dl-fb-close" id="dl-fb-close" title="Скрыть">✕</button>
+    </div>
+  </div>
 
 
 
@@ -2764,7 +2832,7 @@
               <section class="head">
                 <div class="av">
                   <div class="pic" id="profile-avatar-wrapper">
-                    <img class="profile-avatar-img" id="profile-avatar-image" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'><circle cx='100' cy='100' r='100' fill='%23262626'/><path d='M100 50a30 30 0 1 0 0 60 30 30 0 0 0 0-60zm0 75c-35 0-63 21-63 47v8h126v-8c0-26-28-47-63-47z' fill='%23888888'/></svg>" alt="Аватар" />
+                    <img class="profile-avatar-img" id="profile-avatar-image" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><defs><linearGradient id='ag' x1='0%25' y1='0%25' x2='100%25' y2='100%25'><stop offset='0%25' stop-color='%237c4dff'/><stop offset='100%25' stop-color='%23b388ff'/></linearGradient></defs><rect width='128' height='128' rx='64' fill='url(%23ag)'/><text x='64' y='72' font-family='Roboto, system-ui, sans-serif' font-size='56' font-weight='700' fill='%23ffffff' text-anchor='middle' dominant-baseline='central'>G</text></svg>" alt="Аватар" />
                   </div>
                   <label id="av1" for="profile-avatar-input" class="ic edit" title="Изменить аватар" aria-label="Изменить аватар">
                     <svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg>
@@ -2773,8 +2841,8 @@
                 </div>
 
                 <div>
-                  <h1 id="profile-display-name-text">exieeez</h1>
-                  <div class="handle" id="profile-handle-text">@god</div>
+                  <h1 id="profile-display-name-text">Гость</h1>
+                  <div class="handle" id="profile-handle-text">@guest</div>
                   <p class="m3p-about" id="profile-about-text" style="display:none;"></p>
                   <div class="m3p-chips" id="profile-chips"></div>
                   <div class="btns">
@@ -2844,7 +2912,7 @@
                   <!-- Avatar with pencil badge in edit mode -->
                   <div class="av" style="width: 140px; height: 140px; min-width: 140px; min-height: 140px; margin: 0 auto 24px;">
                     <div class="pic">
-                      <img class="profile-avatar-img" id="profile-avatar-image-edit" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'><circle cx='70' cy='70' r='70' fill='%23262626'/><path d='M70 35a22 22 0 1 0 0 44 22 22 0 0 0 0-44zm0 55c-25 0-45 15-45 33v5h90v-5c0-18-20-33-45-33z' fill='%23888888'/></svg>" alt="Аватар" style="width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;" />
+                      <img class="profile-avatar-img" id="profile-avatar-image-edit" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'><defs><linearGradient id='ag2' x1='0%25' y1='0%25' x2='100%25' y2='100%25'><stop offset='0%25' stop-color='%237c4dff'/><stop offset='100%25' stop-color='%23b388ff'/></linearGradient></defs><rect width='140' height='140' rx='70' fill='url(%23ag2)'/><text x='70' y='78' font-family='Roboto, system-ui, sans-serif' font-size='60' font-weight='700' fill='%23ffffff' text-anchor='middle' dominant-baseline='central'>G</text></svg>" alt="Аватар" style="width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;" />
                     </div>
                     <label id="av2" for="profile-avatar-input" class="ic edit" title="Загрузить фото" aria-label="Загрузить фото" style="position:absolute; right:4px; bottom:4px; width:38px; height:38px; border:3px solid var(--bg,#0e0e11); background:#1b1b21; border-radius:50%; display:grid; place-items:center; cursor:pointer;">
                       <svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg>
@@ -3021,7 +3089,7 @@
               <div class="pc-profile-banner-overlay"></div>
             </div>
             <div class="pc-avatar-wrapper" id="other-profile-avatar-wrapper" data-frame="none">
-              <img id="other-profile-avatar" class="pc-avatar-img" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><rect width='128' height='128' rx='64' fill='%23262626'/><path d='M64 28a20 20 0 1 0 0 40 20 20 0 0 0 0-40zm0 48c-22.1 0-40 13.4-40 30v4h80v-4c0-16.6-17.9-30-40-30z' fill='%23888888'/></svg>" alt="Аватар" />
+              <img id="other-profile-avatar" class="pc-avatar-img" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><defs><linearGradient id='oag' x1='0%25' y1='0%25' x2='100%25' y2='100%25'><stop offset='0%25' stop-color='%237c4dff'/><stop offset='100%25' stop-color='%23b388ff'/></linearGradient></defs><rect width='128' height='128' rx='64' fill='url(%23oag)'/><text x='64' y='72' font-family='Roboto, system-ui, sans-serif' font-size='56' font-weight='700' fill='%23ffffff' text-anchor='middle' dominant-baseline='central'>U</text></svg>" alt="Аватар" />
             </div>
             <h2 class="pc-profile-name" id="other-profile-name" style="font-size:20px; font-weight:800; color:#ffffff; margin:0 0 2px 0;">Пользователь</h2>
             <div class="pc-profile-handle" id="other-profile-handle">@user</div>

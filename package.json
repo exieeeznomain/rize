@@ -1,8 +1,9 @@
 {
   "name": "rize",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "RIZE - Material You Music Player",
   "author": "RIZE Team",
+  "license": "MIT",
   "main": "main.js",
   "scripts": {
     "start": "tauri dev",
@@ -23,6 +24,7 @@
     "prebuild:win": "node scripts/prepare-firebase-config.js",
     "build:win": "electron-builder --win nsis --x64",
     "postinstall": "node scripts/download-ytdlp.js",
+    "update:desktop": "bash scripts/update-desktop-shortcut.sh",
     "lint": "eslint . --ext .js",
     "lint:fix": "eslint . --ext .js --fix",
     "format": "prettier --write .",
@@ -61,12 +63,18 @@
       "icon": "src/icon.png"
     },
     "npmRebuild": false,
-    "publish": {
-      "provider": "github",
-      "owner": "exieeez",
-      "repo": "RIZE",
-      "private": false
-    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://gitlab.com/exieeez/rize/-/raw/releases/"
+      },
+      {
+        "provider": "github",
+        "owner": "exieeez",
+        "repo": "RIZE",
+        "private": false
+      }
+    ],
     "generateUpdatesFilesForAllChannels": true
   },
   "devDependencies": {

@@ -101,7 +101,7 @@ fun MiniPlayer(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val offsetY = remember { Animatable(0f) }
-    val dismissThresholdPx = with(density) { 44.dp.toPx() }
+    val dismissThresholdPx = with(density) { 30.dp.toPx() }
 
     LaunchedEffect(track.id) {
         offsetY.snapTo(0f)
@@ -143,56 +143,61 @@ fun MiniPlayer(
             )
             .then(borderModifier)
             .clickable(onClick = onClick)
-            .pointerInput(onSwipeLeft, onSwipeRight, onDismiss) {
+            .pointerInput(onSwipeLeft, onSwipeRight, onDismiss, onClick) {
                 var totalX = 0f
                 var totalY = 0f
+                var isDragging = false
                 var direction = MiniDragDirection.NONE
 
                 detectDragGestures(
                     onDragStart = {
                         totalX = 0f
                         totalY = 0f
+                        isDragging = false
                         direction = MiniDragDirection.NONE
                     },
                     onDragEnd = {
-                        if (direction == MiniDragDirection.VERTICAL_DOWN && totalY > dismissThresholdPx) {
+                        if (!isDragging || (abs(totalX) < 14f && abs(totalY) < 14f)) {
+                            // Tap was detected inside gesture
+                            onClick()
+                        } else if (direction == MiniDragDirection.VERTICAL_DOWN && totalY > dismissThresholdPx) {
                             scope.launch {
-                                offsetY.animateTo(120f, tween(120))
+                                offsetY.animateTo(200f, tween(120))
                                 onDismiss()
-                                offsetY.snapTo(0f)
                             }
                         } else {
-                            if (offsetY.value > 0f) {
-                                scope.launch {
-                                    offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                                }
+                            scope.launch {
+                                offsetY.animateTo(0f, tween(120))
                             }
-                            if (direction == MiniDragDirection.HORIZONTAL || (abs(totalX) > abs(totalY) && abs(totalX) > 100f)) {
+                            if (direction == MiniDragDirection.HORIZONTAL || (abs(totalX) > abs(totalY) && abs(totalX) > 70f)) {
                                 when {
-                                    totalX < -110f -> onSwipeLeft()
-                                    totalX > 110f -> onSwipeRight()
+                                    totalX < -70f -> onSwipeLeft()
+                                    totalX > 70f -> onSwipeRight()
                                 }
-                            } else if (direction == MiniDragDirection.VERTICAL_UP && totalY < -70f) {
+                            } else if (direction == MiniDragDirection.VERTICAL_UP && totalY < -50f) {
                                 onClick()
                             }
                         }
                     },
                     onDragCancel = {
                         scope.launch {
-                            offsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                            offsetY.animateTo(0f, tween(120))
                         }
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         totalX += dragAmount.x
                         totalY += dragAmount.y
+                        if (abs(totalX) > 8f || abs(totalY) > 8f) {
+                            isDragging = true
+                        }
 
                         if (direction == MiniDragDirection.NONE) {
-                            if (totalY > 12f && totalY > abs(totalX) * 1.1f) {
+                            if (totalY > 10f && totalY > abs(totalX)) {
                                 direction = MiniDragDirection.VERTICAL_DOWN
-                            } else if (totalY < -15f && abs(totalY) > abs(totalX) * 1.1f) {
+                            } else if (totalY < -10f && abs(totalY) > abs(totalX)) {
                                 direction = MiniDragDirection.VERTICAL_UP
-                            } else if (abs(totalX) > 15f && abs(totalX) > abs(totalY)) {
+                            } else if (abs(totalX) > 10f && abs(totalX) > abs(totalY)) {
                                 direction = MiniDragDirection.HORIZONTAL
                             }
                         }

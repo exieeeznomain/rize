@@ -48,6 +48,9 @@ firebase-service-account.json
 # Temporary and backup files
 .trae/
 nohup.out
+rize-open-source
+bin/yt-dlp
+bin/yt-dlp.exe
 repomix-output.xml
 src-legacy-backup/
 riff-source/
@@ -56,3 +59,9 @@ riff-source/
 *.exe
 *.blockmap
 bin/yt-dlp.exe
+logs/
+scratch/
+videos/
+real-app*.png
+RIZE.apk
+RIZE.AppImage

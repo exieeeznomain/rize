@@ -104,13 +104,13 @@ import app.votify.mobile.data.local.PlaylistSummary
 import app.votify.mobile.ui.components.Artwork
 import app.votify.mobile.ui.theme.VotifyColors
 
-private val BgDark = Color(0xFF0A0A0C)
+private val BgDark = Color(0xFF0C0C0E)
 private val SurfaceDark = Color(0xFF141418)
 private val Surface2Dark = Color(0xFF1C1C22)
-private val AccentDarkBtn = Color(0xFFF4F4F5)
-private val TextDarkBtn = Color(0xFF0A0A0C)
-private val TextMuted = Color(0xFF8E8E96)
-private val BorderLine = Color(0x14FFFFFF)
+private val AccentDarkBtn = Color(0xFFF3F4F6)
+private val TextDarkBtn = Color(0xFF0C0C0E)
+private val TextMuted = Color(0xFF8E8E93)
+private val BorderLine = Color(0x1AFFFFFF)
 
 /** Profile screen matching the official atmospheric phone HTML design 1:1. */
 @Composable
@@ -144,7 +144,6 @@ fun ProfileScreen(
 
     val p = state.profile
     val guest = state.isGuest
-    var spotifyInput by remember { mutableStateOf("") }
     val profName = (p?.name ?: "").takeIf { it.isNotBlank() }
         ?: if (guest) stringResource(R.string.profile_guest_name) else state.fallbackName
     val profHandle = (p?.handle ?: "").takeIf { it.isNotBlank() }
@@ -187,94 +186,70 @@ fun ProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (state.editing) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Surface2Dark,
-                        border = BorderStroke(1.dp, BorderLine),
-                        modifier = Modifier
-                            .height(38.dp)
-                            .clickable(onClick = viewModel::cancelEdit),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Text("Назад к профилю", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0x14FFFFFF),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clickable(onClick = {
+                            if (state.editing) viewModel.cancelEdit() else onBack()
+                        }),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                    Text(
-                        "Редактирование",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                } else {
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         shape = CircleShape,
                         color = Color(0x14FFFFFF),
                         modifier = Modifier
                             .size(40.dp)
-                            .clickable(onClick = onBack),
+                            .clickable(onClick = onOpenFriends),
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = stringResource(R.string.nav_back),
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            Icon(Icons.Outlined.Group, contentDescription = stringResource(R.string.friends_title), tint = Color.White, modifier = Modifier.size(18.dp))
                         }
                     }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0x14FFFFFF),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clickable(onClick = onOpenSettings),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings), tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    if (!guest) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0x22EF4444),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clickable(onClick = onLogout),
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.ExitToApp, contentDescription = stringResource(R.string.profile_logout), tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    } else {
                         Surface(
                             shape = CircleShape,
                             color = Color(0x14FFFFFF),
                             modifier = Modifier
                                 .size(40.dp)
-                                .clickable(onClick = onOpenFriends),
+                                .clickable(onClick = onOpenLogin),
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Group, contentDescription = stringResource(R.string.friends_title), tint = Color.White, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0x14FFFFFF),
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clickable(onClick = onOpenSettings),
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings), tint = Color.White, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        if (!guest) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0x22EF4444),
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clickable(onClick = onLogout),
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.ExitToApp, contentDescription = stringResource(R.string.profile_logout), tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        } else {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0x14FFFFFF),
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clickable(onClick = onOpenLogin),
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.Person, contentDescription = stringResource(R.string.profile_login_short), tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
+                                Icon(Icons.Outlined.Person, contentDescription = stringResource(R.string.profile_login_short), tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -296,402 +271,357 @@ fun ProfileScreen(
                         // --- VIEW 1: DISPLAY PROFILE ---
                         Spacer(Modifier.height(8.dp))
 
-                        // Card 1: Hero Profile Card
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = SurfaceDark,
-                            border = BorderStroke(1.dp, BorderLine),
-                            modifier = Modifier.fillMaxWidth(),
+                        // Avatar with pen badge
+                        Box(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .align(Alignment.CenterHorizontally),
                         ) {
-                            Column(
-                                Modifier.padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                // Avatar with pen badge
-                                Box(
-                                    modifier = Modifier.size(116.dp),
-                                ) {
-                                    AvatarBox(
-                                        url = state.stagedAvatar ?: (p?.avatar ?: "").takeIf { it.isNotBlank() } ?: "",
-                                        size = 116.dp,
-                                        border = false,
-                                    )
-                                    if (!guest) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = AccentDarkBtn,
-                                            border = BorderStroke(1.dp, BorderLine),
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .size(38.dp)
-                                                .clickable {
-                                                    avatarPicker.launch(
-                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                    )
-                                                },
-                                        ) {
-                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    Icons.Outlined.Edit,
-                                                    contentDescription = stringResource(R.string.profile_change_avatar),
-                                                    tint = TextDarkBtn,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(Modifier.height(14.dp))
-
-                                // Nickname & Handle
-                                Text(
-                                    profName,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    textAlign = TextAlign.Center,
-                                    fontSize = 24.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    "@$profHandle",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextMuted,
-                                    fontSize = 14.sp,
-                                    textAlign = TextAlign.Center,
+                            AvatarBox(
+                                url = state.stagedAvatar ?: (p?.avatar ?: "").takeIf { it.isNotBlank() } ?: "",
+                                size = 116.dp,
+                                border = false,
+                            )
+                            if (!guest) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = SurfaceDark,
+                                    border = BorderStroke(2.dp, BgDark),
                                     modifier = Modifier
-                                        .fillMaxWidth()
+                                        .align(Alignment.BottomEnd)
+                                        .size(36.dp)
                                         .clickable {
-                                            clipboard.setText(AnnotatedString("@$profHandle"))
-                                            onToast("@$profHandle")
-                                        }
-                                        .padding(vertical = 2.dp),
-                                )
-
-                                // About bio
-                                if (!p?.about.isNullOrBlank()) {
-                                    Text(
-                                        p?.about.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFFD4D4D8),
-                                        textAlign = TextAlign.Center,
-                                        fontSize = 14.sp,
-                                        lineHeight = 20.sp,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 10.dp, start = 8.dp, end = 8.dp),
-                                    )
+                                            avatarPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Outlined.Edit,
+                                            contentDescription = stringResource(R.string.profile_change_avatar),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
+                            }
+                        }
 
-                                // Social integration chips
-                                val hasTg = !p?.tg.isNullOrBlank()
-                                val hasDs = !p?.ds.isNullOrBlank()
-                                val hasSite = !p?.site.isNullOrBlank()
-                                if (hasTg || hasDs || hasSite) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 16.dp)
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                        verticalAlignment = Alignment.CenterVertically,
+                        Spacer(Modifier.height(14.dp))
+
+                        // Nickname & Handle
+                        Text(
+                            profName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            fontSize = 26.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "@$profHandle",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    clipboard.setText(AnnotatedString("@$profHandle"))
+                                    onToast("@$profHandle")
+                                }
+                                .padding(vertical = 2.dp),
+                        )
+
+                        // About bio
+                        if (!p?.about.isNullOrBlank()) {
+                            Text(
+                                p?.about.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFCCCCCC),
+                                textAlign = TextAlign.Center,
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp, start = 12.dp, end = 12.dp),
+                            )
+                        }
+
+                        // Social integration chips
+                        val hasTg = !p?.tg.isNullOrBlank()
+                        val hasDs = !p?.ds.isNullOrBlank()
+                        val hasSite = !p?.site.isNullOrBlank()
+                        if (hasTg || hasDs || hasSite) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 16.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (hasTg) {
+                                    Surface(
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = SurfaceDark,
+                                        border = BorderStroke(1.dp, BorderLine),
+                                        modifier = Modifier.clickable {
+                                            clipboard.setText(AnnotatedString(p?.tg.orEmpty()))
+                                            onToast("Telegram: ${p?.tg}")
+                                        },
                                     ) {
-                                        if (hasTg) {
-                                            Surface(
-                                                shape = RoundedCornerShape(99.dp),
-                                                color = Surface2Dark,
-                                                border = BorderStroke(1.dp, BorderLine),
-                                                modifier = Modifier.clickable {
-                                                    clipboard.setText(AnnotatedString(p?.tg.orEmpty()))
-                                                    onToast("Telegram: ${p?.tg}")
-                                                },
-                                            ) {
-                                                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                    Icon(Icons.Outlined.Send, null, tint = Color(0xFF29B6F6), modifier = Modifier.size(15.dp))
-                                                    Text("@${p?.tg.orEmpty().removePrefix("@")}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                                }
-                                            }
-                                        }
-                                        if (hasDs) {
-                                            Surface(
-                                                shape = RoundedCornerShape(99.dp),
-                                                color = Surface2Dark,
-                                                border = BorderStroke(1.dp, BorderLine),
-                                                modifier = Modifier.clickable {
-                                                    clipboard.setText(AnnotatedString(p?.ds.orEmpty()))
-                                                    onToast("Discord: ${p?.ds}")
-                                                },
-                                            ) {
-                                                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                    Icon(Icons.Outlined.Chat, null, tint = Color(0xFF7289DA), modifier = Modifier.size(15.dp))
-                                                    Text(p?.ds.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                                }
-                                            }
-                                        }
-                                        if (hasSite) {
-                                            Surface(
-                                                shape = RoundedCornerShape(99.dp),
-                                                color = Surface2Dark,
-                                                border = BorderStroke(1.dp, BorderLine),
-                                                modifier = Modifier.clickable {
-                                                    clipboard.setText(AnnotatedString(p?.site.orEmpty()))
-                                                    onToast(p?.site.orEmpty())
-                                                },
-                                            ) {
-                                                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                    Icon(Icons.Outlined.Link, null, tint = Color(0xFFB0B0B0), modifier = Modifier.size(15.dp))
-                                                    val d = p?.site.orEmpty().removePrefix("https://").removePrefix("http://").removeSuffix("/")
-                                                    Text(d, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                                }
-                                            }
+                                        Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Icon(Icons.Outlined.Send, null, tint = Color(0xFF29B6F6), modifier = Modifier.size(16.dp))
+                                            Text("@${p?.tg.orEmpty().removePrefix("@")}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
-
-                                // Action Buttons: Редактировать & Опубликовать
-                                Spacer(Modifier.height(20.dp))
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    if (!guest) {
-                                        Button(
-                                            onClick = viewModel::startEdit,
-                                            shape = RoundedCornerShape(999.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Surface2Dark,
-                                                contentColor = Color.White,
-                                            ),
-                                            border = BorderStroke(1.dp, BorderLine),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(44.dp),
-                                        ) {
-                                            Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(stringResource(R.string.profile_edit), fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                if (hasDs) {
+                                    Surface(
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = SurfaceDark,
+                                        border = BorderStroke(1.dp, BorderLine),
+                                        modifier = Modifier.clickable {
+                                            clipboard.setText(AnnotatedString(p?.ds.orEmpty()))
+                                            onToast("Discord: ${p?.ds}")
+                                        },
+                                    ) {
+                                        Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Icon(Icons.Outlined.Chat, null, tint = Color(0xFF7289DA), modifier = Modifier.size(16.dp))
+                                            Text(p?.ds.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
-                                        Button(
-                                            onClick = viewModel::publish,
-                                            enabled = !state.publishing,
-                                            shape = RoundedCornerShape(999.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = AccentDarkBtn,
-                                                contentColor = TextDarkBtn,
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(44.dp),
-                                        ) {
-                                            if (state.publishing) {
-                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TextDarkBtn)
-                                                Spacer(Modifier.width(6.dp))
-                                            }
-                                            Icon(Icons.Outlined.Upload, null, modifier = Modifier.size(16.dp), tint = TextDarkBtn)
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(stringResource(R.string.profile_publish), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = onOpenLogin,
-                                            shape = RoundedCornerShape(999.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = AccentDarkBtn,
-                                                contentColor = TextDarkBtn,
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(44.dp),
-                                        ) {
-                                            Text(stringResource(R.string.profile_login_btn), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    }
+                                }
+                                if (hasSite) {
+                                    Surface(
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = SurfaceDark,
+                                        border = BorderStroke(1.dp, BorderLine),
+                                        modifier = Modifier.clickable {
+                                            clipboard.setText(AnnotatedString(p?.site.orEmpty()))
+                                            onToast(p?.site.orEmpty())
+                                        },
+                                    ) {
+                                        Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Icon(Icons.Outlined.Link, null, tint = Color(0xFFB0B0B0), modifier = Modifier.size(16.dp))
+                                            val d = p?.site.orEmpty().removePrefix("https://").removePrefix("http://").removeSuffix("/")
+                                            Text(d, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
                             }
                         }
 
-                        // Card 2: Закреплённый трек
-                        Spacer(Modifier.height(16.dp))
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = SurfaceDark,
-                            border = BorderStroke(1.dp, BorderLine),
-                            modifier = Modifier.fillMaxWidth(),
+                        // Action Buttons: Редактировать & Опубликовать
+                        Spacer(Modifier.height(20.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Column(Modifier.padding(16.dp)) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                            if (!guest) {
+                                Button(
+                                    onClick = viewModel::startEdit,
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AccentDarkBtn,
+                                        contentColor = TextDarkBtn,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp),
                                 ) {
-                                    Text(
-                                        "Закреплённый трек",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 16.sp,
-                                        color = Color.White,
+                                    Text(stringResource(R.string.profile_edit), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                }
+                                Button(
+                                    onClick = viewModel::publish,
+                                    enabled = !state.publishing,
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Surface2Dark,
+                                        contentColor = Color.White,
+                                    ),
+                                    border = BorderStroke(1.dp, BorderLine),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp),
+                                ) {
+                                    if (state.publishing) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(stringResource(R.string.profile_publish), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                }
+                            } else {
+                                Button(
+                                    onClick = onOpenLogin,
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AccentDarkBtn,
+                                        contentColor = TextDarkBtn,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp),
+                                ) {
+                                    Text(stringResource(R.string.profile_login_btn), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                }
+                            }
+                        }
+
+                        // Section: Закреплённый трек
+                        Spacer(Modifier.height(24.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Закреплённый трек",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = Color.White,
+                            )
+                            if (!guest) {
+                                TextButton(onClick = viewModel::startEdit) {
+                                    Text("Изменить", color = Color(0xFFD4D4D8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+
+                        val fav = p?.favTrack
+                        if (fav != null) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = SurfaceDark,
+                                border = BorderStroke(1.dp, BorderLine),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPlayFav(fav) },
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Artwork(
+                                        url = fav.cover,
+                                        size = 56.dp,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),
                                     )
-                                    if (!guest) {
-                                        TextButton(onClick = viewModel::startEdit) {
-                                            Text("Изменить", color = Color(0xFFD4D4D8), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            fav.title,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            fav.artist,
+                                            fontSize = 13.sp,
+                                            color = TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = AccentDarkBtn,
+                                        modifier = Modifier.size(42.dp),
+                                    ) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.PlayArrow, null, tint = TextDarkBtn, modifier = Modifier.size(20.dp))
                                         }
                                     }
                                 }
-                                Spacer(Modifier.height(10.dp))
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = Surface2Dark,
+                                border = BorderStroke(1.dp, BorderLine),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                                    Text("Ничего не закреплено", color = TextMuted, fontSize = 14.sp)
+                                }
+                            }
+                        }
 
-                                val fav = p?.favTrack
-                                if (fav != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = Surface2Dark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { onPlayFav(fav) },
+                        // Section: Плейлисты (3-column grid)
+                        Spacer(Modifier.height(24.dp))
+                        Text(
+                            "Плейлисты",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = Color.White,
+                        )
+                        Spacer(Modifier.height(10.dp))
+
+                        if (playlists.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = Surface2Dark,
+                                border = BorderStroke(1.dp, BorderLine),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                                    Text("Плейлисты скрыты", color = TextMuted, fontSize = 14.sp)
+                                }
+                            }
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                playlists.chunked(3).forEach { rowItems ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = AccentDarkBtn,
-                                                modifier = Modifier.size(44.dp),
+                                        rowItems.forEach { pl ->
+                                            Column(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(16.dp)),
                                             ) {
-                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                    Icon(Icons.Outlined.PlayArrow, null, tint = TextDarkBtn, modifier = Modifier.size(22.dp))
-                                                }
-                                            }
-                                            Column(Modifier.weight(1f)) {
+                                                Artwork(
+                                                    url = pl.cover ?: "",
+                                                    size = 120.dp,
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .aspectRatio(1f)
+                                                        .clip(RoundedCornerShape(16.dp)),
+                                                )
+                                                Spacer(Modifier.height(8.dp))
                                                 Text(
-                                                    fav.title,
+                                                    pl.name,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 14.sp,
+                                                    fontSize = 13.sp,
                                                     color = Color.White,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                Spacer(Modifier.height(2.dp))
                                                 Text(
-                                                    fav.artist,
+                                                    stringResource(R.string.profile_tracks_count, pl.trackCount),
                                                     fontSize = 12.sp,
                                                     color = TextMuted,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            Artwork(
-                                                url = fav.cover,
-                                                size = 52.dp,
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
-                                            )
                                         }
-                                    }
-                                } else {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = Surface2Dark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                                            Text("Трек не закреплён. Выберите его при редактировании.", color = TextMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Card 3: Плейлисты
-                        Spacer(Modifier.height(16.dp))
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = SurfaceDark,
-                            border = BorderStroke(1.dp, BorderLine),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(16.dp)) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        "Плейлисты",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 16.sp,
-                                        color = Color.White,
-                                    )
-                                    Text(
-                                        "${playlists.size} шт.",
-                                        color = TextMuted,
-                                        fontSize = 13.sp,
-                                    )
-                                }
-                                Spacer(Modifier.height(12.dp))
-
-                                if (playlists.isEmpty()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = Surface2Dark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                                            Text("Плейлисты отсутствуют", color = TextMuted, fontSize = 13.sp)
-                                        }
-                                    }
-                                } else {
-                                    Column(
-                                        Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        playlists.chunked(3).forEach { rowItems ->
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                rowItems.forEach { pl ->
-                                                    Column(
-                                                        Modifier
-                                                            .weight(1f)
-                                                            .clip(RoundedCornerShape(14.dp)),
-                                                    ) {
-                                                        Artwork(
-                                                            url = pl.cover ?: "",
-                                                            size = 110.dp,
-                                                            shape = RoundedCornerShape(14.dp),
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .aspectRatio(1f)
-                                                                .clip(RoundedCornerShape(14.dp)),
-                                                        )
-                                                        Spacer(Modifier.height(8.dp))
-                                                        Text(
-                                                            pl.name,
-                                                            fontWeight = FontWeight.Medium,
-                                                            fontSize = 13.sp,
-                                                            color = Color.White,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                        Text(
-                                                            stringResource(R.string.profile_tracks_count, pl.trackCount),
-                                                            fontSize = 12.sp,
-                                                            color = TextMuted,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
-                                                }
-                                                for (i in 0 until (3 - rowItems.size)) {
-                                                    Spacer(Modifier.weight(1f))
-                                                }
-                                            }
+                                        for (i in 0 until (3 - rowItems.size)) {
+                                            Spacer(Modifier.weight(1f))
                                         }
                                     }
                                 }
@@ -701,385 +631,200 @@ fun ProfileScreen(
                         // --- VIEW 2: EDIT PROFILE ---
                         Spacer(Modifier.height(8.dp))
 
-                        // Card 1: Spotify Import Card
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = SurfaceDark,
-                            border = BorderStroke(1.dp, BorderLine),
-                            modifier = Modifier.fillMaxWidth(),
+                        // Large Avatar with pen badge
+                        Box(
+                            modifier = Modifier
+                                .size(132.dp)
+                                .align(Alignment.CenterHorizontally),
                         ) {
-                            Column(Modifier.padding(18.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.MusicNote,
-                                        contentDescription = null,
-                                        tint = Color(0xFF1DB954),
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        "Импорт из Spotify",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        color = Color.White,
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "Вставьте ссылку на профиль или никнейм — мы подтянем имя и юзернейм.",
-                                    color = TextMuted,
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                )
-                                Spacer(Modifier.height(14.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Surface2Dark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(46.dp),
-                                    ) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .padding(horizontal = 14.dp),
-                                            contentAlignment = Alignment.CenterStart,
-                                        ) {
-                                            if (spotifyInput.isEmpty()) {
-                                                Text(
-                                                    "open.spotify.com/user/… или ник",
-                                                    color = TextMuted,
-                                                    fontSize = 13.sp,
-                                                )
-                                            }
-                                            BasicTextField(
-                                                value = spotifyInput,
-                                                onValueChange = { spotifyInput = it },
-                                                singleLine = true,
-                                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                                                cursorBrush = SolidColor(Color.White),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                        }
-                                    }
-                                    Button(
-                                        onClick = {
-                                            viewModel.importSpotify(spotifyInput)
-                                            spotifyInput = ""
-                                        },
-                                        shape = RoundedCornerShape(999.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = AccentDarkBtn,
-                                            contentColor = TextDarkBtn,
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(42.dp),
-                                    ) {
-                                        Text("Импортировать", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    }
-                                }
-                            }
-                        }
-
-                        // Card 2: Photo and Profile Information Card
-                        Spacer(Modifier.height(16.dp))
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = SurfaceDark,
-                            border = BorderStroke(1.dp, BorderLine),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(18.dp)) {
-                                // Photo Row
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    AvatarBox(
-                                        url = state.stagedAvatar ?: (p?.avatar ?: "").takeIf { it.isNotBlank() } ?: "",
-                                        size = 84.dp,
-                                        border = false,
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            "Фото профиля",
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp,
-                                            color = Color.White,
+                            AvatarBox(
+                                url = state.stagedAvatar ?: (p?.avatar ?: "").takeIf { it.isNotBlank() } ?: "",
+                                size = 132.dp,
+                                border = false,
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = SurfaceDark,
+                                border = BorderStroke(2.dp, BgDark),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(38.dp)
+                                    .clickable {
+                                        avatarPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            "JPG или PNG, от 400×400 px",
-                                            color = TextMuted,
-                                            fontSize = 12.sp,
-                                        )
-                                        Spacer(Modifier.height(10.dp))
-                                        Button(
-                                            onClick = {
-                                                avatarPicker.launch(
-                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                )
-                                            },
-                                            shape = RoundedCornerShape(999.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Surface2Dark,
-                                                contentColor = Color.White,
-                                            ),
-                                            border = BorderStroke(1.dp, BorderLine),
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(36.dp),
-                                        ) {
-                                            Icon(Icons.Outlined.Upload, null, modifier = Modifier.size(15.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Загрузить фото", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                        }
-                                    }
-                                }
-
-                                Spacer(Modifier.height(20.dp))
-
-                                // Никнейм
-                                EditLabeledField(
-                                    label = "Никнейм",
-                                    value = state.editName,
-                                    maxLen = 32,
-                                    onValueChange = viewModel::setName,
-                                )
-
-                                Spacer(Modifier.height(16.dp))
-
-                                // Юзернейм
-                                EditLabeledField(
-                                    label = "Юзернейм",
-                                    value = state.editHandle,
-                                    maxLen = 20,
-                                    prefix = "@",
-                                    onValueChange = viewModel::setHandle,
-                                )
-                                state.handleError?.let {
-                                    Text(
-                                        it,
-                                        color = Color(0xFFEF4444),
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(top = 4.dp, start = 4.dp),
-                                    )
-                                }
-
-                                Spacer(Modifier.height(16.dp))
-
-                                // О себе
-                                EditLabeledField(
-                                    label = "О себе",
-                                    value = state.editAbout,
-                                    maxLen = 160,
-                                    singleLine = false,
-                                    placeholder = "Расскажите о себе",
-                                    onValueChange = viewModel::setAbout,
-                                )
-                            }
-                        }
-
-                        // Card 3: Integrations Card
-                        Spacer(Modifier.height(16.dp))
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = SurfaceDark,
-                            border = BorderStroke(1.dp, BorderLine),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(18.dp)) {
-                                Text(
-                                    "Интеграции",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp,
-                                    color = Color.White,
-                                )
-                                Spacer(Modifier.height(14.dp))
-
-                                IntegrationRow(
-                                    icon = Icons.Outlined.Send,
-                                    iconColor = Color(0xFF29B6F6),
-                                    title = "Telegram",
-                                    value = state.editTg,
-                                    placeholder = "@username",
-                                    onValueChange = viewModel::setTg,
-                                )
-
-                                Spacer(Modifier.height(10.dp))
-
-                                IntegrationRow(
-                                    icon = Icons.Outlined.Chat,
-                                    iconColor = Color(0xFF7289DA),
-                                    title = "Discord",
-                                    value = state.editDs,
-                                    placeholder = "username",
-                                    onValueChange = viewModel::setDs,
-                                )
-
-                                Spacer(Modifier.height(10.dp))
-
-                                IntegrationRow(
-                                    icon = Icons.Outlined.Link,
-                                    iconColor = Color(0xFFB0B0B0),
-                                    title = "Сайт",
-                                    value = state.editSite,
-                                    placeholder = "https://...",
-                                    onValueChange = viewModel::setSite,
-                                )
-                            }
-                        }
-
-                        // Card 4: Pinned Track Card
-                        Spacer(Modifier.height(16.dp))
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = SurfaceDark,
-                            border = BorderStroke(1.dp, BorderLine),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(18.dp)) {
-                                val staged = if (state.favCleared) null else (state.stagedFav ?: p?.favTrack)
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        "Закреплённый трек",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        color = Color.White,
-                                    )
-                                    if (staged != null) {
-                                        TextButton(onClick = viewModel::clearFavorite) {
-                                            Text("Очистить закреп", color = Color(0xFFEF4444), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(12.dp))
-
-                                if (staged != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = Surface2Dark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            Artwork(
-                                                url = staged.cover,
-                                                size = 48.dp,
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(RoundedCornerShape(10.dp)),
-                                            )
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    staged.title,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 14.sp,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Spacer(Modifier.height(2.dp))
-                                                Text(
-                                                    staged.artist,
-                                                    fontSize = 12.sp,
-                                                    color = TextMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            IconButton(onClick = viewModel::clearFavorite) {
-                                                Icon(Icons.Outlined.Close, null, tint = TextMuted, modifier = Modifier.size(18.dp))
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = Surface2Dark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable(onClick = viewModel::setFavoriteFromCurrent),
-                                    ) {
-                                        Row(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(16.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
-                                        ) {
-                                            Icon(Icons.Outlined.MusicNote, null, tint = TextMuted, modifier = Modifier.size(20.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                "Поставить текущий трек в закреп",
-                                                color = TextMuted,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
-                                    }
+                                    },
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Edit, null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
 
-                        // Bottom Action Buttons: Отмена & Сохранить
                         Spacer(Modifier.height(20.dp))
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Button(
-                                onClick = viewModel::cancelEdit,
-                                shape = RoundedCornerShape(999.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Surface2Dark,
-                                    contentColor = Color.White,
-                                ),
+
+                        // Никнейм
+                        EditLabeledField(
+                            label = "Никнейм",
+                            icon = Icons.Outlined.Person,
+                            value = state.editName,
+                            maxLen = 32,
+                            onValueChange = viewModel::setName,
+                        )
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // Юзернейм
+                        EditLabeledField(
+                            label = "Юзернейм",
+                            icon = Icons.Outlined.AlternateEmail,
+                            value = state.editHandle,
+                            maxLen = 12,
+                            onValueChange = viewModel::setHandle,
+                        )
+                        state.handleError?.let {
+                            Text(it, color = Color(0xFFEF4444), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, start = 8.dp))
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // О себе
+                        EditLabeledField(
+                            label = "О себе",
+                            icon = Icons.Outlined.FormatQuote,
+                            value = state.editAbout,
+                            maxLen = 32,
+                            singleLine = false,
+                            placeholder = "Расскажите о себе",
+                            onValueChange = viewModel::setAbout,
+                        )
+
+                        Spacer(Modifier.height(20.dp))
+
+                        // Интеграции
+                        Text("Интеграции", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                        Spacer(Modifier.height(10.dp))
+
+                        IntegrationRow(
+                            icon = Icons.Outlined.Send,
+                            iconColor = Color(0xFF29B6F6),
+                            title = "Telegram",
+                            value = state.editTg,
+                            placeholder = "@username",
+                            onValueChange = viewModel::setTg,
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        IntegrationRow(
+                            icon = Icons.Outlined.Chat,
+                            iconColor = Color(0xFF7289DA),
+                            title = "Discord",
+                            value = state.editDs,
+                            placeholder = "username",
+                            onValueChange = viewModel::setDs,
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        IntegrationRow(
+                            icon = Icons.Outlined.Link,
+                            iconColor = Color(0xFFB0B0B0),
+                            title = "Сайт",
+                            value = state.editSite,
+                            placeholder = "https://...",
+                            onValueChange = viewModel::setSite,
+                        )
+
+                        Spacer(Modifier.height(22.dp))
+
+                        // Закреп
+                        Text("Закреп", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                        Spacer(Modifier.height(10.dp))
+
+                        val staged = if (state.favCleared) null else (state.stagedFav ?: p?.favTrack)
+                        if (staged != null) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = Surface2Dark,
+                                border = BorderStroke(1.dp, BorderLine),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Artwork(url = staged.cover, size = 52.dp, shape = RoundedCornerShape(12.dp), modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(staged.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(staged.artist, fontSize = 13.sp, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    IconButton(onClick = viewModel::clearFavorite) {
+                                        Icon(Icons.Outlined.Close, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = Surface2Dark,
                                 border = BorderStroke(1.dp, BorderLine),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp),
+                                    .fillMaxWidth()
+                                    .clickable(onClick = viewModel::setFavoriteFromCurrent),
                             ) {
-                                Text(stringResource(R.string.profile_cancel), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            }
-                            Button(
-                                onClick = viewModel::save,
-                                enabled = !state.saving,
-                                shape = RoundedCornerShape(999.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AccentDarkBtn,
-                                    contentColor = TextDarkBtn,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp),
-                            ) {
-                                if (state.saving) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TextDarkBtn)
-                                    Spacer(Modifier.width(6.dp))
+                                Column(
+                                    Modifier.padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Outlined.MusicNote, null, tint = TextMuted, modifier = Modifier.size(24.dp))
+                                    Text("Поставить текущий трек в закреп", color = TextMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 }
-                                Text(stringResource(R.string.profile_save), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             }
                         }
 
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(28.dp))
+
+                        // Save & Back Buttons
+                        Button(
+                            onClick = viewModel::save,
+                            enabled = !state.saving,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentDarkBtn,
+                                contentColor = TextDarkBtn,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                        ) {
+                            if (state.saving) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TextDarkBtn)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(stringResource(R.string.profile_save), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Button(
+                            onClick = viewModel::cancelEdit,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Surface2Dark,
+                                contentColor = Color.White,
+                            ),
+                            border = BorderStroke(1.dp, BorderLine),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                        ) {
+                            Text(stringResource(R.string.profile_cancel), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        }
+
+                        Spacer(Modifier.height(16.dp))
                     }
                 }
             }
@@ -1090,55 +835,56 @@ fun ProfileScreen(
 @Composable
 private fun EditLabeledField(
     label: String,
+    icon: ImageVector,
     value: String,
     maxLen: Int,
     singleLine: Boolean = true,
     placeholder: String = "",
-    prefix: String? = null,
     onValueChange: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Color(0xFFD4D4D8))
-            Text("${value.length} / $maxLen", color = TextMuted, fontSize = 12.sp)
-        }
+        Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
         Spacer(Modifier.height(6.dp))
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = Surface2Dark,
+            shape = RoundedCornerShape(22.dp),
+            color = SurfaceDark,
             border = BorderStroke(1.dp, BorderLine),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (singleLine) 46.dp else 90.dp),
+                .height(if (singleLine) 56.dp else 96.dp),
         ) {
             Row(
                 Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = if (singleLine) 0.dp else 10.dp),
+                    .padding(horizontal = 16.dp, vertical = if (singleLine) 0.dp else 12.dp),
                 verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (prefix != null) {
-                    Text(prefix, color = TextMuted, fontSize = 14.sp, modifier = Modifier.padding(end = 4.dp, top = if (singleLine) 0.dp else 2.dp))
-                }
+                Icon(icon, null, tint = TextMuted, modifier = Modifier.size(20.dp).padding(top = if (singleLine) 0.dp else 2.dp))
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty() && placeholder.isNotEmpty()) {
-                        Text(placeholder, color = TextMuted, fontSize = 14.sp)
+                        Text(placeholder, color = TextMuted, fontSize = 16.sp)
                     }
                     BasicTextField(
                         value = value,
                         onValueChange = { if (it.length <= maxLen) onValueChange(it) },
                         singleLine = singleLine,
-                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                         cursorBrush = SolidColor(Color.White),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         }
+        Text(
+            "${value.length}/$maxLen",
+            color = TextMuted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 8.dp, top = 4.dp),
+        )
     }
 }
 
@@ -1152,7 +898,7 @@ private fun IntegrationRow(
     onValueChange: (String) -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(20.dp),
         color = Surface2Dark,
         border = BorderStroke(1.dp, BorderLine),
         modifier = Modifier.fillMaxWidth(),
@@ -1162,20 +908,27 @@ private fun IntegrationRow(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(icon, null, tint = iconColor, modifier = Modifier.size(16.dp))
-            Text(title, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Color(0xFFD4D4D8), modifier = Modifier.width(72.dp))
-            Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) {
-                    Text(placeholder, color = TextMuted, fontSize = 13.sp)
+            Surface(shape = CircleShape, color = Color(0x14FFFFFF), modifier = Modifier.size(38.dp)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = iconColor, modifier = Modifier.size(18.dp))
                 }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
                     cursorBrush = SolidColor(Color.White),
+                    decorationBox = { inner ->
+                        if (value.isEmpty()) {
+                            Text(placeholder, color = TextMuted, fontSize = 13.sp)
+                        }
+                        inner()
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

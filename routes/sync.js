@@ -2,6 +2,8 @@ const { sendJson, parseBody, getAuthUser, PERSISTENT_DIR } = require('./utils.js
 const fs = require('fs');
 const path = require('path');
 
+const SHARED_STORAGE_FILE = path.join(PERSISTENT_DIR, 'shared_storage.json');
+
 // Per-user settings sync: the mobile app pushes/pulls its customization blob
 // (Пресеты, темы, свайпы, фоны…). Files live in PERSISTENT_DIR/userdata/<userId>.json.
 function userFile(userId) {
@@ -11,6 +13,40 @@ function userFile(userId) {
 }
 
 async function handleSyncRoutes(req, res, u) {
+  // --- SHARED CROSS-PLATFORM STORAGE (Electron <-> Tauri <-> Web) ---
+  if (u.pathname === '/api/sync/shared-storage' && req.method === 'GET') {
+    try {
+      if (fs.existsSync(SHARED_STORAGE_FILE)) {
+        const data = JSON.parse(fs.readFileSync(SHARED_STORAGE_FILE, 'utf8'));
+        sendJson(res, 200, { ok: true, data });
+        return true;
+      }
+    } catch (_) {}
+    sendJson(res, 200, { ok: true, data: {} });
+    return true;
+  }
+
+  if (u.pathname === '/api/sync/shared-storage' && req.method === 'POST') {
+    try {
+      const body = await parseBody(req);
+      if (body && typeof body === 'object') {
+        let existing = {};
+        try {
+          if (fs.existsSync(SHARED_STORAGE_FILE)) {
+            existing = JSON.parse(fs.readFileSync(SHARED_STORAGE_FILE, 'utf8'));
+          }
+        } catch (_) {}
+        const merged = { ...existing, ...body };
+        fs.writeFileSync(SHARED_STORAGE_FILE, JSON.stringify(merged, null, 2), 'utf8');
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+    } catch (e) {
+      sendJson(res, 500, { error: e.message });
+      return true;
+    }
+  }
+
   // --- SYNC GET: the user's saved settings blob ---
   if (u.pathname === '/api/sync/get' && req.method === 'GET') {
     const auth = getAuthUser(req);

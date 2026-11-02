@@ -31,7 +31,9 @@ object AppLocale {
         Locale.setDefault(locale)
         val config = Configuration(context.resources.configuration)
         config.setLocale(locale)
-        config.localeList = LocaleList(locale)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            config.setLocales(LocaleList(locale))
+        }
         return context.createConfigurationContext(config)
     }
 }

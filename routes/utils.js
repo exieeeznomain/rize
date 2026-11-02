@@ -1043,10 +1043,93 @@ async function getChartTracks(region = 'ru', limit = 30) {
 }
 
 const AUDIO_QUALITY_FORMATS = {
-  high: 'bestaudio[abr>=192]/bestaudio/best',
-  medium: 'bestaudio[abr<=192]/bestaudio/best',
-  low: 'worstaudio/bestaudio[abr<=96]/bestaudio/best',
+  high: 'bestaudio[acodec=opus]/bestaudio[ext=webm]/bestaudio[abr>=160]/bestaudio/best',
+  medium: 'bestaudio[acodec=opus][abr<=160]/bestaudio[ext=webm]/bestaudio[abr<=160]/bestaudio/best',
+  low: 'worstaudio/bestaudio[acodec=opus][abr<=96]/bestaudio[abr<=96]/bestaudio/best',
 };
+
+// --- Audius REST API Integration (Open 320 kbps streaming) ---
+const AUDIUS_APP_NAME = 'RIZE';
+const AUDIUS_API_BASE = 'https://api.audius.co';
+let currentAudioEngine = 'ytdlp'; // 'ytdlp' | 'audius'
+
+function getAudioEngine() {
+  return currentAudioEngine;
+}
+
+function setAudioEngine(engine) {
+  if (engine === 'audius' || engine === 'ytdlp') {
+    currentAudioEngine = engine;
+    networkConfig.audioEngine = engine;
+    try {
+      saveNetworkConfig(networkConfig);
+    } catch (_) {}
+  }
+  return currentAudioEngine;
+}
+
+async function searchAudiusTracks(query, limit = 20) {
+  if (!query || !query.trim()) return [];
+  try {
+    const url = `${AUDIUS_API_BASE}/v1/tracks/search?query=${encodeURIComponent(query.trim())}&app_name=${AUDIUS_APP_NAME}`;
+    const data = await httpGet(url, 4000);
+    if (data && Array.isArray(data.data)) {
+      return data.data.slice(0, limit).map(t => {
+        const rawId = t.id || t.track_id;
+        const artworkObj = t.artwork || {};
+        const artworkUrl = artworkObj['480x480'] || artworkObj['1000x1000'] || artworkObj['150x150'] || '';
+        return {
+          id: `audius_${rawId}`,
+          title: t.title || 'Untitled',
+          artist: (t.user && (t.user.name || t.user.handle)) || 'Audius Artist',
+          duration: t.duration || 0,
+          thumbnail: artworkUrl,
+          cover: artworkUrl,
+          platform: 'audius',
+          streamUrl: `${AUDIUS_API_BASE}/v1/tracks/${rawId}/stream?app_name=${AUDIUS_APP_NAME}`,
+          bitrate: 320,
+          codec: 'mp3',
+        };
+      });
+    }
+  } catch (e) {
+    console.error('[Audius] search error:', e.message);
+  }
+  return [];
+}
+
+async function resolveAudiusStreamUrl(trackIdOrQuery) {
+  if (!trackIdOrQuery) return null;
+  const raw = String(trackIdOrQuery).trim();
+  if (raw.startsWith('audius_')) {
+    const audiusId = raw.replace(/^audius_/, '').trim();
+    if (/^[a-zA-Z0-9]{5,12}$/.test(audiusId) || /^\d+$/.test(audiusId)) {
+      return `${AUDIUS_API_BASE}/v1/tracks/${encodeURIComponent(audiusId)}/stream?app_name=${AUDIUS_APP_NAME}`;
+    }
+    try {
+      const q = audiusId.replace(/[_-]/g, ' ');
+      const results = await searchAudiusTracks(q, 1);
+      if (results.length > 0 && results[0].streamUrl) {
+        return results[0].streamUrl;
+      }
+    } catch (_) {}
+    return null;
+  }
+  // Check if raw is a pure YouTube video ID without artist/title
+  if (/^[a-zA-Z0-9_-]{11}$/.test(raw) && !raw.includes(' ')) {
+    return null;
+  }
+  if (/^\d{3,10}$/.test(raw)) {
+    return `${AUDIUS_API_BASE}/v1/tracks/${raw}/stream?app_name=${AUDIUS_APP_NAME}`;
+  }
+  try {
+    const results = await searchAudiusTracks(raw, 1);
+    if (results.length > 0 && results[0].streamUrl) {
+      return results[0].streamUrl;
+    }
+  } catch (_) {}
+  return null;
+}
 
 async function fetchFastInnerTubeStreamUrl(videoId) {
   const clients = [
@@ -1074,7 +1157,13 @@ async function fetchFastInnerTubeStreamUrl(videoId) {
         const formats = resData.streamingData.adaptiveFormats;
         const audioFormats = formats.filter(f => f.mimeType && f.mimeType.startsWith('audio/') && f.url);
         if (audioFormats.length > 0) {
-          audioFormats.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+          // Strict priority for Opus codec (WebM/Ogg container, 128-160 kbps) for minimal latency & clean sound
+          audioFormats.sort((a, b) => {
+            const aOpus = a.mimeType && a.mimeType.toLowerCase().includes('opus') ? 1 : 0;
+            const bOpus = b.mimeType && b.mimeType.toLowerCase().includes('opus') ? 1 : 0;
+            if (aOpus !== bOpus) return bOpus - aOpus;
+            return (b.bitrate || 0) - (a.bitrate || 0);
+          });
           return audioFormats[0].url;
         }
       }
@@ -1196,6 +1285,29 @@ async function fetchStreamUrl(videoId) {
   }
 
   const resolvePromise = (async () => {
+    // Audius tracks (audius_<id>)
+    if (vid.startsWith('audius_')) {
+      const rawId = vid.replace(/^audius_/, '').trim();
+      if (/^[a-zA-Z0-9]{5,12}$/.test(rawId) || /^\d+$/.test(rawId)) {
+        const audiusStream = `${AUDIUS_API_BASE}/v1/tracks/${encodeURIComponent(rawId)}/stream?app_name=${AUDIUS_APP_NAME}`;
+        streamCache.set(cacheKey, { url: audiusStream, expires: Date.now() + STREAM_CACHE_TTL });
+        return audiusStream;
+      }
+      // If audius_ contains artist/title query (e.g. audius_bushido_zho), search YouTube
+      const cleanQ = rawId.replace(/[_-]/g, ' ');
+      try {
+        const ytTracks = await searchTracks(cleanQ, 1);
+        if (ytTracks.length > 0 && ytTracks[0].id) {
+          const ytStream = await fetchStreamUrl(ytTracks[0].id);
+          if (ytStream) {
+            streamCache.set(cacheKey, { url: ytStream, expires: Date.now() + STREAM_CACHE_TTL });
+            return ytStream;
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
     // SoundCloud tracks
     if (vid.startsWith('sc_')) {
       try {
@@ -1587,6 +1699,7 @@ async function serveStatic(reqPath, res) {
     res.writeHead(200, {
       'Content-Type':
         STATIC_MIME_TYPES[path.extname(fp).toLowerCase()] || 'application/octet-stream',
+      'Cache-Control': 'no-cache, must-revalidate',
     });
     res.end(content);
   } catch {
@@ -1639,8 +1752,16 @@ module.exports = {
   scSearch,
   scGetStreamUrl,
   scImportPlaylist,
+  // audius & audio engine
+  AUDIUS_APP_NAME,
+  AUDIUS_API_BASE,
+  searchAudiusTracks,
+  resolveAudiusStreamUrl,
+  getAudioEngine,
+  setAudioEngine,
   // static UI
   serveStatic,
+  STATIC_MIME_TYPES,
 };
 
 // Pre-warm resolver daemon on server startup for fast instant playback

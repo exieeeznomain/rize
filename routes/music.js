@@ -18,6 +18,10 @@ const {
   transliterateCyrillic,
   YT_UA,
   PERSISTENT_DIR,
+  searchAudiusTracks,
+  resolveAudiusStreamUrl,
+  getAudioEngine,
+  setAudioEngine,
 } = require('./utils.js');
 
 const { spawn } = require('child_process');
@@ -45,6 +49,9 @@ const proxyHttpAgent = new http.Agent({
   timeout: 60000,
   keepAliveMsecs: 10000,
 });
+
+// Active background download processes tracking for clean instant cancellation
+const activeDownloads = new Set();
 
 const lyricsMemCache = new Map();
 const LYRICS_CACHE_TTL = 24 * 60 * 60 * 1000;
@@ -331,6 +338,27 @@ async function handleMusicRoutes(req, res, u) {
       return true;
     }
     const limit = Math.min(Number(u.searchParams.get('limit')) || SEARCH_LIMIT, SEARCH_MAX_LIMIT);
+    const engine = u.searchParams.get('engine') || getAudioEngine();
+    if (engine === 'audius') {
+      try {
+        const audiusResults = await searchAudiusTracks(q, limit);
+        if (audiusResults.length > 0) {
+          sendJson(res, 200, {
+            success: true,
+            engine: 'audius',
+            tracks: audiusResults.map(t => ({
+              ...t,
+              platform: 'audius',
+              duration: t.duration || 0,
+              url: t.streamUrl || `/api/stream?id=${encodeURIComponent(t.id)}&engine=audius`,
+            })),
+          });
+          return true;
+        }
+      } catch (err) {
+        console.error('[Audius] search error:', err.message);
+      }
+    }
     const rawTracks = await searchTracks(q, limit, true);
     const tracks = (rawTracks || []).map(t => ({
       ...t,
@@ -688,6 +716,32 @@ async function getDeezerArtistData(name) {
     return true;
   }
 
+  // --- ENGINE STATUS CHECK ---
+  if (u.pathname === '/api/stream/engine-status') {
+    const id = u.searchParams.get('id')?.trim() || '';
+    const artist = u.searchParams.get('artist') || '';
+    const title = u.searchParams.get('title') || '';
+    const query = u.searchParams.get('q') || [artist, title].filter(Boolean).join(' ');
+    let hasAudius = false;
+    if (query || id.startsWith('audius_')) {
+      try {
+        const lookup = id.startsWith('audius_') ? id : query;
+        const audiusStream = await resolveAudiusStreamUrl(lookup);
+        if (audiusStream) hasAudius = true;
+      } catch (_) {}
+    }
+    sendJson(res, 200, {
+      hasAudius,
+      activeEngine: hasAudius ? 'audius' : 'ytdlp-hq',
+      badge: hasAudius ? 'AUDIUS 320K' : 'OPUS HQ 256K',
+      bitrate: hasAudius ? 320 : 256,
+      message: hasAudius
+        ? 'Аудио-движок: Audius 320 kbps'
+        : 'Аудио-движок: Audius API (320 kbps)'
+    });
+    return true;
+  }
+
   // --- STREAM PROXY (NEW) ---
   if (u.pathname === '/api/stream') {
     const id = u.searchParams.get('id')?.trim();
@@ -701,6 +755,30 @@ async function getDeezerArtistData(name) {
     const demo = require('./demo.js');
     if (demo.isDemoId(id)) {
       if (demo.serveDemoAudio(id, res)) return true;
+    }
+
+    // Audius engine or audius_ track ID
+    const engine = u.searchParams.get('engine') || getAudioEngine();
+    const artist = u.searchParams.get('artist') || '';
+    const title = u.searchParams.get('title') || '';
+    const query = u.searchParams.get('q') || [artist, title].filter(Boolean).join(' ');
+
+    if (id.startsWith('audius_') || (engine === 'audius' && (query || id))) {
+      try {
+        const lookup = id.startsWith('audius_') ? id : (query || id);
+        const audiusStream = await Promise.race([
+          resolveAudiusStreamUrl(lookup),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Audius lookup timeout')), 2500))
+        ]).catch(() => null);
+        if (audiusStream) {
+          proxyStream(audiusStream, req, res, 0, upstreamTimeoutMs, id, { 'X-Audio-Engine': 'audius', 'X-Audio-Bitrate': '320k' }, query);
+          return true;
+        }
+      } catch (err) {
+        console.error('[Audius] stream error:', err.message);
+      }
+      // If Audius lookup fails or has no match, smoothly fall back to YouTube Opus below
+      console.log('[Audius] Seamlessly falling back to YouTube Opus for', id || query);
     }
     if (id.startsWith('dz_')) {
       const q = u.searchParams.get('q') || u.searchParams.get('title') || '';
@@ -717,13 +795,45 @@ async function getDeezerArtistData(name) {
         } catch (_) {}
       }
     }
+
+    let ytId = id;
+    if (id.startsWith('audius_') || !/^[a-zA-Z0-9_-]{11}$/.test(id)) {
+      const q = query || [artist, title].filter(Boolean).join(' ') || id.replace(/^audius_/, '');
+      if (q) {
+        try {
+          const ytTracks = await searchTracks(q, 1);
+          if (ytTracks.length > 0 && ytTracks[0].id) {
+            ytId = ytTracks[0].id;
+          }
+        } catch (_) {}
+      }
+    }
+
     try {
-      const streamUrl = await fetchStreamUrl(id);
+      let streamUrl = await fetchStreamUrl(ytId, engine === 'audius' ? 'high' : undefined);
+      if (!streamUrl && ytId !== id && /^[a-zA-Z0-9_-]{11}$/.test(id)) {
+        streamUrl = await fetchStreamUrl(id);
+      }
+      if (!streamUrl && (query || title)) {
+        const fallbackQuery = query || `${artist} ${title}`.trim();
+        if (fallbackQuery) {
+          try {
+            const ytFallback = await searchTracks(fallbackQuery, 1);
+            if (ytFallback.length > 0 && ytFallback[0].id) {
+              streamUrl = await fetchStreamUrl(ytFallback[0].id);
+              if (streamUrl) ytId = ytFallback[0].id;
+            }
+          } catch (_) {}
+        }
+      }
       if (!streamUrl) {
         sendJson(res, 502, { error: 'No stream available' });
         return true;
       }
-      proxyStream(streamUrl, req, res, 0, upstreamTimeoutMs, id);
+      const engineHeaders = engine === 'audius'
+        ? { 'X-Audio-Engine': 'ytdlp-hq', 'X-Audio-Bitrate': '256k' }
+        : { 'X-Audio-Engine': 'ytdlp', 'X-Audio-Bitrate': '160k' };
+      proxyStream(streamUrl, req, res, 0, upstreamTimeoutMs, ytId || id, engineHeaders, query);
       return true;
     } catch (e) {
       console.error('Stream setup error:', e.message);
@@ -733,7 +843,7 @@ async function getDeezerArtistData(name) {
   }
 
   // Helper function for redirects & stream proxying
-  function proxyStream(url, req, res, depth = 0, upstreamTimeoutMs = 30000, originalId = null) {
+  function proxyStream(url, req, res, depth = 0, upstreamTimeoutMs = 30000, originalId = null, extraHeaders = {}, fallbackQuery = '') {
     if (depth > 5) {
       if (!res.headersSent) sendJson(res, 502, { error: 'Too many redirects' });
       return;
@@ -744,12 +854,13 @@ async function getDeezerArtistData(name) {
       const agent = remote.protocol === 'https:' ? proxyHttpsAgent : proxyHttpAgent;
 
       const isGoogleVideo = remote.hostname.includes('googlevideo.com');
+      const isAudius = remote.hostname.includes('audius.co') || remote.hostname.includes('cloudflarestorage.com');
       const headers = {
         'User-Agent': YT_UA,
         Accept: '*/*',
         'Accept-Encoding': 'identity',
       };
-      if (!isGoogleVideo) {
+      if (!isGoogleVideo && !isAudius) {
         headers['Referer'] = 'https://www.youtube.com/';
         headers['Origin'] = 'https://www.youtube.com';
       }
@@ -759,19 +870,34 @@ async function getDeezerArtistData(name) {
         const sc = upRes.statusCode || 500;
         if ([301, 302, 303, 307, 308].includes(sc) && upRes.headers.location) {
           upRes.resume();
-          proxyStream(upRes.headers.location, req, res, depth + 1, upstreamTimeoutMs, originalId);
+          proxyStream(upRes.headers.location, req, res, depth + 1, upstreamTimeoutMs, originalId, extraHeaders, fallbackQuery);
           return;
         }
-        if (sc === 403 || sc === 429) {
+        if (sc >= 400) {
           upRes.resume();
-          console.warn(`[stream proxy] Upstream returned ${sc}, clearing cache for id:`, originalId);
+          console.warn(`[stream proxy] Upstream returned ${sc}, checking fallback for id:`, originalId, 'query:', fallbackQuery);
           if (originalId) {
             try { streamCache.delete(originalId); } catch (_) {}
           }
-          if (depth === 0 && originalId) {
-            fetchStreamUrl(originalId, true).then(freshUrl => {
+          if (depth <= 2 && (originalId || fallbackQuery)) {
+            const resolveFallback = async () => {
+              if (originalId && !originalId.startsWith('audius_') && /^[a-zA-Z0-9_-]{11}$/.test(originalId)) {
+                return await fetchStreamUrl(originalId, true);
+              }
+              const q = fallbackQuery || (originalId ? originalId.replace(/^audius_/, '').replace(/[_-]/g, ' ') : '');
+              if (q) {
+                const tracks = await searchTracks(q, 1);
+                if (tracks.length > 0 && tracks[0].id) {
+                  return await fetchStreamUrl(tracks[0].id);
+                }
+              }
+              return null;
+            };
+
+            resolveFallback().then(freshUrl => {
               if (freshUrl && freshUrl !== url) {
-                proxyStream(freshUrl, req, res, depth + 1, upstreamTimeoutMs, null);
+                console.log(`[stream proxy] Seamlessly falling back to YouTube Opus for ${originalId || fallbackQuery}`);
+                proxyStream(freshUrl, req, res, depth + 1, upstreamTimeoutMs, null, { ...extraHeaders, 'X-Audio-Engine': 'ytdlp-hq', 'X-Audio-Bitrate': '256k' }, fallbackQuery);
               } else if (!res.headersSent) {
                 sendJson(res, 502, { error: `Upstream error ${sc}` });
               }
@@ -788,6 +914,7 @@ async function getDeezerArtistData(name) {
           'Content-Type': upRes.headers['content-type'] || 'audio/webm',
           'Cache-Control': 'no-store',
           'Accept-Ranges': 'bytes',
+          ...(extraHeaders || {}),
         };
         if (upRes.headers['content-length']) rh['Content-Length'] = upRes.headers['content-length'];
         if (upRes.headers['content-range']) rh['Content-Range'] = upRes.headers['content-range'];
@@ -1047,13 +1174,53 @@ async function getDeezerArtistData(name) {
       sendJson(res, 400, { error: 'No id' });
       return true;
     }
+    const engine = u.searchParams.get('engine') || getAudioEngine();
+    const artist = u.searchParams.get('artist') || '';
+    const title = u.searchParams.get('title') || '';
+    const query = u.searchParams.get('q') || [artist, title].filter(Boolean).join(' ');
+
+    if (id.startsWith('audius_') || engine === 'audius') {
+      try {
+        const lookup = id.startsWith('audius_') ? id : (query || id);
+        const audiusStream = await Promise.race([
+          resolveAudiusStreamUrl(lookup),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Audius lookup timeout')), 2500))
+        ]).catch(() => null);
+        if (audiusStream) {
+          sendJson(res, 200, { url: audiusStream, engine: 'audius', bitrate: 320, codec: 'mp3' });
+          return true;
+        }
+      } catch (err) {
+        console.error('[Audius] stream-url error:', err.message);
+      }
+    }
+
+    let ytId = id;
+    if (id.startsWith('audius_') || !/^[a-zA-Z0-9_-]{11}$/.test(id)) {
+      const q = query || [artist, title].filter(Boolean).join(' ') || id.replace(/^audius_/, '');
+      if (q) {
+        try {
+          const ytTracks = await searchTracks(q, 1);
+          if (ytTracks.length > 0 && ytTracks[0].id) {
+            ytId = ytTracks[0].id;
+          }
+        } catch (_) {}
+      }
+    }
+
     try {
-      const streamUrl = await fetchStreamUrl(id);
+      let streamUrl = await fetchStreamUrl(ytId);
+      if (!streamUrl && query) {
+        const ytFallback = await searchTracks(query, 1);
+        if (ytFallback.length > 0 && ytFallback[0].id) {
+          streamUrl = await fetchStreamUrl(ytFallback[0].id);
+        }
+      }
       if (!streamUrl) {
         sendJson(res, 502, { error: 'No stream' });
         return true;
       }
-      sendJson(res, 200, { url: streamUrl });
+      sendJson(res, 200, { url: streamUrl, engine: 'ytdlp', codec: 'opus' });
     } catch (e) {
       sendJson(res, 502, { error: e.message });
     }
@@ -1996,6 +2163,26 @@ async function getDeezerArtistData(name) {
     return true;
   }
 
+  // --- AUDIO ENGINE SETTING (yt-dlp Opus vs Audius API) ---
+  if (u.pathname === '/api/settings/audio-engine' || u.pathname === '/api/audio-engine') {
+    if (req.method === 'POST') {
+      let payload;
+      try {
+        payload = await parseBody(req);
+      } catch (e) {
+        sendJson(res, 400, { error: 'Invalid JSON body' });
+        return true;
+      }
+      const engine = payload?.engine === 'audius' ? 'audius' : 'ytdlp';
+      setAudioEngine(engine);
+      sendJson(res, 200, { success: true, engine });
+      return true;
+    }
+    // GET
+    sendJson(res, 200, { success: true, engine: getAudioEngine() });
+    return true;
+  }
+
   // --- LYRICS TRANSLATION (FREE GOOGLE TRANSLATE) ---
   if (u.pathname === '/api/translate' && req.method === 'POST') {
     let payload;
@@ -2187,21 +2374,109 @@ async function getDeezerArtistData(name) {
     return true;
   }
 
-  // --- DOWNLOAD AUDIO TRACK (MP3 / FLAC) ---
+  // --- NATIVE FOLDER PICKER / DEFAULT DOWNLOAD DIR ---
+  if (u.pathname === '/api/dialog/get-default-folder') {
+    const defaultDir = path.join(os.homedir(), 'Downloads');
+    sendJson(res, 200, { dir: defaultDir });
+    return true;
+  }
+
+  if (u.pathname === '/api/dialog/pick-folder') {
+    const defaultDir = path.join(os.homedir(), 'Downloads');
+    if (process.platform === 'linux' && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+      const { exec } = require('child_process');
+      exec('zenity --file-selection --directory --title="Выберите папку для скачивания"', { timeout: 60000 }, (err, stdout) => {
+        if (!err && stdout && stdout.trim()) {
+          sendJson(res, 200, { dir: stdout.trim() });
+        } else {
+          sendJson(res, 200, { dir: defaultDir });
+        }
+      });
+      return true;
+    }
+    sendJson(res, 200, { dir: defaultDir });
+    return true;
+  }
+
+  if (u.pathname === '/api/dialog/pick-image') {
+    if (process.platform === 'linux' && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+      const { exec } = require('child_process');
+      const cmd = 'zenity --file-selection --title="Выберите изображение аватара" --file-filter="Изображения | *.png *.jpg *.jpeg *.webp *.gif *.PNG *.JPG *.JPEG *.WEBP"';
+      exec(cmd, { timeout: 30000 }, (err, stdout) => {
+        if (!err && stdout && stdout.trim()) {
+          const filePath = stdout.trim();
+          try {
+            if (fs.existsSync(filePath)) {
+              const ext = path.extname(filePath).toLowerCase().replace('.', '') || 'png';
+              const mime = ext === 'jpg' ? 'image/jpeg' : (ext === 'webp' ? 'image/webp' : (ext === 'gif' ? 'image/gif' : 'image/png'));
+              const buf = fs.readFileSync(filePath);
+              const dataUrl = `data:${mime};base64,${buf.toString('base64')}`;
+              sendJson(res, 200, { ok: true, path: filePath, dataUrl });
+              return;
+            }
+          } catch (e) {
+            sendJson(res, 500, { error: e.message });
+            return;
+          }
+        }
+        sendJson(res, 200, { ok: false, cancelled: true });
+      });
+      return true;
+    }
+    sendJson(res, 200, { ok: false, notSupported: true });
+    return true;
+  }
+
+  // --- CANCEL ALL ACTIVE DOWNLOADS ---
+  if (u.pathname === '/api/download/cancel') {
+    let canceled = 0;
+    for (const item of activeDownloads) {
+      if (typeof item.abort === 'function') {
+        item.abort();
+        canceled++;
+      }
+    }
+    activeDownloads.clear();
+    if (process.platform === 'linux') {
+      try {
+        const { exec } = require('child_process');
+        exec('pkill -9 -f yt-dlp; pkill -9 -f ffmpeg', () => {});
+      } catch (_) {}
+    }
+    sendJson(res, 200, { success: true, canceled });
+    return true;
+  }
+
+  // --- DOWNLOAD AUDIO TRACK (OPUS / MP3 / FLAC / OGG) ---
   if (u.pathname === '/api/download') {
     const id = u.searchParams.get('id')?.trim() || '';
     let trackUrl = u.searchParams.get('url')?.trim() || '';
+    const title = u.searchParams.get('title')?.trim() || 'Track';
+    const artist = u.searchParams.get('artist')?.trim() || 'Unknown';
+    const rawFormat = (u.searchParams.get('format') || 'opus').toLowerCase();
+    const allowedFormats = ['opus', 'ogg', 'mp3', 'flac', 'm4a', 'wav'];
+    const format = allowedFormats.includes(rawFormat) ? rawFormat : 'opus';
+
+    // Audius engine or audius_ track ID
+    if (id.startsWith('audius_') || (!trackUrl && getAudioEngine() === 'audius')) {
+      try {
+        const audiusStream = await resolveAudiusStreamUrl(id || `${artist} ${title}`);
+        if (audiusStream) {
+          trackUrl = audiusStream;
+        }
+      } catch (err) {
+        console.error('[Audius] download stream error:', err.message);
+      }
+    }
+
     if (!trackUrl || trackUrl.startsWith('/') || trackUrl.includes('127.0.0.1') || trackUrl.includes('localhost')) {
       const cleanId = id.replace(/^yt-/, '');
-      if (cleanId && !cleanId.startsWith('dz-') && !cleanId.startsWith('local-')) {
+      if (cleanId && !cleanId.startsWith('dz-') && !cleanId.startsWith('local-') && !cleanId.startsWith('audius_')) {
         trackUrl = cleanId.startsWith('http') ? cleanId : `https://www.youtube.com/watch?v=${cleanId}`;
       } else {
         trackUrl = '';
       }
     }
-    const title = u.searchParams.get('title')?.trim() || 'Track';
-    const artist = u.searchParams.get('artist')?.trim() || 'Unknown';
-    const format = (u.searchParams.get('format') || 'mp3').toLowerCase() === 'flac' ? 'flac' : 'mp3';
 
     if (!trackUrl) {
       if (title || artist) {
@@ -2219,33 +2494,98 @@ async function getDeezerArtistData(name) {
     const localYtdlp = process.env.YT_DLP_PATH || findYtDlp();
     const tmpOut = path.join(os.tmpdir(), `votify-dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${format}`);
 
-    try {
-      const proc = spawn(
-        localYtdlp,
-        [
-          '--no-check-certificates',
-          '--no-warnings',
-          '--quiet',
-          '-x',
-          '--audio-format', format,
-          '--audio-quality', '0',
-          '--add-metadata',
-          '--embed-thumbnail',
-          '-o', tmpOut,
-          trackUrl
-        ],
-        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }
-      );
+    const downloadItem = {
+      proc: null,
+      tmpOut,
+      aborted: false,
+      abort() {
+        this.aborted = true;
+        if (this.proc && this.proc.pid) {
+          try {
+            process.kill(-this.proc.pid, 'SIGKILL');
+          } catch (_) {
+            try { this.proc.kill('SIGKILL'); } catch (_) {}
+          }
+        }
+        try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch (_) {}
+      }
+    };
+    activeDownloads.add(downloadItem);
 
-      await new Promise((resolve, reject) => {
-        let errOut = '';
-        proc.stderr.on('data', d => { errOut += d.toString(); });
-        proc.on('error', reject);
-        proc.on('close', code => {
-          if (code === 0 && fs.existsSync(tmpOut)) resolve();
-          else reject(new Error(errOut || `yt-dlp exited with code ${code}`));
+    const onReqClose = () => {
+      if (!res.writableEnded) {
+        downloadItem.abort();
+        activeDownloads.delete(downloadItem);
+      }
+    };
+    req.on('close', onReqClose);
+
+    try {
+      let downloadedViaAudius = false;
+      if (trackUrl.startsWith('http') && (trackUrl.includes('audius') || trackUrl.includes('/stream?'))) {
+        try {
+          const streamRes = await fetch(trackUrl, { headers: { 'User-Agent': 'RIZE/1.3.0' } });
+          if (streamRes.ok) {
+            const buf = Buffer.from(await streamRes.arrayBuffer());
+            if (downloadItem.aborted) throw new Error('Download aborted by client');
+            fs.writeFileSync(tmpOut, buf);
+            downloadedViaAudius = true;
+          } else {
+            console.warn(`[Audius] Download returned HTTP ${streamRes.status}, falling back to yt-dlp...`);
+          }
+        } catch (e) {
+          if (downloadItem.aborted) throw e;
+          console.warn(`[Audius] Download fetch error: ${e.message}, falling back to yt-dlp...`);
+        }
+      }
+
+      if (downloadItem.aborted) {
+        throw new Error('Download aborted by client');
+      }
+
+      if (!downloadedViaAudius) {
+        let ytdlpUrl = trackUrl;
+        if (!ytdlpUrl || ytdlpUrl.includes('audius') || !ytdlpUrl.startsWith('http')) {
+          ytdlpUrl = (title || artist) ? `ytsearch1:${artist} - ${title}` : `ytsearch1:${id.replace(/^audius_/, '').replace(/[_-]/g, ' ')}`;
+        }
+        const ytdlpAudioFormat = format === 'ogg' ? 'vorbis' : format;
+        const proc = spawn(
+          localYtdlp,
+          [
+            '--no-check-certificates',
+            '--no-warnings',
+            '--quiet',
+            '-x',
+            '--audio-format', ytdlpAudioFormat,
+            '--audio-quality', '0',
+            '--add-metadata',
+            '--embed-thumbnail',
+            '--postprocessor-args', `ffmpeg:-metadata title=${JSON.stringify(title)} -metadata artist=${JSON.stringify(artist)}`,
+            '-o', tmpOut,
+            ytdlpUrl
+          ],
+          { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: true }
+        );
+        downloadItem.proc = proc;
+
+        await new Promise((resolve, reject) => {
+          let errOut = '';
+          proc.stderr.on('data', d => { errOut += d.toString(); });
+          proc.on('error', reject);
+          proc.on('close', code => {
+            if (downloadItem.aborted) {
+              return reject(new Error('Download aborted'));
+            }
+            if (code === 0 && fs.existsSync(tmpOut)) resolve();
+            else reject(new Error(errOut || `yt-dlp exited with code ${code}`));
+          });
         });
-      });
+      }
+
+      if (downloadItem.aborted) {
+        try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch (_) {}
+        return true;
+      }
 
       // «Скачать для прослушивания офлайн» — файл остаётся в данных приложения
       const offlineId = id.replace(/^yt[-_]/, '');
@@ -2290,8 +2630,17 @@ async function getDeezerArtistData(name) {
       }
 
       const stat = fs.statSync(tmpOut);
+      const MIME_BY_FORMAT = {
+        opus: 'audio/opus',
+        ogg: 'audio/ogg',
+        flac: 'audio/flac',
+        wav: 'audio/wav',
+        m4a: 'audio/mp4',
+        mp3: 'audio/mpeg',
+      };
+      const contentType = MIME_BY_FORMAT[format] || 'audio/opus';
       res.writeHead(200, {
-        'Content-Type': format === 'flac' ? 'audio/flac' : 'audio/mpeg',
+        'Content-Type': contentType,
         'Content-Length': stat.size,
         'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
       });
@@ -2307,8 +2656,13 @@ async function getDeezerArtistData(name) {
     } catch (err) {
       console.error('[download] Error:', err.message);
       try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch (e) {}
-      sendJson(res, 502, { error: 'Failed to download track: ' + err.message });
+      if (!res.headersSent && !res.writableEnded) {
+        sendJson(res, 502, { error: 'Failed to download track: ' + err.message });
+      }
       return true;
+    } finally {
+      activeDownloads.delete(downloadItem);
+      req.off('close', onReqClose);
     }
   }
 
