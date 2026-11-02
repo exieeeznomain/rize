@@ -47,9 +47,51 @@ class PlaybackService : MediaSessionService() {
         val resolvingFactory = ResolvingDataSource.Factory(baseFactory) { dataSpec ->
             resolveVotifyUri(dataSpec)
         }
+        val defaultFactory = DefaultMediaSourceFactory(this)
+            .setDataSourceFactory(resolvingFactory)
+
+        val mediaSourceFactory = object : androidx.media3.exoplayer.source.MediaSource.Factory {
+            override fun setDrmSessionManagerProvider(drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider) = apply {
+                defaultFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
+            }
+
+            override fun setLoadErrorHandlingPolicy(loadErrorHandlingPolicy: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy) = apply {
+                defaultFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+            }
+
+            override fun getSupportedTypes(): IntArray = defaultFactory.supportedTypes
+
+            override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
+                val uri = mediaItem.localConfiguration?.uri
+                if (uri != null && uri.scheme == "votify") {
+                    val trackId = Uri.decode(uri.pathSegments.firstOrNull().orEmpty())
+                    if (trackId.isNotEmpty()) {
+                        val resolvedUrl = runCatching {
+                            VotifyApp.instance.music.resolveStreamUrlSync(trackId)
+                        }.getOrNull()
+
+                        if (!resolvedUrl.isNullOrBlank()) {
+                            val isHls = resolvedUrl.contains(".m3u8") ||
+                                    resolvedUrl.contains("/hls") ||
+                                    trackId.startsWith("sc_") ||
+                                    trackId.contains("soundcloud.com")
+
+                            val builder = mediaItem.buildUpon()
+                                .setUri(Uri.parse(resolvedUrl))
+
+                            if (isHls) {
+                                builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                            }
+                            return defaultFactory.createMediaSource(builder.build())
+                        }
+                    }
+                }
+                return defaultFactory.createMediaSource(mediaItem)
+            }
+        }
 
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

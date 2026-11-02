@@ -16,6 +16,7 @@ import app.votify.mobile.data.Track
 import com.google.common.util.concurrent.MoreExecutors
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.media3.common.PlaybackParameters
@@ -573,7 +574,9 @@ class PlayerController(
         val uriStr = rawUri.toString().lowercase()
         val titleStr = t.title.lowercase()
         val idStr = t.id.lowercase()
-        if (uriStr.endsWith(".flac") || titleStr.endsWith(".flac") || idStr.contains(".flac")) {
+        if (idStr.startsWith("sc_") || idStr.contains("soundcloud.com") || uriStr.contains("soundcloud.com")) {
+            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        } else if (uriStr.endsWith(".flac") || titleStr.endsWith(".flac") || idStr.contains(".flac")) {
             builder.setMimeType(MimeTypes.AUDIO_FLAC)
         } else if (uriStr.endsWith(".mp3") || titleStr.endsWith(".mp3") || idStr.contains(".mp3")) {
             builder.setMimeType(MimeTypes.AUDIO_MPEG)
@@ -583,6 +586,19 @@ class PlayerController(
             builder.setMimeType(MimeTypes.AUDIO_AAC)
         } else if (uriStr.endsWith(".ogg") || uriStr.endsWith(".opus") || idStr.contains(".ogg")) {
             builder.setMimeType(MimeTypes.AUDIO_OGG)
+        }
+
+        if (t.cover.isBlank()) {
+            scope.launch(Dispatchers.IO) {
+                val cover = app.votify.mobile.data.EmbeddedMusicSource.fetchCoverFallback(t.artist, t.title)
+                if (cover.isNotBlank()) {
+                    runCatching {
+                        app.votify.mobile.VotifyApp.instance.database.tracks().upsert(
+                            app.votify.mobile.data.local.TrackEntity.from(t.copy(cover = cover))
+                        )
+                    }
+                }
+            }
         }
 
         return builder.build()

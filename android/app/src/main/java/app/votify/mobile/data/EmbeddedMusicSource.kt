@@ -1257,6 +1257,20 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         }
     }
 
+    /** Fallback cover search via iTunes API (clean 600x600 cover for releases without artwork on SoundCloud). */
+    fun fetchCoverFallback(artist: String, title: String): String {
+        val q = if (artist.isNotBlank() && artist != "Unknown") "$artist $title" else title
+        if (q.isBlank()) return ""
+        return runCatching {
+            val encoded = encode(q)
+            val jsonStr = httpGetString("https://itunes.apple.com/search?term=$encoded&entity=song&limit=1") ?: return@runCatching ""
+            val root = json.parseToJsonElement(jsonStr).jsonObject
+            val results = root["results"]?.jsonArray
+            val first = results?.firstOrNull()?.jsonObject
+            first?.get("artworkUrl100")?.jsonPrimitive?.contentOrNull?.replace("100x100bb", "600x600bb") ?: ""
+        }.getOrDefault("")
+    }
+
     private fun resolveUrlRedirects(rawUrl: String): String {
         var currentUrl = rawUrl.trim()
         if (!currentUrl.startsWith("http://") && !currentUrl.startsWith("https://")) {
@@ -1370,7 +1384,12 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                 val permalink = obj["permalink_url"]?.jsonPrimitive?.contentOrNull
                 val tTitle = obj["title"]?.jsonPrimitive?.contentOrNull ?: continue
                 val artist = obj["user"]?.jsonObject?.get("username")?.jsonPrimitive?.contentOrNull ?: "Unknown"
-                val artwork = obj["artwork_url"]?.jsonPrimitive?.contentOrNull?.replace("-large", "-t500x500") ?: ""
+                val rawArt = obj["artwork_url"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["user"]?.jsonObject?.get("avatar_url")?.jsonPrimitive?.contentOrNull
+                var artwork = rawArt?.replace("-large", "-t500x500")?.replace("-badge", "-t500x500") ?: ""
+                if (artwork.isBlank() || artwork.contains("default_avatar")) {
+                    artwork = fetchCoverFallback(artist, tTitle)
+                }
                 val duration = ((obj["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L) / 1000L).toInt()
                 val id = permalink ?: "sc_$idLong"
                 tracksList.add(
@@ -1388,7 +1407,12 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             val permalink = root["permalink_url"]?.jsonPrimitive?.contentOrNull
             val tTitle = root["title"]?.jsonPrimitive?.contentOrNull ?: "Unknown Track"
             val artist = root["user"]?.jsonObject?.get("username")?.jsonPrimitive?.contentOrNull ?: "Unknown"
-            val artwork = root["artwork_url"]?.jsonPrimitive?.contentOrNull?.replace("-large", "-t500x500") ?: ""
+            val rawArt = root["artwork_url"]?.jsonPrimitive?.contentOrNull
+                ?: root["user"]?.jsonObject?.get("avatar_url")?.jsonPrimitive?.contentOrNull
+            var artwork = rawArt?.replace("-large", "-t500x500")?.replace("-badge", "-t500x500") ?: ""
+            if (artwork.isBlank() || artwork.contains("default_avatar")) {
+                artwork = fetchCoverFallback(artist, tTitle)
+            }
             val duration = ((root["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L) / 1000L).toInt()
             val id = permalink ?: root["id"]?.jsonPrimitive?.contentOrNull?.let { "sc_$it" } ?: cleanUrl
             tracksList.add(
