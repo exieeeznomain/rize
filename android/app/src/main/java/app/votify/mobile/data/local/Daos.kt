@@ -22,6 +22,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun byId(id: String): TrackEntity?
 
+    @Query("SELECT * FROM tracks WHERE id = :id")
+    fun byIdSync(id: String): TrackEntity?
+
     /** Tracks referenced by favorites or playlists — the sync export set. */
     @Query(
         """SELECT * FROM tracks

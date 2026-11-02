@@ -109,8 +109,9 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.2")
     implementation("dev.chrisbanes.haze:haze:0.7.3")
 
-    // Media playback (ExoPlayer + background session)
+    // Media playback (ExoPlayer + background session + HLS support for SoundCloud streams)
     implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
 
     // Network

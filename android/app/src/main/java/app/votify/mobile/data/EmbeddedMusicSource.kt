@@ -96,7 +96,7 @@ object EmbeddedMusicSource {
 
     /** Import caps: no intros in playlists, and never fetch more than this many items. */
     private const val MIN_IMPORT_SECONDS = 15L
-    private const val MAX_IMPORT_ITEMS = 500
+    private const val MAX_IMPORT_ITEMS = 1000
 
     private val streamCache = ConcurrentHashMap<String, CachedUrl>()
     private val deezerToYtCache = ConcurrentHashMap<String, String>()
@@ -562,7 +562,13 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         dir.mkdirs()
         val target = java.io.File(dir, downloadName(trackId) + ".audio")
         if (target.exists() && target.length() > 0) return target
-        val url = stripRangeParam(resolveAudioUrl(trackId, quality))
+        val resolved = resolveAudioUrl(trackId, quality)
+        val audioUrl = if (resolved.contains(".m3u8") || resolved.contains("stream/hls")) {
+            resolveTrackViaYoutubeFallback(trackId, quality) ?: resolved
+        } else {
+            resolved
+        }
+        val url = stripRangeParam(audioUrl)
         val tmp = java.io.File(dir, downloadName(trackId) + ".tmp")
         try {
             downloadInChunks(url, tmp, onProgress)
@@ -793,9 +799,16 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
         if (trackId.startsWith("sc_")) {
             val scStream = resolveSoundcloudStreamDirect(trackId.removePrefix("sc_"))
-                ?: throw IOException("Не удалось получить аудиопоток SoundCloud")
-            streamCache[cacheKey] = CachedUrl(scStream, System.currentTimeMillis())
-            return scStream
+            if (scStream != null) {
+                streamCache[cacheKey] = CachedUrl(scStream, System.currentTimeMillis())
+                return scStream
+            }
+            val fallbackStream = resolveTrackViaYoutubeFallback(trackId, quality)
+            if (fallbackStream != null) {
+                streamCache[cacheKey] = CachedUrl(fallbackStream, System.currentTimeMillis())
+                return fallbackStream
+            }
+            throw IOException("Не удалось получить аудиопоток SoundCloud")
         }
 
         if (trackId.startsWith("dz_")) {
@@ -823,6 +836,11 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             if (scStream != null) {
                 streamCache[cacheKey] = CachedUrl(scStream, System.currentTimeMillis())
                 return scStream
+            }
+            val fallbackStream = resolveTrackViaYoutubeFallback(trackId, quality)
+            if (fallbackStream != null) {
+                streamCache[cacheKey] = CachedUrl(fallbackStream, System.currentTimeMillis())
+                return fallbackStream
             }
         }
 
@@ -873,6 +891,75 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             return meta.previewUrl
         }
 
+        return null
+    }
+
+    /**
+     * Resolves any track (SoundCloud, custom) via YouTube / YouTube Music search fallback
+     * when the original source is geo-blocked, unavailable, or restricted.
+     */
+    private fun resolveTrackViaYoutubeFallback(trackId: String, quality: AudioQuality): String? {
+        val cachedYt = deezerToYtCache[trackId]
+        if (cachedYt != null) {
+            val ytStream = runCatching {
+                val pageUrl = "https://www.youtube.com/watch?v=$cachedYt"
+                val info = StreamInfo.getInfo(NewPipe.getServiceByUrl(pageUrl), pageUrl)
+                pickAudioStream(info.audioStreams, quality)?.getContent()
+            }.getOrNull()
+            if (ytStream != null) return ytStream
+        }
+
+        // 1. Look up track metadata from the local database
+        var title: String? = null
+        var artist: String? = null
+        val entity = runCatching { app.votify.mobile.VotifyApp.instance.database.tracks().byIdSync(trackId) }.getOrNull()
+        if (entity != null) {
+            title = entity.title
+            artist = entity.artist
+        }
+
+        // 2. If not found in DB, try fetching track info from SoundCloud API v2
+        if (title.isNullOrBlank()) {
+            val clientId = getSoundcloudClientId()
+            if (clientId != null) {
+                val jsonStr = if (trackId.startsWith("sc_")) {
+                    httpGetString("https://api-v2.soundcloud.com/tracks/${trackId.removePrefix("sc_")}?client_id=$clientId")
+                } else if (trackId.startsWith("http")) {
+                    httpGetString("https://api-v2.soundcloud.com/resolve?url=" + encode(trackId) + "&client_id=" + clientId)
+                } else null
+                if (jsonStr != null) {
+                    val root = runCatching { json.parseToJsonElement(jsonStr).jsonObject }.getOrNull()
+                    title = root?.get("title")?.jsonPrimitive?.contentOrNull
+                    artist = root?.get("user")?.jsonObject?.get("username")?.jsonPrimitive?.contentOrNull
+                }
+            }
+        }
+
+        // 3. If still empty, parse slug from soundcloud URL: soundcloud.com/artist/title
+        if (title.isNullOrBlank() && trackId.contains("soundcloud.com/")) {
+            val path = trackId.substringAfter("soundcloud.com/").substringBefore('?').trim('/')
+            val parts = path.split('/')
+            if (parts.size >= 2) {
+                artist = parts[0].replace('-', ' ').replace('_', ' ')
+                title = parts[1].replace('-', ' ').replace('_', ' ')
+            }
+        }
+
+        val query = if (!artist.isNullOrBlank() && !title.isNullOrBlank()) "$artist $title" else (title ?: "")
+        if (query.isBlank()) return null
+
+        val ytTrack = runCatching { rawSearch(query, music = true, limit = 3).firstOrNull() }.getOrNull()
+            ?: runCatching { rawSearch(query, music = false, limit = 3).firstOrNull() }.getOrNull()
+
+        if (ytTrack != null) {
+            deezerToYtCache[trackId] = ytTrack.id
+            val ytStream = runCatching {
+                val pageUrl = "https://www.youtube.com/watch?v=${ytTrack.id}"
+                val info = StreamInfo.getInfo(NewPipe.getServiceByUrl(pageUrl), pageUrl)
+                pickAudioStream(info.audioStreams, quality)?.getContent()
+            }.getOrNull()
+            if (ytStream != null) return ytStream
+        }
         return null
     }
 
@@ -1018,6 +1105,12 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
     private fun importSoundcloud(url: String): ImportedTracks {
         val cleanUrl = url.substringBefore('?')
+        // Direct SoundCloud API v2 with stub hydration handles 100+ track playlists completely
+        val directResult = runCatching { importSoundcloudDirect(cleanUrl) }.getOrNull()
+        if (directResult != null && directResult.tracks.isNotEmpty()) {
+            return directResult
+        }
+
         val npResult = runCatching {
             val info = PlaylistInfo.getInfo(ServiceList.SoundCloud, cleanUrl)
             val items = allPlaylistPages(ServiceList.SoundCloud, cleanUrl, info.relatedItems, info.nextPage)
@@ -1185,12 +1278,20 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
     @Volatile
     private var scClientIdExpiry: Long = 0
 
+    private val FALLBACK_SOUNDCLOUD_CLIENT_IDS = listOf(
+        "vt2oQexBfFF8I9fidrzKADHEtcll3t3Q",
+        "2t9loNfhNvhAzikio344W5URvQXQXgit",
+        "a3e059563d7fd3372b49b37f00a00bcf",
+        "iZIs9mchVcX5lhVR1EzGCcyBDpqDe2cg",
+        "fDoItMDbsbZz8dY16ZzARCZmzgHBPotA",
+    )
+
     private fun getSoundcloudClientId(): String? {
         if (!scClientId.isNullOrBlank() && System.currentTimeMillis() < scClientIdExpiry) {
             return scClientId
         }
-        return runCatching {
-            val html = httpGetString("https://soundcloud.com") ?: return null
+        val scraped = runCatching {
+            val html = httpGetString("https://soundcloud.com") ?: return@runCatching null
             val scriptUrls = Regex("""(?:src|href)="((?:https?:)?//[^" ]+\.js[^" ]*)"""", RegexOption.IGNORE_CASE)
                 .findAll(html)
                 .map { m ->
@@ -1206,11 +1307,25 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                     val id = match.groupValues[1]
                     scClientId = id
                     scClientIdExpiry = System.currentTimeMillis() + 3600_000L
-                    return id
+                    return@runCatching id
                 }
             }
             null
         }.getOrNull()
+
+        if (!scraped.isNullOrBlank()) return scraped
+
+        // Fallback to verified client_ids if web scraping failed
+        val workingFallback = FALLBACK_SOUNDCLOUD_CLIENT_IDS.firstOrNull { id ->
+            val test = runCatching {
+                httpGetString("https://api-v2.soundcloud.com/search/tracks?q=test&limit=1&client_id=$id")
+            }.getOrNull()
+            !test.isNullOrBlank() && "\"collection\"" in test
+        } ?: FALLBACK_SOUNDCLOUD_CLIENT_IDS.first()
+
+        scClientId = workingFallback
+        scClientIdExpiry = System.currentTimeMillis() + 1800_000L
+        return workingFallback
     }
 
     private fun importSoundcloudDirect(cleanUrl: String): ImportedTracks {
@@ -1226,14 +1341,38 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
         if (kind == "playlist") {
             val tracksArray = root["tracks"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+            val rawEntries = mutableListOf<Pair<Long, kotlinx.serialization.json.JsonObject?>>()
             for (elem in tracksArray) {
                 val obj = elem.jsonObject
+                val idLong = obj["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: continue
+                val hasTitle = obj["title"]?.jsonPrimitive?.contentOrNull != null
+                rawEntries.add(idLong to (if (hasTitle) obj else null))
+            }
+
+            // Hydrate stub tracks (SoundCloud returns full objects for first ~5 tracks and only {id} for the rest)
+            val stubIds = rawEntries.filter { it.second == null }.map { it.first }
+            val hydratedMap = mutableMapOf<Long, kotlinx.serialization.json.JsonObject>()
+            for (chunk in stubIds.chunked(50)) {
+                if (tracksList.size + hydratedMap.size >= MAX_IMPORT_ITEMS) break
+                val idsParam = chunk.joinToString("%2C")
+                val hUrl = "https://api-v2.soundcloud.com/tracks?ids=$idsParam&client_id=$clientId"
+                val hJson = httpGetString(hUrl) ?: continue
+                val hArr = runCatching { json.parseToJsonElement(hJson).jsonArray }.getOrNull() ?: continue
+                for (item in hArr) {
+                    val hObj = item.jsonObject
+                    val hId = hObj["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: continue
+                    hydratedMap[hId] = hObj
+                }
+            }
+
+            for ((idLong, initialObj) in rawEntries.take(MAX_IMPORT_ITEMS)) {
+                val obj = initialObj ?: hydratedMap[idLong] ?: continue
                 val permalink = obj["permalink_url"]?.jsonPrimitive?.contentOrNull
                 val tTitle = obj["title"]?.jsonPrimitive?.contentOrNull ?: continue
                 val artist = obj["user"]?.jsonObject?.get("username")?.jsonPrimitive?.contentOrNull ?: "Unknown"
                 val artwork = obj["artwork_url"]?.jsonPrimitive?.contentOrNull?.replace("-large", "-t500x500") ?: ""
                 val duration = ((obj["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L) / 1000L).toInt()
-                val id = permalink ?: obj["id"]?.jsonPrimitive?.contentOrNull?.let { "sc_$it" } ?: continue
+                val id = permalink ?: "sc_$idLong"
                 tracksList.add(
                     Track(
                         id = id,
@@ -1285,23 +1424,31 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
     private fun parseSoundcloudStreamFromTrackJson(jsonStr: String, clientId: String): String? {
         val root = runCatching { json.parseToJsonElement(jsonStr).jsonObject }.getOrNull() ?: return null
         val transcodings = root["media"]?.jsonObject?.get("transcodings")?.jsonArray ?: return null
-        var progressiveUrl: String? = null
-        for (item in transcodings) {
-            val obj = item.jsonObject
+
+        // Order transcodings by priority: progressive MP3 > HLS AAC/MP4 > general HLS > others
+        val sortedTranscodings = transcodings.mapNotNull { runCatching { it.jsonObject }.getOrNull() }.sortedBy { obj ->
             val format = obj["format"]?.jsonObject
-            val protocol = format?.get("protocol")?.jsonPrimitive?.contentOrNull
-            val mime = format?.get("mime_type")?.jsonPrimitive?.contentOrNull
-            if (protocol == "progressive" || (mime != null && "audio/mpeg" in mime)) {
-                progressiveUrl = obj["url"]?.jsonPrimitive?.contentOrNull
-                if (progressiveUrl != null) break
+            val protocol = format?.get("protocol")?.jsonPrimitive?.contentOrNull ?: ""
+            val mime = format?.get("mime_type")?.jsonPrimitive?.contentOrNull ?: ""
+            when {
+                protocol == "progressive" || "audio/mpeg" in mime -> 0
+                protocol == "hls" && ("mp4" in mime || "aac" in mime) -> 1
+                protocol == "hls" -> 2
+                else -> 3
             }
         }
-        val targetUrl = progressiveUrl ?: transcodings.firstOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
-            ?: return null
-        val separator = if ("?" in targetUrl) "&" else "?"
-        val streamData = httpGetString("$targetUrl${separator}client_id=$clientId") ?: return null
-        val streamObj = runCatching { json.parseToJsonElement(streamData).jsonObject }.getOrNull() ?: return null
-        return streamObj["url"]?.jsonPrimitive?.contentOrNull
+
+        for (obj in sortedTranscodings) {
+            val targetUrl = obj["url"]?.jsonPrimitive?.contentOrNull ?: continue
+            val separator = if ("?" in targetUrl) "&" else "?"
+            val streamData = httpGetString("$targetUrl${separator}client_id=$clientId") ?: continue
+            val streamObj = runCatching { json.parseToJsonElement(streamData).jsonObject }.getOrNull() ?: continue
+            val streamUrl = streamObj["url"]?.jsonPrimitive?.contentOrNull
+            if (!streamUrl.isNullOrBlank()) {
+                return streamUrl
+            }
+        }
+        return null
     }
 
     // ------------------------------------------------------------------ NewPipe downloader
