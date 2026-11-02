@@ -1,24 +1,27 @@
-<img width="924" height="990" alt="image" src="https://github.com/user-attachments/assets/5e820eb3-39e4-43ed-a551-f637016095c0" />
-<img width="924" height="984" alt="image" src="https://github.com/user-attachments/assets/c61e98a5-9221-4dc3-a03e-464993217b7c" />
-<img width="922" height="995" alt="image" src="https://github.com/user-attachments/assets/7bc99d6f-31ac-42e4-ae25-458c878d6af0" />
-<img width="923" height="991" alt="image" src="https://github.com/user-attachments/assets/3517bdc9-f0cf-49da-b397-9889cb1ceee3" />
-<img width="931" height="1004" alt="image" src="https://github.com/user-attachments/assets/9a736c12-f7b3-4840-8923-86124fb3f092" />
-<img width="904" height="1000" alt="image" src="https://github.com/user-attachments/assets/1ce181ed-e9d4-46dc-b158-4615eda1e72c" />
-<img width="919" height="983" alt="image" src="https://github.com/user-attachments/assets/efe4075e-e002-4f6a-bc46-b150c5bb82d8" />
-
+<p align="center">
+  <img src="assets/screenshots/01-welcome.png" width="48%" alt="Добро пожаловать в RIZE" />
+  <img src="assets/screenshots/02-home.png" width="48%" alt="Главный экран и Моя Волна" />
+</p>
+<p align="center">
+  <img src="assets/screenshots/03-fullscreen.png" width="48%" alt="Полноэкранный плеер с караоке-текстом" />
+  <img src="assets/screenshots/04-settings.png" width="48%" alt="Настройки темы и Material You палитра" />
+</p>
+<p align="center">
+  <img src="assets/screenshots/05-search.png" width="96%" alt="Поиск треков и исполнителей" />
+</p>
 
 ## Офлайн демо-каталог
 Если YouTube/SoundCloud недоступны (нет сети, файрвол, песочница), поиск и рекомендации автоматически возвращают локальный демо-каталог из 8 треков: аудио синтезируется на лету в памяти (WAV 22 кГц), обложки — генерируемые SVG. Треки играются, добавляются в плейлисты и закрывают все экраны контентом. Отключается переменной окружения `RIZE_DEMO=0` (или `VOTIFY_DEMO=0`). Файлов на диске не создаётся.
 
 ## Установка (готовые сборки)
 
-Готовые сборки лежат в [Releases](https://github.com/exieeez/RIZE/releases):
+Готовые релизные сборки v1.3.0 доступны для прямой загрузки:
 
-| Система | Файл |
-|---|---|
-| Windows | `RIZE Setup 1.0.0.exe` (установщик) |
-| Linux — AppImage (без установки) | `RIZE-1.0.0.AppImage` |
-| Linux — Debian/Ubuntu | `rize_1.0.0_amd64.deb` |
+| Система | Файл | Прямая ссылка |
+|---|---|---|
+| **Android** | `RIZE.apk` | [Скачать RIZE.apk](https://gitlab.com/exieeez/rize/-/raw/releases/RIZE.apk?inline=false) |
+| **Linux (AppImage)** | `RIZE.AppImage` | [Скачать RIZE.AppImage](https://gitlab.com/exieeez/rize/-/raw/releases/RIZE.AppImage?inline=false) |
+| **Windows** | `RIZE-Setup-1.3.0.exe` | [Скачать RIZE Setup 1.3.0.exe](https://gitlab.com/exieeez/rize/-/raw/releases/RIZE-Setup-1.3.0.exe?inline=false) |
 
 Одной командой на Linux — скачает AppImage, положит в `~/.local/bin` и добавит ярлык
 в меню приложений (root не нужен):
