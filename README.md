@@ -10,6 +10,15 @@
   <img src="assets/screenshots/05-search.png" width="96%" alt="Поиск треков и исполнителей" />
 </p>
 
+### 📱 Мобильное приложение (Android Material You)
+
+<p align="center">
+  <img src="assets/screenshots/mobile-01-home.jpg" width="24%" alt="Главная — Твоя волна" />
+  <img src="assets/screenshots/mobile-02-library.jpg" width="24%" alt="Моя медиатека и импорт" />
+  <img src="assets/screenshots/mobile-03-player.jpg" width="24%" alt="Плеер и эффекты звука" />
+  <img src="assets/screenshots/mobile-04-settings.jpg" width="24%" alt="Настройки и кастомизация" />
+</p>
+
 ## Офлайн демо-каталог
 Если YouTube/SoundCloud недоступны (нет сети, файрвол, песочница), поиск и рекомендации автоматически возвращают локальный демо-каталог из 8 треков: аудио синтезируется на лету в памяти (WAV 22 кГц), обложки — генерируемые SVG. Треки играются, добавляются в плейлисты и закрывают все экраны контентом. Отключается переменной окружения `RIZE_DEMO=0` (или `VOTIFY_DEMO=0`). Файлов на диске не создаётся.
 
