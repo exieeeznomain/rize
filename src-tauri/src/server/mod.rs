@@ -78,12 +78,14 @@ pub fn find_static_dir() -> PathBuf {
 }
 
 pub fn create_router() -> axum::Router {
+    let search = search::SearchService::new();
+    let stream = stream::StreamService::new_with_search(search.clone());
     let state = AppState {
         lyrics: lyrics::LyricsService::new(),
         artist: artist::ArtistService::new(),
-        search: search::SearchService::new(),
+        search,
         network: network::NetworkService::new(),
-        stream: stream::StreamService::new(),
+        stream,
         import: import::ImportService::new(),
     };
 
