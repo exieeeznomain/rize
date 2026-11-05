@@ -435,6 +435,10 @@ async function getDeezerArtistData(name) {
 
     const translit = typeof transliterateCyrillic === 'function' ? transliterateCyrillic(cleanName) : '';
     const searchQueries = [cleanName];
+    if (cleanName.includes(',') || cleanName.includes('&') || /\b(feat\.|ft\.)\b/i.test(cleanName)) {
+      const primary = cleanName.split(/[,&]|\b(?:feat\.|ft\.)\b/i)[0].trim();
+      if (primary && !searchQueries.includes(primary)) searchQueries.push(primary);
+    }
     if (translit && translit.toLowerCase() !== cleanName.toLowerCase()) {
       searchQueries.push(translit);
     }
@@ -527,17 +531,45 @@ async function getDeezerArtistData(name) {
     const albumsData = albumsRes.status === 'fulfilled' && albumsRes.value && Array.isArray(albumsRes.value.data) ? albumsRes.value.data : [];
     const relatedData = relatedRes.status === 'fulfilled' && relatedRes.value && Array.isArray(relatedRes.value.data) ? relatedRes.value.data : [];
 
-    const tracks = topData.map(t => ({
-      id: `dz_${t.id}`,
-      title: t.title,
-      artist: t.artist?.name || best.name,
-      duration: t.duration || 0,
-      cover: t.album?.cover_xl || t.album?.cover_big || t.album?.cover_medium || '',
-      rank: t.rank || 0,
-      plays: t.rank || 0,
-      album: t.album?.title || '',
-      preview: t.preview || '',
-    }));
+    const tracks = topData.map(t => {
+      const allArtists = [];
+      if (Array.isArray(t.contributors) && t.contributors.length > 0) {
+        for (const c of t.contributors) {
+          if (c?.name && !allArtists.includes(c.name)) allArtists.push(c.name);
+        }
+      }
+      if (Array.isArray(t.artists) && t.artists.length > 0) {
+        for (const a of t.artists) {
+          if (a?.name && !allArtists.includes(a.name)) allArtists.push(a.name);
+        }
+      }
+      if (allArtists.length === 0 && (t.artist?.name || best.name)) {
+        allArtists.push(t.artist?.name || best.name);
+      }
+      const rawTitle = t.title || '';
+      const featMatch = rawTitle.match(/[\(\[](?:feat\.|ft\.|featuring)\s+([^\)\]]+)[\)\]]/i);
+      if (featMatch && featMatch[1]) {
+        const rawFeats = featMatch[1].split(/[,&+]|\band\b/i).map(s => s.trim()).filter(Boolean);
+        const lowerList = allArtists.map(s => s.toLowerCase());
+        for (const f of rawFeats) {
+          if (f.length >= 2 && !lowerList.includes(f.toLowerCase())) {
+            allArtists.push(f);
+            lowerList.push(f.toLowerCase());
+          }
+        }
+      }
+      return {
+        id: `dz_${t.id}`,
+        title: rawTitle,
+        artist: allArtists.join(', '),
+        duration: t.duration || 0,
+        cover: t.album?.cover_xl || t.album?.cover_big || t.album?.cover_medium || '',
+        rank: t.rank || 0,
+        plays: t.rank || 0,
+        album: t.album?.title || '',
+        preview: t.preview || '',
+      };
+    });
 
     const studioAlbums = albumsData
       .filter(a => (a.record_type || 'album').toLowerCase() === 'album')

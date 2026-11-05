@@ -71,12 +71,6 @@
       {
         "provider": "generic",
         "url": "https://gitlab.com/exieeez/rize/-/raw/releases/"
-      },
-      {
-        "provider": "github",
-        "owner": "exieeez",
-        "repo": "RIZE",
-        "private": false
       }
     ],
     "generateUpdatesFilesForAllChannels": true

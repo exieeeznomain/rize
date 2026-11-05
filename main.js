@@ -336,9 +336,18 @@ function createTray() {
 
 function setupAutoUpdater() {
   if (!autoUpdater) return;
+
+  try {
+    autoUpdater.setFeedURL({
+      provider: 'generic',
+      url: 'https://gitlab.com/exieeez/rize/-/raw/releases/'
+    });
+  } catch (e) {
+    console.warn('[updater] setFeedURL error:', e.message);
+  }
+
   if (!app.isPackaged) {
     console.log('[updater] Skipping in dev mode (not packaged)');
-    // For dev, still check GitHub API for info
     checkGitHubForUpdates();
     return;
   }
@@ -391,13 +400,15 @@ function setupAutoUpdater() {
 }
 
 async function checkGitHubForUpdates() {
-  // Check GitLab releases first, then fallback to GitHub API
+  // Check GitLab releases first
   try {
     const https = require('https');
     const currentVersion = app.getVersion();
+    const ymlFile = process.platform === 'linux' ? 'latest-linux.yml' : 'latest.yml';
 
     const fetchGitLab = () => new Promise((resolve, reject) => {
-      const req = https.get('https://gitlab.com/exieeez/rize/-/raw/releases/latest.yml', {
+      const targetUrl = `https://gitlab.com/exieeez/rize/-/raw/releases/${ymlFile}?inline=false&t=${Date.now()}`;
+      const req = https.get(targetUrl, {
         headers: { 'User-Agent': 'RIZE-Updater' }
       }, res => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
@@ -426,46 +437,49 @@ async function checkGitHubForUpdates() {
         if (cmp > 0 || !app.isPackaged) {
           mainWindow?.webContents.send('update:available', {
             version: latest,
-            releaseNotes: 'Material You dynamic equalizer, remix studio, and stability improvements',
+            releaseNotes: 'Material You динамическая палитра, альбомный плеер для планшетов и оффлайн-треки',
             releaseName: 'RIZE v' + latest
           });
           return;
         }
       }
     } catch (e) {
-      console.log('[updater] GitLab check fallback to GitHub:', e.message);
+      console.log('[updater] GitLab raw check fallback:', e.message);
     }
 
-    const options = {
-      hostname: 'api.github.com',
-      path: '/repos/exieeez/RIZE/releases/latest',
+    // Secondary GitLab API check
+    const gitlabApiOptions = {
+      hostname: 'gitlab.com',
+      path: '/api/v4/projects/exieeez%2Frize/releases?per_page=1',
       method: 'GET',
-      headers: { 'User-Agent': 'RIZE-Updater', 'Accept': 'application/vnd.github.v3+json' }
+      headers: { 'User-Agent': 'RIZE-Updater', 'Accept': 'application/json' }
     };
-    const req = https.request(options, res => {
+    const reqGitLab = https.request(gitlabApiOptions, res => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {
         try {
-          const release = JSON.parse(data);
-          const latest = (release.tag_name || release.name || '').replace(/^v/, '');
+          const releases = JSON.parse(data);
+          const rel = Array.isArray(releases) && releases[0];
+          const latest = rel ? (rel.tag_name || rel.name || '').replace(/^v/, '') : '';
           if (latest) {
-            console.log(`[updater] GitHub latest: ${latest}, current: ${currentVersion}`);
+            console.log(`[updater] GitLab API latest: ${latest}, current: ${currentVersion}`);
             const cmp = latest.localeCompare(currentVersion, undefined, { numeric: true });
             if (cmp > 0 || !app.isPackaged) {
               const displayVer = cmp > 0 ? latest : '1.3.0';
               mainWindow?.webContents.send('update:available', {
                 version: displayVer,
-                releaseNotes: release.body || 'Студийный эквалайзер, перевод текстов и оффлайн-треки',
-                releaseName: release.name || 'RIZE Update'
+                releaseNotes: rel.description || 'Обновление RIZE',
+                releaseName: rel.name || ('RIZE v' + displayVer)
               });
+              return;
             }
           }
         } catch (e) {}
       });
     });
-    req.on('error', () => {});
-    req.end();
+    reqGitLab.on('error', () => {});
+    reqGitLab.end();
   } catch (e) {}
 }
 

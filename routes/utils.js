@@ -464,13 +464,33 @@ function parseDurationToSeconds(val) {
   return 0;
 }
 
+function extractFeaturingArtists(title, baseArtist) {
+  if (!title || typeof title !== 'string') return baseArtist || 'Unknown';
+  let artistStr = String(baseArtist || '').trim();
+  const featMatch = title.match(/[\(\[](?:feat\.|ft\.|featuring)\s+([^\)\]]+)[\)\]]/i) ||
+                    title.match(/\b(?:feat\.|ft\.|featuring)\s+([^-_|]+)/i);
+  if (featMatch && featMatch[1]) {
+    const rawFeats = featMatch[1].split(/[,&+]|\band\b/i).map(s => s.trim()).filter(Boolean);
+    const existing = artistStr ? artistStr.split(',').map(s => s.trim().toLowerCase()) : [];
+    for (const f of rawFeats) {
+      if (f.length >= 2 && !existing.includes(f.toLowerCase())) {
+        artistStr = artistStr ? `${artistStr}, ${f}` : f;
+        existing.push(f.toLowerCase());
+      }
+    }
+  }
+  return artistStr || 'Unknown';
+}
+
 function makeTrack(id, title, artist, cover, duration = 0) {
   const c = cover || (id ? 'https://img.youtube.com/vi/' + id + '/hqdefault.jpg' : '');
   const durSec = parseDurationToSeconds(duration);
+  const tStr = String(title || 'Unknown');
+  const fullArtist = extractFeaturingArtists(tStr, artist);
   return {
     id,
-    title: String(title || 'Unknown'),
-    artist: String(artist || 'Unknown'),
+    title: tStr,
+    artist: fullArtist,
     url: '/api/audio?id=' + encodeURIComponent(id),
     cover: c,
     thumbnail: c,
@@ -492,9 +512,9 @@ function extractYTTracksFromContents(contents, limit) {
     const title = v.title?.runs?.map(r => r.text).join('') || v.title?.simpleText || 'Unknown';
     if (isBlockedTitle(title)) continue;
     const artist =
-      v.ownerText?.runs?.[0]?.text ||
-      v.shortBylineText?.runs?.[0]?.text ||
-      v.longBylineText?.runs?.[0]?.text ||
+      (v.ownerText?.runs?.map(r => r.text?.trim()).filter(Boolean).filter(t => !['•', ',', '&'].includes(t)) || []).join(', ') ||
+      (v.shortBylineText?.runs?.map(r => r.text?.trim()).filter(Boolean).filter(t => !['•', ',', '&'].includes(t)) || []).join(', ') ||
+      (v.longBylineText?.runs?.map(r => r.text?.trim()).filter(Boolean).filter(t => !['•', ',', '&'].includes(t)) || []).join(', ') ||
       'Unknown';
     const cover = v.thumbnail?.thumbnails?.pop()?.url;
     const lengthText =
@@ -518,17 +538,28 @@ function extractYTMArtist(runs, fallback) {
     return null;
   }
 
-  const artistRun = runs.find(
+  // 1. Collect all explicit artist runs
+  const explicitArtists = runs.filter(
     r =>
-      r.navigationEndpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig
+      (r.navigationEndpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig
         ?.pageType === 'MUSIC_PAGE_TYPE_ARTIST' ||
-      r.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('UC')
+      r.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('UC')) &&
+      r.text?.trim() &&
+      !['Исполнитель', 'Artist', 'Песня', 'Song', 'Видео', 'Video', 'Композиция'].includes(r.text.trim())
   );
-  if (artistRun && artistRun.text?.trim() && !['Исполнитель', 'Artist'].includes(artistRun.text.trim())) {
-    return artistRun.text.trim();
+  if (explicitArtists.length > 0) {
+    const names = [];
+    for (const ar of explicitArtists) {
+      const name = ar.text.trim();
+      if (name && !names.includes(name)) names.push(name);
+    }
+    if (names.length > 0) return names.join(', ');
   }
 
-  const filtered = runs
+  // 2. Fallback: extract all artist tokens before the dot delimiter '•'
+  const dotIndex = runs.findIndex(r => r.text?.trim() === '•');
+  const candidateRuns = dotIndex > 0 ? runs.slice(0, dotIndex) : runs;
+  const filtered = candidateRuns
     .map(r => r.text?.trim())
     .filter(Boolean)
     .filter(
@@ -536,6 +567,10 @@ function extractYTMArtist(runs, fallback) {
         ![
           '•',
           ',',
+          '&',
+          'feat.',
+          'ft.',
+          'featuring',
           'Композиция',
           'Песня',
           'Видео',
@@ -560,7 +595,15 @@ function extractYTMArtist(runs, fallback) {
     .filter(t => !/^\d{4}$/.test(t))
     .filter(t => !/^\d+\s+[а-яёa-z]+(\s+\d{4})?/i.test(t));
 
-  return filtered[0] || fallback || 'Unknown Artist';
+  if (filtered.length > 0) {
+    const names = [];
+    for (const t of filtered) {
+      if (!names.includes(t)) names.push(t);
+    }
+    return names.join(', ');
+  }
+
+  return fallback || 'Unknown Artist';
 }
 
 async function ytInnerTubeSearch(query, limit) {

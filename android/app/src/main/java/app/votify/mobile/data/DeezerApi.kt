@@ -202,7 +202,13 @@ object DeezerApi {
     suspend fun getArtistByName(name: String): DeezerArtist? = withContext(Dispatchers.IO) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return@withContext null
-        val search = searchArtists(trimmed, limit = 10)
+        var search = searchArtists(trimmed, limit = 10)
+        if (search.isEmpty() && (trimmed.contains(",") || trimmed.contains("&") || trimmed.contains("feat.", ignoreCase = true) || trimmed.contains("ft.", ignoreCase = true))) {
+            val primary = trimmed.split(Regex("""[,&]|(?i)\b(?:feat\.|ft\.)\b"""))[0].trim()
+            if (primary.isNotEmpty()) {
+                search = searchArtists(primary, limit = 10)
+            }
+        }
         if (search.isEmpty()) return@withContext null
 
         // 1. Exact case-insensitive match, picking the candidate with the highest fans
@@ -347,12 +353,55 @@ object DeezerApi {
         val cover = albumObj?.optString("cover_medium") ?: albumObj?.optString("cover").orEmpty()
         val coverBig = albumObj?.optString("cover_big") ?: cover
         val coverXl = albumObj?.optString("cover_xl") ?: coverBig
+        val title = o.optString("title")
+
+        val allArtists = mutableListOf<String>()
+        val mainName = artistObj?.optString("name")?.trim().orEmpty()
+        if (mainName.isNotBlank()) {
+            allArtists.add(mainName)
+        }
+        val contributors = o.optJSONArray("contributors")
+        if (contributors != null) {
+            for (i in 0 until contributors.length()) {
+                val c = contributors.optJSONObject(i)
+                val cName = c?.optString("name")?.trim().orEmpty()
+                if (cName.isNotBlank() && allArtists.none { it.equals(cName, ignoreCase = true) }) {
+                    allArtists.add(cName)
+                }
+            }
+        }
+        val artistsArr = o.optJSONArray("artists")
+        if (artistsArr != null) {
+            for (i in 0 until artistsArr.length()) {
+                val a = artistsArr.optJSONObject(i)
+                val aName = a?.optString("name")?.trim().orEmpty()
+                if (aName.isNotBlank() && allArtists.none { it.equals(aName, ignoreCase = true) }) {
+                    allArtists.add(aName)
+                }
+            }
+        }
+
+        // Also check if title contains (feat. ...) or (ft. ...)
+        val featRegex = Regex("""(?i)[\(\[](?:feat\.|ft\.|featuring)\s+([^\)\]]+)[\)\]]""")
+        val featMatch = featRegex.find(title)
+        if (featMatch != null) {
+            val feats = featMatch.groupValues[1].split(Regex("""[,&+]|\band\b""", RegexOption.IGNORE_CASE))
+            for (rawF in feats) {
+                val f = rawF.trim()
+                if (f.length >= 2 && allArtists.none { it.equals(f, ignoreCase = true) }) {
+                    allArtists.add(f)
+                }
+            }
+        }
+
+        val fullArtistName = if (allArtists.isNotEmpty()) allArtists.joinToString(", ") else mainName
+
         val track = DeezerTrack(
             id = o.optLong("id"),
-            title = o.optString("title"),
+            title = title,
             durationSeconds = o.optInt("duration"),
             rank = o.optInt("rank"),
-            artistName = artistObj?.optString("name").orEmpty(),
+            artistName = fullArtistName,
             artistId = artistObj?.optLong("id") ?: 0L,
             albumTitle = albumObj?.optString("title").orEmpty(),
             albumCover = coverXl.ifBlank { coverBig.ifBlank { cover } },

@@ -35,6 +35,9 @@ data class UpdateInfo(
     val cdnUrl: String = "",
     val releaseUrl: String = "",
     val mirrorUrl: String = "",
+    val url: String = "",
+    val version: String = "",
+    val releaseNotes: String = "",
 )
 
 sealed interface UpdateState {
@@ -195,12 +198,10 @@ class AppUpdateManager(
 
     private suspend fun fetchUpdateInfo(): UpdateInfo? = withContext(Dispatchers.IO) {
         val urls = listOf(
+            "https://gitlab.com/exieeez/rize/-/raw/apk/version.json?inline=false&t=${System.currentTimeMillis()}",
+            "https://gitlab.com/exieeez/rize/-/raw/releases/latest-android.json?inline=false&t=${System.currentTimeMillis()}",
             "https://raw.githubusercontent.com/exieeez/RIZE/apk/version.json?t=${System.currentTimeMillis()}",
-            "https://github.com/exieeez/RIZE/releases/download/android-debug/version.json?t=${System.currentTimeMillis()}",
             "https://cdn.jsdelivr.net/gh/exieeez/RIZE@apk/version.json?t=${System.currentTimeMillis()}",
-            "https://raw.githubusercontent.com/exieeez/Votify/apk/version.json?t=${System.currentTimeMillis()}",
-            "https://github.com/exieeez/Votify/releases/download/android-debug/version.json?t=${System.currentTimeMillis()}",
-            "https://cdn.jsdelivr.net/gh/exieeez/Votify@apk/version.json?t=${System.currentTimeMillis()}",
             "https://fastly.jsdelivr.net/gh/exieeez/RIZE@apk/version.json?t=${System.currentTimeMillis()}",
             "https://raw.githack.com/exieeez/RIZE/apk/version.json"
         )
@@ -248,14 +249,13 @@ class AppUpdateManager(
             } else false
 
             val downloadUrls = listOfNotNull(
+                info.url.ifBlank { null },
                 info.releaseUrl.ifBlank { null },
-                "https://github.com/exieeez/Votify/releases/download/android-debug/Votify-debug.apk",
+                info.mirrorUrl.ifBlank { null },
+                "https://gitlab.com/exieeez/rize/-/raw/releases/RIZE.apk?inline=false",
+                "https://gitlab.com/exieeez/rize/-/raw/apk/RIZE-debug.apk?inline=false",
                 info.downloadUrl.ifBlank { null },
-                "https://raw.githubusercontent.com/exieeez/Votify/apk/Votify-debug.apk?t=${System.currentTimeMillis()}",
-                info.cdnUrl.ifBlank { null },
-                "https://cdn.jsdelivr.net/gh/exieeez/Votify@apk/Votify-debug.apk",
-                "https://fastly.jsdelivr.net/gh/exieeez/Votify@apk/Votify-debug.apk",
-                info.mirrorUrl.ifBlank { null }
+                info.cdnUrl.ifBlank { null }
             )
 
             for (url in downloadUrls) {
