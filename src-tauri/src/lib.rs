@@ -10,10 +10,22 @@ use tauri::{
     Manager,
 };
 
+pub mod server;
+
 fn ensure_server() {
     let addr = "127.0.0.1:17217";
     if TcpStream::connect(addr).is_ok() {
         return;
+    }
+
+    // Launch native Rust backend server
+    server::start_server(17217);
+
+    for _ in 0..40 {
+        thread::sleep(Duration::from_millis(50));
+        if TcpStream::connect(addr).is_ok() {
+            return;
+        }
     }
 
     let repo_dir: Option<PathBuf> = if PathBuf::from("server.js").exists() {
