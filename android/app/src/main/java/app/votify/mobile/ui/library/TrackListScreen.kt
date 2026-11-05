@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.SubcomposeAsyncImage
 import androidx.compose.ui.Alignment
@@ -179,19 +180,29 @@ private fun TrackList(
     header: @Composable () -> Unit,
     downloadedIds: Set<String> = emptySet(),
     downloadProgress: Map<String, DownloadProgress> = emptyMap(),
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.runtime.saveable.rememberSaveable(
+        saver = androidx.compose.foundation.lazy.LazyListState.Saver
+    ) {
+        androidx.compose.foundation.lazy.LazyListState()
+    },
 ) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding() + 4.dp,
             bottom = contentPadding.calculateBottomPadding() + 16.dp,
         ),
     ) {
-        item { header() }
+        item(key = "header") { header() }
         if (tracks.isEmpty()) {
-            item { EmptyCollection(emptyText) }
+            item(key = "empty") { EmptyCollection(emptyText) }
         }
-        itemsIndexed(tracks, key = { i, t -> "$i-${t.id}" }) { i, t ->
+        itemsIndexed(
+            items = tracks,
+            key = { i, t -> "track_${t.id}_$i" },
+            contentType = { _, _ -> "track" },
+        ) { i, t ->
             TrackRow(
                 track = t,
                 isCurrent = t.id == currentTrackId,
@@ -411,8 +422,13 @@ fun PlaylistVinylHeader(
         animationSpec = infiniteRepeatable(tween(8_000, easing = LinearEasing), RepeatMode.Restart),
         label = "angle",
     )
-    var frozenAngle by remember { mutableStateOf(0f) }
-    if (spinning) frozenAngle = angle
+    var lastAngle by remember { mutableStateOf(0f) }
+    LaunchedEffect(spinning) {
+        if (!spinning) {
+            lastAngle = angle
+        }
+    }
+    val currentAngle = if (spinning) angle else lastAngle
 
     val vinylOffset by animateDpAsState(
         targetValue = if (spinning) 52.dp else 40.dp,
@@ -465,7 +481,7 @@ fun PlaylistVinylHeader(
                 modifier = Modifier
                     .offset(x = vinylOffset)
                     .size(185.dp)
-                    .rotate(if (spinning) angle else frozenAngle)
+                    .graphicsLayer { rotationZ = currentAngle }
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(

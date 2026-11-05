@@ -52,6 +52,12 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
     lateinit var updateManager: app.votify.mobile.data.AppUpdateManager
         private set
 
+    @Volatile
+    var currentPrefs: app.votify.mobile.data.CustomPrefs = app.votify.mobile.data.CustomPrefs()
+        private set
+
+    fun getCurrentCustomPrefs(): app.votify.mobile.data.CustomPrefs = currentPrefs
+
     /** Animated GIF / WebP support for backgrounds (ImageDecoder on 28+, GifDecoder below). */
     override fun newImageLoader(): coil.ImageLoader =
         coil.ImageLoader.Builder(this)
@@ -88,6 +94,11 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
             scope = appScope,
             onTrackStarted = { track -> library.recordPlay(track) },
         )
+        appScope.launch {
+            settings.settings.collect { s ->
+                currentPrefs = app.votify.mobile.data.parseCustomPrefs(s.customPrefs)
+            }
+        }
         updateManager = app.votify.mobile.data.AppUpdateManager(this, appScope)
         updateManager.checkForUpdate()
         app.votify.mobile.widget.WidgetUpdateHelper.updateAll(this)

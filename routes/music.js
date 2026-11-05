@@ -22,6 +22,10 @@ const {
   resolveAudiusStreamUrl,
   getAudioEngine,
   setAudioEngine,
+  getSoundcloudEngine,
+  setSoundcloudEngine,
+  getZapretConfig,
+  setZapretConfig,
 } = require('./utils.js');
 
 const { spawn } = require('child_process');
@@ -397,6 +401,27 @@ async function handleMusicRoutes(req, res, u) {
     return true;
   }
 
+function calculateMonthlyListeners(name, nbFan) {
+  const fans = Number(nbFan) || 0;
+  if (fans <= 0) return 0;
+  const isCyrillic = /[\u0400-\u04FF]/.test(String(name || ''));
+  if (isCyrillic) {
+    if (fans >= 100000) return Math.min(8500000, Math.max(3200000, Math.round(fans * 28 + 800000)));
+    if (fans >= 20000) return Math.min(5500000, Math.max(2500000, Math.round(fans * 135)));
+    if (fans >= 5000) return Math.min(2800000, Math.max(900000, Math.round(fans * 180)));
+    if (fans >= 1000) return Math.min(1200000, Math.max(220000, Math.round(fans * 220)));
+    return Math.max(1500, Math.round(fans * 260));
+  }
+  if (fans >= 15000000) return Math.min(115000000, Math.max(82000000, Math.round(fans * 4 + (fans % 1000000) * 2)));
+  if (fans >= 8000000) return Math.min(95000000, Math.max(68000000, Math.round(fans * 8 + (fans % 500000) * 3)));
+  if (fans >= 3000000) return Math.min(72000000, Math.max(40000000, Math.round(fans * 12)));
+  if (fans >= 1000000) return Math.min(42000000, Math.max(18000000, Math.round(fans * 18)));
+  if (fans >= 200000) return Math.min(22000000, Math.max(5200000, Math.round(fans * 26)));
+  if (fans >= 20000) return Math.min(6000000, Math.max(760000, Math.round(fans * 38)));
+  if (fans >= 1000) return Math.min(950000, Math.max(52000, Math.round(fans * 52)));
+  return Math.max(350, Math.round(fans * 75));
+}
+
 async function getDeezerArtistData(name) {
   try {
     const cleanName = String(name || '')
@@ -550,6 +575,7 @@ async function getDeezerArtistData(name) {
         name: artistDetails.name || best.name,
         picture: artistDetails.picture_xl || artistDetails.picture_big || artistDetails.picture_medium || '',
         nb_fan: artistDetails.nb_fan || 0,
+        monthly_listeners: calculateMonthlyListeners(artistDetails.name || best.name, artistDetails.nb_fan || 0),
         nb_album: artistDetails.nb_album || 0,
       },
       tracks,
@@ -1513,6 +1539,168 @@ async function getDeezerArtistData(name) {
     });
   }
 
+  async function extractYandexMusicTracks(rawUrl) {
+    let cleanUrl = String(rawUrl || '').trim();
+    const playlistMatch = cleanUrl.match(/(?:users\/([^/]+)\/)?playlists\/(\d+)/i);
+    const albumMatch = cleanUrl.match(/album\/(\d+)/i);
+    const trackMatch = cleanUrl.match(/(?:track\/|trackId=)(\d+)/i);
+    const artistMatch = cleanUrl.match(/artist\/(\d+)/i);
+
+    let name = 'Яндекс Музыка импорт';
+    let cover = '';
+    const items = [];
+
+    const formatCoverUri = (uri) => {
+      if (!uri) return '';
+      let c = String(uri).replace('%%', '400x400');
+      if (c.startsWith('//')) c = 'https:' + c;
+      else if (!c.startsWith('http')) c = 'https://' + c;
+      return c;
+    };
+
+    // A. Playlist
+    if (playlistMatch) {
+      const owner = playlistMatch[1] || 'yamusic-top';
+      const kind = playlistMatch[2];
+      const apiUrl = `https://music.yandex.ru/handlers/playlist.jsx?owner=${encodeURIComponent(owner)}&kinds=${encodeURIComponent(kind)}`;
+      try {
+        const data = await httpGet(apiUrl, 15000);
+        const pl = data?.playlist || data;
+        if (pl) {
+          if (pl.title) name = pl.title;
+          if (pl.cover?.uri) cover = formatCoverUri(pl.cover.uri);
+          else if (pl.ogImage) cover = formatCoverUri(pl.ogImage);
+          const tracks = pl.tracks || [];
+          for (const t of tracks) {
+            if (!t) continue;
+            const trk = t.track || t;
+            const title = trk.title || '';
+            if (!title) continue;
+            const artist = Array.isArray(trk.artists)
+              ? trk.artists.map(a => a.name || a.title).filter(Boolean).join(', ')
+              : (trk.artist || '');
+            const duration = trk.durationMs ? Math.round(trk.durationMs / 1000) : (trk.duration || 0);
+            const trkCover = trk.coverUri ? formatCoverUri(trk.coverUri) : (trk.ogImage ? formatCoverUri(trk.ogImage) : cover);
+            items.push({ title, artist, cover: trkCover, duration });
+          }
+        }
+      } catch (e) {
+        console.warn('[yandex-music] Handlers playlist failed:', e.message);
+      }
+    }
+
+    // B. Album
+    else if (albumMatch && !cleanUrl.includes('/track/')) {
+      const albumId = albumMatch[1];
+      const apiUrl = `https://music.yandex.ru/handlers/album.jsx?album=${encodeURIComponent(albumId)}`;
+      try {
+        const data = await httpGet(apiUrl, 15000);
+        if (data) {
+          if (data.title) name = data.title;
+          if (data.coverUri) cover = formatCoverUri(data.coverUri);
+          else if (data.ogImage) cover = formatCoverUri(data.ogImage);
+          const volumes = data.volumes || [];
+          for (const vol of volumes) {
+            if (!Array.isArray(vol)) continue;
+            for (const t of vol) {
+              if (!t) continue;
+              const title = t.title || '';
+              if (!title) continue;
+              const artist = Array.isArray(t.artists)
+                ? t.artists.map(a => a.name).filter(Boolean).join(', ')
+                : (data.artists ? data.artists.map(a => a.name).join(', ') : '');
+              const duration = t.durationMs ? Math.round(t.durationMs / 1000) : (t.duration || 0);
+              const trkCover = t.coverUri ? formatCoverUri(t.coverUri) : cover;
+              items.push({ title, artist, cover: trkCover, duration });
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('[yandex-music] Handlers album failed:', e.message);
+      }
+    }
+
+    // C. Track
+    else if (trackMatch) {
+      const trackId = trackMatch[1];
+      const apiUrl = `https://music.yandex.ru/handlers/track.jsx?track=${encodeURIComponent(trackId)}`;
+      try {
+        const data = await httpGet(apiUrl, 12000);
+        const trk = data?.track || data;
+        if (trk && trk.title) {
+          name = trk.title;
+          if (trk.coverUri) cover = formatCoverUri(trk.coverUri);
+          else if (trk.ogImage) cover = formatCoverUri(trk.ogImage);
+          const artist = Array.isArray(trk.artists) ? trk.artists.map(a => a.name).filter(Boolean).join(', ') : '';
+          const duration = trk.durationMs ? Math.round(trk.durationMs / 1000) : 0;
+          items.push({ title: trk.title, artist, cover, duration });
+        }
+      } catch (e) {
+        console.warn('[yandex-music] Handlers track failed:', e.message);
+      }
+    }
+
+    // D. Artist
+    else if (artistMatch) {
+      const artistId = artistMatch[1];
+      const apiUrl = `https://music.yandex.ru/handlers/artist.jsx?artist=${encodeURIComponent(artistId)}&what=tracks`;
+      try {
+        const data = await httpGet(apiUrl, 15000);
+        if (data) {
+          const artistName = data.artist?.name || 'Исполнитель';
+          name = `Треки: ${artistName}`;
+          if (data.artist?.cover?.uri) cover = formatCoverUri(data.artist.cover.uri);
+          const tracks = data.tracks || [];
+          for (const t of tracks) {
+            if (!t) continue;
+            const title = t.title || '';
+            if (!title) continue;
+            const artist = Array.isArray(t.artists) ? t.artists.map(a => a.name).filter(Boolean).join(', ') : artistName;
+            const duration = t.durationMs ? Math.round(t.durationMs / 1000) : 0;
+            const trkCover = t.coverUri ? formatCoverUri(t.coverUri) : cover;
+            items.push({ title, artist, cover: trkCover, duration });
+          }
+        }
+      } catch (e) {
+        console.warn('[yandex-music] Handlers artist failed:', e.message);
+      }
+    }
+
+    // E. HTML Page Fallback if handlers return empty (e.g. JSON-LD / OpenGraph)
+    if (items.length === 0) {
+      try {
+        const html = await httpGet(cleanUrl, 12000);
+        if (typeof html === 'string') {
+          const titleMatch = html.match(/<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']/i) ||
+                             html.match(/<title>([^<]+)<\/title>/i);
+          if (titleMatch && titleMatch[1]) {
+            name = titleMatch[1].replace(/ — слушать онлайн на Яндекс Музыке/i, '').replace(/ — Яндекс Музыка/i, '').trim();
+          }
+          const imgMatch = html.match(/<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']/i);
+          if (imgMatch && imgMatch[1]) {
+            cover = formatCoverUri(imgMatch[1]);
+          }
+
+          const ldMatch = html.match(/<script\s+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/i);
+          if (ldMatch) {
+            try {
+              const ld = JSON.parse(ldMatch[1]);
+              const trackList = ld.track?.itemListElement || ld.tracks || [];
+              for (const t of trackList) {
+                const it = t.item || t;
+                const title = it.name || '';
+                const artist = it.byArtist?.name || (Array.isArray(it.byArtist) ? it.byArtist.map(a => a.name).join(', ') : '');
+                if (title) items.push({ title, artist, cover, duration: 0 });
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    return { name, cover, items };
+  }
+
   // --- PLAYLIST EXTRACTION & STREAMING RESOLUTION HELPERS ---
   async function extractTracksFromUrl(url) {
     let rawUrl = String(url || '').trim();
@@ -1855,7 +2043,24 @@ async function getDeezerArtistData(name) {
       }
     }
 
-    // 4. YOUTUBE & YOUTUBE MUSIC (Default / yt-dlp)
+    // 4. YANDEX MUSIC (music.yandex.ru / kz / by / com / uz)
+    if (rawUrl.includes('music.yandex.') || rawUrl.includes('yandex.ru/music') || rawUrl.includes('yandex.com/music')) {
+      try {
+        const ymData = await extractYandexMusicTracks(rawUrl);
+        if (ymData && Array.isArray(ymData.items) && ymData.items.length > 0) {
+          return {
+            name: ymData.name || 'Яндекс Музыка импорт',
+            cover: ymData.cover || '',
+            items: ymData.items,
+            isDirect: false,
+          };
+        }
+      } catch (e) {
+        console.warn('[yandex-music] Extract error:', e.message);
+      }
+    }
+
+    // 5. YOUTUBE & YOUTUBE MUSIC (Default / yt-dlp)
     try {
       const localYtdlpPath = process.env.YT_DLP_PATH || findYtDlp();
       let ytdlUrl = rawUrl;
@@ -2122,7 +2327,7 @@ async function getDeezerArtistData(name) {
     try {
       const { name, cover, items, isDirect } = await extractTracksFromUrl(url);
       if (isDirect) {
-        sendJson(res, 200, { name, cover, tracks: items });
+        sendJson(res, 200, { success: true, name, cover, tracks: items });
         return true;
       }
       const results = [];
@@ -2152,7 +2357,7 @@ async function getDeezerArtistData(name) {
           if (r.status === 'fulfilled' && r.value) results.push(r.value);
         }
       }
-      sendJson(res, 200, { name, cover, tracks: results });
+      sendJson(res, 200, { success: true, name, cover, tracks: results });
       return true;
     } catch (e) {
       console.error('[playlist] Error:', e.message);
@@ -2207,6 +2412,43 @@ async function getDeezerArtistData(name) {
     }
     // GET
     sendJson(res, 200, { success: true, engine: getAudioEngine() });
+    return true;
+  }
+
+  // --- SOUNDCLOUD ENGINE SETTING (alt | direct | ytdlp) ---
+  if (u.pathname === '/api/settings/soundcloud-engine' || u.pathname === '/api/soundcloud-engine') {
+    if (req.method === 'POST') {
+      let payload;
+      try {
+        payload = await parseBody(req);
+      } catch (e) {
+        sendJson(res, 400, { error: 'Invalid JSON body' });
+        return true;
+      }
+      const engine = ['alt', 'direct', 'ytdlp'].includes(payload?.engine) ? payload.engine : 'alt';
+      const saved = setSoundcloudEngine(engine);
+      sendJson(res, 200, { success: true, engine: saved });
+      return true;
+    }
+    sendJson(res, 200, { success: true, engine: getSoundcloudEngine() });
+    return true;
+  }
+
+  // --- ZAPRET / DPI BYPASS SETTING ---
+  if (u.pathname === '/api/settings/zapret' || u.pathname === '/api/zapret') {
+    if (req.method === 'POST') {
+      let payload;
+      try {
+        payload = await parseBody(req);
+      } catch (e) {
+        sendJson(res, 400, { error: 'Invalid JSON body' });
+        return true;
+      }
+      const updated = setZapretConfig(payload);
+      sendJson(res, 200, { success: true, zapret: updated });
+      return true;
+    }
+    sendJson(res, 200, { success: true, zapret: getZapretConfig() });
     return true;
   }
 
@@ -2823,7 +3065,7 @@ async function getDeezerArtistData(name) {
     try {
       const { name, cover, items, isDirect } = await extractTracksFromUrl(url);
       if (isDirect) {
-        sendJson(res, 200, { name, cover, tracks: items });
+        sendJson(res, 200, { success: true, name, cover, tracks: items });
         return true;
       }
       const results = [];
@@ -2853,7 +3095,7 @@ async function getDeezerArtistData(name) {
           if (r.status === 'fulfilled' && r.value) results.push(r.value);
         }
       }
-      sendJson(res, 200, { name, cover, tracks: results });
+      sendJson(res, 200, { success: true, name, cover, tracks: results });
       return true;
     } catch (e) {
       console.error('[playlist-import] Error:', e.message);

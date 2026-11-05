@@ -880,6 +880,33 @@
                       </select>
                     </div>
                   </div>
+
+                  <div class="setting-item" id="soundcloud-engine-row">
+                    <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
+                      <div style="display: flex; flex-direction: column; gap: 2px;">
+                        <span class="setting-name" data-i18n="audio.scEngine">Движок SoundCloud</span>
+                        <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n="audio.scEngineHint">Воспроизведение, обход DRM и превью SoundCloud</span>
+                      </div>
+                      <select class="pill-select" id="select-sc-engine" aria-label="Движок SoundCloud">
+                        <option value="alt" selected>ALT (Умный обход DRM и превью)</option>
+                        <option value="direct">Прямой API (SoundCloud API v2)</option>
+                        <option value="ytdlp">Экстрактор (yt-dlp)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="setting-item" id="zapret-bypass-row">
+                    <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
+                      <div style="display: flex; flex-direction: column; gap: 2px;">
+                        <span class="setting-name" data-i18n="audio.zapret">Режим Zapret (обход DPI)</span>
+                        <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);" data-i18n="audio.zapretHint">Маршрутизация SoundCloud и CDN через zapret / ByeDPI</span>
+                      </div>
+                      <div style="display: flex; align-items: center; gap: 8px;">
+                        <input type="text" class="pill-input" id="input-zapret-port" placeholder="1080" style="width: 70px; text-align: center; height: 32px; font-size: 13px; display: none;" title="Порт Zapret (1080)" />
+                        <button class="effect-switch-btn" id="toggle-zapret-main" type="button" aria-label="Включить Zapret"><span class="thumb"></span></button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <!-- Dynamics & Enhancer -->
@@ -1321,6 +1348,23 @@
                   <span class="setting-name" data-i18n="int.apple">Apple Music</span>
                 </div>
                 <button class="btn-pill-primary" id="btn-open-apple-import" type="button" data-i18n="btn.import">Import</button>
+              </div>
+            </div>
+
+            <div class="setting-item" id="card-ym-import">
+              <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <span style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #ffcc00;">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm3.64 15.36c-.22.36-.6.58-1.02.58-.2 0-.4-.05-.58-.16l-3.04-1.82v-6.6c0-.55.45-1 1-1s1 .45 1 1v5.18l2.36 1.41c.47.28.63.89.35 1.36z M12 4c4.41 0 8 3.59 8 8s-3.59 8-8 8-8-3.59-8-8 3.59-8 8-8z"/>
+                    </svg>
+                  </span>
+                  <div style="display: flex; flex-direction: column;">
+                    <span class="setting-name" data-i18n="int.yandex">Яндекс Музыка</span>
+                    <span style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Импорт плейлистов, альбомов и треков</span>
+                  </div>
+                </div>
+                <button class="btn-pill-primary btn-open-link-import" id="btn-open-ym-import" data-platform="yandex" type="button" data-i18n="btn.import">Import</button>
               </div>
             </div>
             </div>
@@ -3149,7 +3193,7 @@
             <i class="material-icons import-header-icon">cloud_download</i>
             <div>
               <h2 class="import-modal-title">Импорт плейлиста</h2>
-              <p class="import-modal-subtitle">Spotify, YouTube, SoundCloud, файлы и списки</p>
+              <p class="import-modal-subtitle">Spotify, YouTube, SoundCloud, Яндекс Музыка, файлы и списки</p>
             </div>
           </div>
           <button class="import-modal-close" id="import-modal-close-btn" title="Закрыть">
@@ -3175,13 +3219,14 @@
           <!-- Link Tab Content -->
           <div class="import-tab-pane active" id="import-pane-link">
             <div class="import-input-wrap">
-              <input type="text" id="import-link-input" class="import-input" placeholder="Вставьте ссылку на плейлист, альбом или трек..." autofocus />
+              <input type="text" id="import-link-input" class="import-input" placeholder="Вставьте ссылку на плейлист, альбом или трек (Яндекс Музыка, Spotify, YouTube, SoundCloud)..." autofocus />
               <button class="import-paste-btn" id="import-paste-btn" title="Вставить из буфера">Вставить</button>
             </div>
             <div class="import-service-badges">
               <span class="import-badge"><i class="material-icons">music_note</i> Spotify</span>
               <span class="import-badge"><i class="material-icons">smart_display</i> YouTube / Music</span>
               <span class="import-badge"><i class="material-icons">graphic_eq</i> SoundCloud</span>
+              <span class="import-badge"><i class="material-icons">album</i> Яндекс Музыка</span>
               <span class="import-badge"><i class="material-icons">headphones</i> Apple Music</span>
             </div>
           </div>

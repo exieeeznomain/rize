@@ -23,6 +23,7 @@ data class CustomPrefs(
 
     // ---- Аудио ----
     val audioEngine: String = "ytdlp", // ytdlp | audius
+    val soundcloudEngine: String = "alt", // alt | direct | extractor
     val downloadFormat: String = "opus", // opus | ogg | mp3 | flac
     val exportToDownloads: Boolean = true,
     val caching: Boolean = false,
@@ -132,6 +133,9 @@ data class CustomPrefs(
     val proxyEnabled: Boolean = false,
     val proxyHost: String = "",
     val proxyPort: String = "",
+    val zapretEnabled: Boolean = false,
+    val zapretHost: String = "127.0.0.1",
+    val zapretPort: String = "1080",
 
     // ---- Google Sign-In ----
     val googleClientId: String = "",

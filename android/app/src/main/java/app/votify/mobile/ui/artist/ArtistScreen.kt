@@ -651,8 +651,9 @@ private fun ArtistHeader(
                 )
             }
 
-            val listenersCount = artist?.nbFan ?: 0
-            if (listenersCount > 0) {
+            val listenersCount = artist?.monthlyListeners?.takeIf { it > 0L }
+                ?: DeezerApi.calculateMonthlyListeners(artist?.name ?: name, artist?.nbFan ?: 0)
+            if (listenersCount > 0L) {
                 Spacer(Modifier.height(6.dp))
                 val formattedListeners = NumberFormat.getInstance(Locale.forLanguageTag("ru")).format(listenersCount)
                 Text(

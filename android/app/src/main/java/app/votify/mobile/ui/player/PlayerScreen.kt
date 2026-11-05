@@ -354,8 +354,37 @@ fun PlayerScreen(
         }
         }
 
+        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+        val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+            (configuration.screenWidthDp > 600 && configuration.screenWidthDp > configuration.screenHeightDp)
+
         val isOldPlayer = visuals.playerDesign == "old" || visuals.playerDesign == "classic"
-        if (!isOldPlayer) {
+        if (isLandscape) {
+            TabletLandscapePlayerLayout(
+                state = state,
+                isFavorite = isFavorite,
+                isDownloaded = isDownloaded,
+                lyricsVisible = lyricsVisible,
+                lyrics = lyrics,
+                onCollapse = onCollapse,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onSeek = onSeek,
+                onSeekToMs = onSeekToMs,
+                onToggleFavorite = onToggleFavorite,
+                onToggleLyrics = onToggleLyrics,
+                onOpenQueue = onOpenQueue,
+                onAddToPlaylist = onAddToPlaylist,
+                onDownload = onDownload,
+                onOpenMenu = onOpenMenu,
+                onShare = onShare,
+                onOpenArtist = onOpenArtist,
+                onOpenEqualizer = { showEqualizerSheet = true },
+                onOpenRemix = { showSpeedSheet = true },
+                accentColor = accentColor,
+            )
+        } else if (!isOldPlayer) {
             BitChordPlayerLayout(
                 state = state,
                 isFavorite = isFavorite,
@@ -1007,6 +1036,435 @@ fun PlayerScreen(
         }
     }
 }
+}
+
+@Composable
+private fun TabletLandscapePlayerLayout(
+    state: PlayerUiState,
+    isFavorite: Boolean,
+    isDownloaded: Boolean,
+    lyricsVisible: Boolean,
+    lyrics: LyricsState,
+    onCollapse: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onSeekToMs: (Long) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onToggleLyrics: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onShare: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenRemix: () -> Unit,
+    accentColor: Color,
+) {
+    val track = state.current
+    val context = LocalContext.current
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val maxVolume = remember(audioManager) { audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15 }
+    var currentVolume by remember(audioManager) {
+        mutableFloatStateOf((audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (maxVolume / 2)).toFloat())
+    }
+
+    var showArtwork by remember { mutableStateOf(false) }
+    var isTranslated by remember { mutableStateOf(false) }
+    var translatedLines by remember(lyrics) { mutableStateOf<List<String>?>(null) }
+    var isTranslating by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(track?.id) {
+        if (lyrics is LyricsState.Hidden) {
+            onToggleLyrics()
+        }
+    }
+
+    Row(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        // Left Column: Artwork + Title/Artist + Scrubber + Controls + Volume
+        Column(
+            Modifier
+                .weight(0.46f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Header: Collapse arrow + "Now playing" title
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onCollapse,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.player_collapse),
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.player_now_playing),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = Color.White.copy(alpha = 0.85f),
+                )
+                Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = stringResource(if (isFavorite) R.string.action_remove_favorite else R.string.action_add_favorite),
+                        tint = if (isFavorite) accentColor else Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+
+            // Center Artwork: Square, responsive, elegant shadow
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!track?.cover.isNullOrBlank()) {
+                    AsyncImage(
+                        model = track?.cover,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .shadow(16.dp, RoundedCornerShape(20.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.White.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.MusicNote,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.5f),
+                            modifier = Modifier.size(64.dp),
+                        )
+                    }
+                }
+            }
+
+            // Title & Artist
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = track?.title ?: "—",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = track?.artist ?: "",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = Color.White.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { track?.artist?.let(onOpenArtist) },
+                )
+            }
+
+            // Scrubber
+            BitChordScrubber(
+                progress = state.progress,
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                onSeek = onSeek,
+            )
+
+            // Transport Controls
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier.size(46.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.SkipPrevious,
+                        contentDescription = stringResource(R.string.player_previous),
+                        tint = Color.White,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+
+                Spacer(Modifier.width(28.dp))
+
+                IconButton(
+                    onClick = onPlayPause,
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Icon(
+                        if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = stringResource(if (state.isPlaying) R.string.player_pause else R.string.player_play),
+                        tint = Color.White,
+                        modifier = Modifier.size(46.dp),
+                    )
+                }
+
+                Spacer(Modifier.width(28.dp))
+
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.size(46.dp),
+                    enabled = state.hasNext,
+                ) {
+                    Icon(
+                        Icons.Filled.SkipNext,
+                        contentDescription = stringResource(R.string.player_next),
+                        tint = if (state.hasNext) Color.White else Color.White.copy(alpha = 0.35f),
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+
+            // Volume Slider
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.VolumeDown,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable {
+                            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                            currentVolume = 0f
+                        },
+                )
+                BitChordVolumeSlider(
+                    volume = currentVolume,
+                    maxVolume = maxVolume.toFloat(),
+                    onVolumeChange = { newVol ->
+                        currentVolume = newVol
+                        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, newVol.toInt(), 0)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                )
+                Icon(
+                    Icons.AutoMirrored.Outlined.VolumeUp,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable {
+                            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, maxVolume, 0)
+                            currentVolume = maxVolume.toFloat()
+                        },
+                )
+            }
+        }
+
+        // Right Column: Lyrics + Action Controls Bar
+        Column(
+            Modifier
+                .weight(0.54f)
+                .fillMaxHeight(),
+        ) {
+            // Top action bar on right side
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = { showArtwork = !showArtwork },
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    BitChordLyricsIcon(
+                        tint = if (!showArtwork) Color.White else Color.White.copy(alpha = 0.45f),
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.White.copy(alpha = 0.12f),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Headphones,
+                            contentDescription = "Ремиксы (скорость, тембр)",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable(onClick = onOpenRemix),
+                        )
+                        Icon(
+                            Icons.Outlined.GraphicEq,
+                            contentDescription = "Эквалайзер",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable(onClick = onOpenEqualizer),
+                        )
+                        Icon(
+                            Icons.Outlined.Download,
+                            contentDescription = stringResource(R.string.action_download),
+                            tint = if (isDownloaded) accentColor else Color.White,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable(onClick = onDownload),
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onOpenQueue,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = stringResource(R.string.player_queue),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenMenu,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.MoreHoriz,
+                            contentDescription = "Menu",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+
+            // Synced lyrics view filling the right pane
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (showArtwork || lyrics is LyricsState.NotFound) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (lyrics is LyricsState.NotFound) {
+                            Text(
+                                text = stringResource(R.string.lyrics_not_found),
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        } else {
+                            Text(
+                                text = track?.title ?: "",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = track?.artist ?: "",
+                                color = Color.White.copy(alpha = 0.5f),
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
+                } else {
+                    when (lyrics) {
+                        LyricsState.Hidden, LyricsState.Loading -> {
+                            CircularProgressIndicator(
+                                color = Color.White.copy(alpha = 0.6f),
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+                        is LyricsState.Loaded -> {
+                            BitChordLyricsView(
+                                lyrics = lyrics.lyrics,
+                                positionMs = state.positionMs,
+                                onSeekToMs = onSeekToMs,
+                                translatedLines = if (isTranslated) translatedLines else null,
+                                isTranslated = isTranslated,
+                                isTranslating = isTranslating,
+                                onToggleTranslate = {
+                                    isTranslated = !isTranslated
+                                    if (isTranslated && translatedLines == null) {
+                                        isTranslating = true
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val raw = lyrics.lyrics.lines.map { it.text }
+                                            val res = translateLyricsLines(raw)
+                                            withContext(Dispatchers.Main) {
+                                                translatedLines = res
+                                                isTranslating = false
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        LyricsState.NotFound -> Unit
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

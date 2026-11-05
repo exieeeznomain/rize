@@ -537,7 +537,7 @@
 
     <string name="import_title">Playlist import</string>
     <string name="import_url_hint">Playlist link</string>
-    <string name="import_supported">YouTube, Spotify and SoundCloud playlists are supported</string>
+    <string name="import_supported">YouTube, Spotify, SoundCloud and Yandex Music playlists are supported</string>
     <string name="import_button">Import</string>
     <string name="import_loading">Loading tracks — a large playlist may take a couple of minutes…</string>
     <string name="import_found">Tracks found</string>

@@ -44,6 +44,8 @@ fun ProxySettingsScreen(
     var serverDraft by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
     var hostDraft by remember(prefs.proxyHost) { mutableStateOf(prefs.proxyHost) }
     var portDraft by remember(prefs.proxyPort) { mutableStateOf(prefs.proxyPort) }
+    var zapretHostDraft by remember(prefs.zapretHost) { mutableStateOf(prefs.zapretHost) }
+    var zapretPortDraft by remember(prefs.zapretPort) { mutableStateOf(prefs.zapretPort) }
 
     SettingsScaffold(stringResource(R.string.settings_proxy), contentPadding, onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -100,6 +102,38 @@ fun ProxySettingsScreen(
                         viewModel.updatePrefs { it.copy(proxyHost = hostDraft.trim(), proxyPort = portDraft.trim()) }
                     },
                 )
+            }
+
+            SettingsSectionLabel("Обход блокировок (Zapret / DPI)")
+            SettingsCard {
+                SettingsToggleRow(
+                    title = "Режим Zapret",
+                    subtitle = "Прямой доступ к серверам SoundCloud, YouTube и CDN в обход ограничений DPI",
+                    checked = prefs.zapretEnabled,
+                    onChange = { v -> viewModel.updatePrefs { it.copy(zapretEnabled = v) } },
+                )
+                if (prefs.zapretEnabled) {
+                    SettingsDivider()
+                    Column(Modifier.padding(vertical = 10.dp)) {
+                        VotifyTextField(zapretHostDraft, { zapretHostDraft = it }, "Хост Zapret (127.0.0.1)")
+                        Spacer(Modifier.height(10.dp))
+                        VotifyTextField(zapretPortDraft, { zapretPortDraft = it }, "Порт Zapret / ByeDPI (1080)")
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Маршрутизирует запросы к стримам через локальный или удаленный сервис zapret / ByeDPI.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VotifyColors.TextMuted,
+                        )
+                    }
+                    SettingsCtaPill(
+                        text = stringResource(R.string.action_save),
+                        onClick = {
+                            viewModel.updatePrefs {
+                                it.copy(zapretHost = zapretHostDraft.trim(), zapretPort = zapretPortDraft.trim())
+                            }
+                        },
+                    )
+                }
             }
         }
     }

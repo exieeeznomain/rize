@@ -77,15 +77,31 @@ const DATA_DIR = path.join(PERSISTENT_DIR, 'data');
 let networkConfig = {
   streamSource: 'yt-dlp',
   audioQuality: 'medium',
+  audioEngine: 'ytdlp',
+  soundcloudEngine: 'alt', // 'alt' (Bypass DRM/ALT copies) | 'direct' (SoundCloud API v2) | 'ytdlp' (yt-dlp)
+  zapretEnabled: false,
+  zapretMode: 'auto', // 'auto' | 'socks' | 'http'
+  zapretHost: '127.0.0.1',
+  zapretPort: 1080,
+  proxyEnabled: false,
+  proxyHost: '',
+  proxyPort: '',
 };
 
 function loadNetworkConfig() {
   try {
     if (fs.existsSync(NETWORK_FILE)) {
       const data = JSON.parse(fs.readFileSync(NETWORK_FILE, 'utf-8'));
-      networkConfig.audioQuality = ['low', 'medium', 'high'].includes(data.audioQuality)
-        ? data.audioQuality
-        : networkConfig.audioQuality;
+      if (['low', 'medium', 'high'].includes(data.audioQuality)) networkConfig.audioQuality = data.audioQuality;
+      if (['ytdlp', 'audius'].includes(data.audioEngine)) networkConfig.audioEngine = data.audioEngine;
+      if (['alt', 'direct', 'ytdlp'].includes(data.soundcloudEngine)) networkConfig.soundcloudEngine = data.soundcloudEngine;
+      if (typeof data.zapretEnabled === 'boolean') networkConfig.zapretEnabled = data.zapretEnabled;
+      if (typeof data.zapretMode === 'string') networkConfig.zapretMode = data.zapretMode;
+      if (data.zapretHost) networkConfig.zapretHost = String(data.zapretHost).trim();
+      if (data.zapretPort) networkConfig.zapretPort = Number(data.zapretPort) || 1080;
+      if (typeof data.proxyEnabled === 'boolean') networkConfig.proxyEnabled = data.proxyEnabled;
+      if (data.proxyHost) networkConfig.proxyHost = String(data.proxyHost).trim();
+      if (data.proxyPort) networkConfig.proxyPort = String(data.proxyPort).trim();
     }
   } catch (e) {
     /* ignore */
@@ -94,17 +110,65 @@ function loadNetworkConfig() {
 loadNetworkConfig();
 
 function saveNetworkConfig(config) {
-  if (config && ['low', 'medium', 'high'].includes(config.audioQuality)) {
-    networkConfig.audioQuality = config.audioQuality;
+  if (config) {
+    if (['low', 'medium', 'high'].includes(config.audioQuality)) networkConfig.audioQuality = config.audioQuality;
+    if (['ytdlp', 'audius'].includes(config.audioEngine)) networkConfig.audioEngine = config.audioEngine;
+    if (['alt', 'direct', 'ytdlp'].includes(config.soundcloudEngine)) networkConfig.soundcloudEngine = config.soundcloudEngine;
+    if (typeof config.zapretEnabled === 'boolean') networkConfig.zapretEnabled = config.zapretEnabled;
+    if (typeof config.zapretMode === 'string') networkConfig.zapretMode = config.zapretMode;
+    if (config.zapretHost) networkConfig.zapretHost = String(config.zapretHost).trim();
+    if (config.zapretPort) networkConfig.zapretPort = Number(config.zapretPort) || 1080;
+    if (typeof config.proxyEnabled === 'boolean') networkConfig.proxyEnabled = config.proxyEnabled;
+    if (config.proxyHost !== undefined) networkConfig.proxyHost = String(config.proxyHost).trim();
+    if (config.proxyPort !== undefined) networkConfig.proxyPort = String(config.proxyPort).trim();
   }
   networkConfig.streamSource = 'yt-dlp';
-  fs.writeFileSync(NETWORK_FILE, JSON.stringify(networkConfig, null, 2), 'utf-8');
+  try {
+    fs.writeFileSync(NETWORK_FILE, JSON.stringify(networkConfig, null, 2), 'utf-8');
+  } catch (_) {}
   return networkConfig;
 }
 
 // Expose the active yt-dlp engine together with the persisted quality setting.
 function getNetworkConfig() {
   return networkConfig;
+}
+
+function getSoundcloudEngine() {
+  return networkConfig.soundcloudEngine || 'alt';
+}
+
+function setSoundcloudEngine(engine) {
+  if (['alt', 'direct', 'ytdlp'].includes(engine)) {
+    networkConfig.soundcloudEngine = engine;
+    try {
+      saveNetworkConfig(networkConfig);
+    } catch (_) {}
+  }
+  return networkConfig.soundcloudEngine;
+}
+
+function getZapretConfig() {
+  return {
+    enabled: Boolean(networkConfig.zapretEnabled),
+    mode: networkConfig.zapretMode || 'auto',
+    host: networkConfig.zapretHost || '127.0.0.1',
+    port: networkConfig.zapretPort || 1080,
+  };
+}
+
+function setZapretConfig(cfg) {
+  if (cfg) {
+    if (typeof cfg.enabled === 'boolean') networkConfig.zapretEnabled = cfg.enabled;
+    if (typeof cfg.zapretEnabled === 'boolean') networkConfig.zapretEnabled = cfg.zapretEnabled;
+    if (cfg.mode) networkConfig.zapretMode = cfg.mode;
+    if (cfg.host) networkConfig.zapretHost = String(cfg.host).trim();
+    if (cfg.port) networkConfig.zapretPort = Number(cfg.port) || 1080;
+    try {
+      saveNetworkConfig(networkConfig);
+    } catch (_) {}
+  }
+  return getZapretConfig();
 }
 
 /**
@@ -1494,8 +1558,32 @@ async function scSearch(query, limit = 12) {
   }
 }
 
-async function scGetStreamUrl(trackId) {
+async function scGetTrackMeta(trackId) {
   const numericId = String(trackId).replace('sc_', '');
+  const clientId = await scGetClientId();
+  if (!clientId) return null;
+  try {
+    const track = await httpGet(
+      `https://api-v2.soundcloud.com/tracks/${numericId}?client_id=${clientId}`,
+      10000
+    );
+    if (!track || !track.title) return null;
+    return {
+      id: 'sc_' + track.id,
+      title: track.title,
+      artist: track.user?.username || track.publisher_metadata?.artist || '',
+      duration: Math.round((track.duration || 0) / 1000),
+      artwork: (track.artwork_url || '').replace('-large', '-t500x500'),
+      monetization_model: track.monetization_model,
+      policy: track.policy,
+      streamable: track.streamable,
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function scGetStreamUrlDirect(numericId) {
   const clientId = await scGetClientId();
   if (!clientId) return null;
   try {
@@ -1528,6 +1616,116 @@ async function scGetStreamUrl(trackId) {
     console.error('[soundcloud] Stream error:', e.message);
     return null;
   }
+}
+
+/**
+ * Функция ALT (Обход DRM и превью, как в sc-player):
+ * Если трек заблокирован, защищен DRM или доступен на SoundCloud только в виде 30-секундного
+ * превью, автоматически ищет другую копию этой же аудиозаписи, сверяет её по длительности/названию
+ * и возвращает альтернативный поток.
+ */
+async function scFindAltStream(numericId) {
+  try {
+    const meta = await scGetTrackMeta(numericId);
+    const title = meta?.title;
+    const artist = meta?.artist;
+    if (!title && !artist) return null;
+
+    const query = [artist, title].filter(Boolean).join(' - ');
+
+    // 1. Поиск альтернативных копий на SoundCloud
+    const alts = await scSearch(query, 6);
+    for (const alt of alts) {
+      const altNumId = String(alt.id).replace('sc_', '');
+      if (altNumId === String(numericId)) continue;
+      // Если длительность совпадает в пределах 15 секунд — это альтернативная копия трека
+      if (meta?.duration > 0 && Math.abs((alt.duration || 0) - meta.duration) <= 15) {
+        const stream = await scGetStreamUrlDirect(altNumId);
+        if (stream && !stream.includes('preview')) {
+          console.log(`[soundcloud-alt] Найдена альтернативная копия трека на SoundCloud: ${alt.title} (${alt.id})`);
+          return stream;
+        }
+      }
+    }
+
+    // 2. Fallback на полный поток из внешнего каталога / YouTube
+    const ytTracks = await searchTracks(query, 1, false);
+    if (ytTracks && ytTracks.length > 0 && ytTracks[0].id) {
+      const ytStream = await fetchStreamUrl(ytTracks[0].id);
+      if (ytStream) {
+        console.log(`[soundcloud-alt] Подключен альтернативный поток через YouTube/Opus: ${ytTracks[0].title}`);
+        return ytStream;
+      }
+    }
+  } catch (e) {
+    console.warn('[soundcloud-alt] Ошибка поиска альтернативного трека:', e.message);
+  }
+  return null;
+}
+
+async function scGetStreamUrl(trackId) {
+  const numericId = String(trackId).replace('sc_', '');
+  const engine = networkConfig.soundcloudEngine || 'alt';
+
+  // 1. Движок yt-dlp: прямое извлечение через экстрактор yt-dlp
+  if (engine === 'ytdlp') {
+    try {
+      const ytdlpPath = process.env.YT_DLP_PATH || findYtDlp();
+      const scUrl = `https://api.soundcloud.com/tracks/${numericId}`;
+      const args = [
+        '--no-check-certificates',
+        '--no-warnings',
+        '--no-playlist',
+        '--quiet',
+        '-g',
+        '-f',
+        'bestaudio/best',
+        '--socket-timeout',
+        '8',
+        '--user-agent',
+        YT_UA,
+      ];
+      if (networkConfig.zapretEnabled) {
+        const zapretProxy = (networkConfig.zapretMode === 'socks')
+          ? `socks5://${networkConfig.zapretHost || '127.0.0.1'}:${networkConfig.zapretPort || 1080}`
+          : `http://${networkConfig.zapretHost || '127.0.0.1'}:${networkConfig.zapretPort || 1080}`;
+        args.push('--proxy', zapretProxy);
+      }
+      args.push(scUrl);
+      const proc = spawn(ytdlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const stream = await new Promise((resolve) => {
+        let out = '';
+        proc.stdout.on('data', d => { out += d; });
+        proc.on('close', () => resolve(out.trim().split('\n')[0] || null));
+        setTimeout(() => { proc.kill(); resolve(null); }, 10000);
+      });
+      if (stream && stream.startsWith('http')) return stream;
+    } catch (_) {}
+  }
+
+  // 2. Прямой поток SoundCloud API v2
+  const directUrl = await scGetStreamUrlDirect(numericId);
+
+  // Если выбран режим direct — возвращаем только прямой поток SoundCloud
+  if (engine === 'direct') {
+    return directUrl;
+  }
+
+  // 3. Режим ALT (Умный обход DRM, превью и блокировок) — по умолчанию
+  if (engine === 'alt') {
+    // Проверяем, не является ли трек 30-секундным превью или заблокированным
+    const meta = await scGetTrackMeta(numericId);
+    const isShortPreview = meta && meta.duration > 45 && directUrl && (directUrl.includes('preview') || directUrl.includes('/snippets/'));
+    if (directUrl && !isShortPreview) {
+      return directUrl;
+    }
+    // Если прямой стрим не получен или это 30s превью/DRM: запускаем автопоиск копии!
+    const altStream = await scFindAltStream(numericId);
+    if (altStream) return altStream;
+    if (directUrl) return directUrl; // Если копий не нашлось, отдаем хотя бы превью
+  }
+
+  return directUrl;
 }
 
 function resolveHttpRedirect(rawUrl, maxRedirects = 5) {
@@ -1751,7 +1949,15 @@ module.exports = {
   // soundcloud
   scSearch,
   scGetStreamUrl,
+  scGetStreamUrlDirect,
+  scGetTrackMeta,
+  scFindAltStream,
   scImportPlaylist,
+  getSoundcloudEngine,
+  setSoundcloudEngine,
+  // zapret
+  getZapretConfig,
+  setZapretConfig,
   // audius & audio engine
   AUDIUS_APP_NAME,
   AUDIUS_API_BASE,

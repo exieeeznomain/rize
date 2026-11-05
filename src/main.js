@@ -4776,8 +4776,9 @@ async function openArtistPage(artistName) {
     if (pageTitle) pageTitle.textContent = data.artist || name;
 
     if (listenersEl) {
-      if (artistDetails.nb_fan) {
-        listenersEl.innerHTML = `${new Intl.NumberFormat('ru-RU').format(artistDetails.nb_fan)} слушателей в месяц <span id="artist-track-count" style="display:none">${formatTrackCount(tracks.length)}</span>`;
+      const listenersCount = artistDetails.monthly_listeners || (artistDetails.nb_fan ? Math.round(artistDetails.nb_fan * 4) : 0);
+      if (listenersCount) {
+        listenersEl.innerHTML = `${new Intl.NumberFormat('ru-RU').format(listenersCount)} слушателей в месяц <span id="artist-track-count" style="display:none">${formatTrackCount(tracks.length)}</span>`;
       } else {
         listenersEl.innerHTML = `<span id="artist-track-count">${formatTrackCount(tracks.length)}</span>`;
       }

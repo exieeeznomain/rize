@@ -50,6 +50,29 @@ fun AudioSettingsScreen(
                 )
                 SettingsDivider()
                 SettingsValueRow(
+                    title = "Движок SoundCloud",
+                    subtitle = when (prefs.soundcloudEngine) {
+                        "direct" -> "Прямой API (SoundCloud API v2)"
+                        "extractor" -> "NewPipe Extractor"
+                        else -> "ALT Режим (Умный обход DRM и превью)"
+                    },
+                    value = when (prefs.soundcloudEngine) {
+                        "direct" -> "Прямой API"
+                        "extractor" -> "NewPipe"
+                        else -> "ALT Режим"
+                    },
+                    trailing = Icons.Outlined.Headphones,
+                    options = listOf(
+                        "alt" to "ALT Режим (Умный обход DRM и превью)",
+                        "direct" to "Прямой API (SoundCloud API v2)",
+                        "extractor" to "Экстрактор (NewPipe)",
+                    ),
+                    onPick = { key ->
+                        viewModel.updatePrefs { it.copy(soundcloudEngine = key) }
+                    },
+                )
+                SettingsDivider()
+                SettingsValueRow(
                     title = stringResource(R.string.settings_quality),
                     subtitle = stringResource(R.string.settings_quality_sub),
                     value = qualityLabel(settings.audioQuality),

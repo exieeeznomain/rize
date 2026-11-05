@@ -7894,8 +7894,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       // Monthly listeners / track count
       if (listenersEl) {
-        if (artistDetails.nb_fan) {
-          listenersEl.innerHTML = `${new Intl.NumberFormat('ru-RU').format(artistDetails.nb_fan)} слушателей в месяц`;
+        const listenersCount = artistDetails.monthly_listeners || (artistDetails.nb_fan ? Math.round(artistDetails.nb_fan * 4) : 0);
+        if (listenersCount) {
+          listenersEl.innerHTML = `${new Intl.NumberFormat('ru-RU').format(listenersCount)} слушателей в месяц`;
         } else {
           listenersEl.innerHTML = `${tracks.length} треков`;
         }
@@ -12802,6 +12803,99 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   initAudioEngineUI();
 
+  // --- SoundCloud Engine UI ---
+  const selectScEngine = document.getElementById('select-sc-engine');
+  async function initSoundcloudEngineUI() {
+    let saved = 'alt';
+    try { saved = localStorage.getItem('votify_sc_engine') || 'alt'; } catch (_) {}
+    try {
+      const res = await fetch(`${apiBaseUrl()}/api/settings/soundcloud-engine`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.engine) saved = data.engine;
+      }
+    } catch (_) {}
+    if (selectScEngine) {
+      selectScEngine.value = saved;
+      selectScEngine.addEventListener('change', async () => {
+        const val = selectScEngine.value || 'alt';
+        try { localStorage.setItem('votify_sc_engine', val); } catch (_) {}
+        try {
+          await fetch(`${apiBaseUrl()}/api/settings/soundcloud-engine`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ engine: val })
+          });
+          const labels = {
+            alt: 'SoundCloud: ALT Режим (Умный обход DRM и превью)',
+            direct: 'SoundCloud: Прямой API (оригинальный поток)',
+            ytdlp: 'SoundCloud: Экстрактор yt-dlp',
+          };
+          showToast(labels[val] || 'Настройки SoundCloud обновлены', 'info');
+        } catch (_) {}
+      });
+    }
+  }
+  initSoundcloudEngineUI();
+
+  // --- Zapret (DPI Bypass) UI ---
+  const toggleZapret = document.getElementById('toggle-zapret-main');
+  const inputZapretPort = document.getElementById('input-zapret-port');
+  async function initZapretUI() {
+    let zapretActive = false;
+    let zapretPort = 1080;
+    try {
+      zapretActive = localStorage.getItem('votify_zapret_enabled') === '1';
+      zapretPort = Number(localStorage.getItem('votify_zapret_port')) || 1080;
+    } catch (_) {}
+    try {
+      const res = await fetch(`${apiBaseUrl()}/api/settings/zapret`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.zapret) {
+          zapretActive = Boolean(data.zapret.enabled);
+          if (data.zapret.port) zapretPort = data.zapret.port;
+        }
+      }
+    } catch (_) {}
+    if (toggleZapret) {
+      toggleZapret.classList.toggle('active', zapretActive);
+      if (inputZapretPort) {
+        inputZapretPort.value = String(zapretPort);
+        inputZapretPort.style.display = zapretActive ? 'inline-block' : 'none';
+      }
+      toggleZapret.addEventListener('click', async () => {
+        const nowActive = !toggleZapret.classList.contains('active');
+        toggleZapret.classList.toggle('active', nowActive);
+        if (inputZapretPort) inputZapretPort.style.display = nowActive ? 'inline-block' : 'none';
+        try { localStorage.setItem('votify_zapret_enabled', nowActive ? '1' : '0'); } catch (_) {}
+        const portVal = Number(inputZapretPort?.value) || 1080;
+        try {
+          await fetch(`${apiBaseUrl()}/api/settings/zapret`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: nowActive, port: portVal })
+          });
+          showToast(nowActive ? 'Режим Zapret включен (обход блокировок SoundCloud/CDN)' : 'Режим Zapret выключен', 'info');
+        } catch (_) {}
+      });
+    }
+    if (inputZapretPort) {
+      inputZapretPort.addEventListener('change', async () => {
+        const p = Number(inputZapretPort.value) || 1080;
+        try { localStorage.setItem('votify_zapret_port', String(p)); } catch (_) {}
+        try {
+          await fetch(`${apiBaseUrl()}/api/settings/zapret`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: toggleZapret?.classList.contains('active'), port: p })
+          });
+        } catch (_) {}
+      });
+    }
+  }
+  initZapretUI();
+
   const sliderCrossfade = document.getElementById('slider-crossfade');
   const valCrossfade = document.getElementById('val-crossfade');
   if (sliderCrossfade) {
@@ -15039,8 +15133,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         linkImportUrl.placeholder = 'Paste a YouTube Music link';
       } else if (platform === 'soundcloud') {
         linkImportUrl.placeholder = 'Paste a SoundCloud playlist or track link';
+      } else if (platform === 'yandex') {
+        linkImportUrl.placeholder = 'Вставьте ссылку на плейлист, альбом или трек Яндекс Музыки';
       } else {
-        linkImportUrl.placeholder = 'Paste a YouTube, YouTube Music or SoundCloud link';
+        linkImportUrl.placeholder = 'Вставьте ссылку Spotify, YouTube, SoundCloud или Яндекс Музыки';
       }
     }
     if (linkImportStatus) {
@@ -15079,6 +15175,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (btnCancelLinkImport) btnCancelLinkImport.disabled = true;
 
     if (url.includes('soundcloud.com')) setPlatform('soundcloud', false);
+    else if (url.includes('music.yandex.') || url.includes('yandex.ru/music') || url.includes('yandex.com/music')) setPlatform('yandex', false);
     else if (url.includes('music.youtube.com')) setPlatform('ytmusic', false);
     else if (url.includes('youtube.com') || url.includes('youtu.be')) setPlatform('youtube', false);
 

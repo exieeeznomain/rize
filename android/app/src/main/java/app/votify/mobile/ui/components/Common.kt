@@ -186,25 +186,25 @@ fun TrackRow(
             }
         }
     }
-    if (downloadFraction != null) {
-        // Thin hand-rolled progress bar (no deprecated progress APIs).
-        Box(
-            Modifier
-                .padding(horizontal = 12.dp, vertical = 3.dp)
-                .fillMaxWidth()
-                .height(3.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(VotifyColors.SurfaceContainerHigh),
-        ) {
+        if (downloadFraction != null) {
+            // Sleek hairline progress bar preserving row layout stability
             Box(
                 Modifier
-                    .fillMaxWidth(downloadFraction.coerceIn(0.02f, 1f))
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(VotifyColors.Primary),
-            )
+                    .padding(horizontal = 12.dp)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(VotifyColors.SurfaceContainerHigh),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(downloadFraction.coerceIn(0.02f, 1f))
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(VotifyColors.Primary),
+                )
+            }
         }
-    }
 }
 }
 

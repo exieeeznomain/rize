@@ -567,10 +567,50 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .blur(searchBlurDp),
-                            enterTransition = { androidx.compose.animation.EnterTransition.None },
-                            exitTransition = { androidx.compose.animation.ExitTransition.None },
-                            popEnterTransition = { androidx.compose.animation.EnterTransition.None },
-                            popExitTransition = { androidx.compose.animation.ExitTransition.None },
+                            enterTransition = {
+                                val target = targetState.destination.route.orEmpty()
+                                val isRootTab = target in listOf(Tab.Home.route, Tab.Library.route, Tab.Profile.route, Tab.Search.route)
+                                if (isRootTab) {
+                                    androidx.compose.animation.fadeIn(animationSpec = tween(280)) +
+                                        androidx.compose.animation.scaleIn(initialScale = 0.98f, animationSpec = tween(280))
+                                } else {
+                                    androidx.compose.animation.slideInHorizontally(
+                                        initialOffsetX = { fullWidth -> (fullWidth * 0.28f).toInt() },
+                                        animationSpec = tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                    ) + androidx.compose.animation.fadeIn(animationSpec = tween(280))
+                                }
+                            },
+                            exitTransition = {
+                                val current = initialState.destination.route.orEmpty()
+                                val isRootTab = current in listOf(Tab.Home.route, Tab.Library.route, Tab.Profile.route, Tab.Search.route)
+                                if (isRootTab) {
+                                    androidx.compose.animation.fadeOut(animationSpec = tween(220))
+                                } else {
+                                    androidx.compose.animation.slideOutHorizontally(
+                                        targetOffsetX = { fullWidth -> -(fullWidth * 0.15f).toInt() },
+                                        animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                    ) + androidx.compose.animation.fadeOut(animationSpec = tween(240))
+                                }
+                            },
+                            popEnterTransition = {
+                                val target = targetState.destination.route.orEmpty()
+                                val isRootTab = target in listOf(Tab.Home.route, Tab.Library.route, Tab.Profile.route, Tab.Search.route)
+                                if (isRootTab) {
+                                    androidx.compose.animation.fadeIn(animationSpec = tween(280)) +
+                                        androidx.compose.animation.scaleIn(initialScale = 0.98f, animationSpec = tween(280))
+                                } else {
+                                    androidx.compose.animation.slideInHorizontally(
+                                        initialOffsetX = { fullWidth -> -(fullWidth * 0.18f).toInt() },
+                                        animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                    ) + androidx.compose.animation.fadeIn(animationSpec = tween(260))
+                                }
+                            },
+                            popExitTransition = {
+                                androidx.compose.animation.slideOutHorizontally(
+                                    targetOffsetX = { fullWidth -> (fullWidth * 0.35f).toInt() },
+                                    animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                ) + androidx.compose.animation.fadeOut(animationSpec = tween(240))
+                            },
                         ) {
                             composable(Tab.Home.route) {
                             HomeScreen(
@@ -949,8 +989,12 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
 
         AnimatedVisibility(
             visible = playerExpanded && playerState.current != null,
-            enter = slideInVertically(tween(180)) { it } + fadeIn(tween(140)),
-            exit = slideOutVertically(tween(150)) { it } + fadeOut(tween(110)),
+            enter = slideInVertically(
+                animationSpec = tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            ) { it } + fadeIn(tween(260)),
+            exit = slideOutVertically(
+                animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            ) { it } + fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             val cp = parseCustomPrefs(settings.customPrefs)

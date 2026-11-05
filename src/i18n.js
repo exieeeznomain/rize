@@ -234,6 +234,11 @@
       'int.ytmusic': 'YouTube Music',
       'int.soundcloud': 'SoundCloud',
       'int.apple': 'Apple Music',
+      'int.yandex': 'Yandex Music',
+      'audio.scEngine': 'SoundCloud Engine',
+      'audio.scEngineHint': 'Playback and DRM/preview bypass mode for SoundCloud',
+      'audio.zapret': 'Zapret Mode (DPI Bypass)',
+      'audio.zapretHint': 'Route SoundCloud and CDN requests through zapret / ByeDPI',
 
       'about.playerName': 'RIZE Music Player',
 
@@ -515,6 +520,11 @@
       'int.ytmusic': 'YouTube Music',
       'int.soundcloud': 'SoundCloud',
       'int.apple': 'Apple Music',
+      'int.yandex': 'Яндекс Музыка',
+      'audio.scEngine': 'Движок SoundCloud',
+      'audio.scEngineHint': 'Воспроизведение, обход DRM и превью SoundCloud',
+      'audio.zapret': 'Режим Zapret (обход DPI)',
+      'audio.zapretHint': 'Маршрутизация SoundCloud и CDN через zapret / ByeDPI',
 
       'about.playerName': 'Музыкальный плеер RIZE',
 
