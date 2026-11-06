@@ -45,4 +45,21 @@ test('Tauri Rust Backend & UI Fixes Verification', async (t) => {
     assert.ok(css.includes('#btn-edit-current-track'), 'styles.css must have responsive rules for #btn-edit-current-track');
     assert.ok(css.includes('#btn-playbar-more'), 'styles.css must have responsive rules for #btn-playbar-more');
   });
+
+  await t.test('5. Track row and list layout prevents 1-letter truncation bug in WebKitGTK', () => {
+    const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
+
+    assert.ok(css.includes('.track-row-info {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;'), 'track-row-info must stretch children horizontally');
+    assert.ok(css.includes('.track-row-title {\n  display: block;\n  width: 100%;'), 'track-row-title must have width: 100%');
+    assert.ok(css.includes('.track-row-artist {\n  display: block;\n  width: 100%;'), 'track-row-artist must have width: 100% and not fit-content');
+    assert.ok(css.includes('.track-row-duration {\n  font-size: calc(12px * var(--font-scale, 1));\n  color: var(--md-sys-color-outline);\n  flex-shrink: 0;\n  font-variant-numeric: tabular-nums;\n  margin-left: auto;'), 'track-row-duration must have margin-left: auto');
+  });
+
+  await t.test('6. Virtual scrolling performance eliminates per-row canvas color calculation stalls', () => {
+    const appJs = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+
+    assert.ok(!appJs.includes('getCoverDominantColors(colorSource).then'), 'createTrackRow must not invoke getCoverDominantColors per row on virtual scroll');
+    assert.ok(appJs.includes('highlightPlayingRow(container);'), 'renderChunk must pass container to highlightPlayingRow to avoid full-document thrashing');
+    assert.ok(appJs.includes('function highlightPlayingRow(targetContainer = null)'), 'highlightPlayingRow must accept targetContainer for scoped updates');
+  });
 });

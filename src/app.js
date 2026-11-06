@@ -7478,36 +7478,19 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         }
 
-        // Фон под обложкой из её доминирующего цвета (как в плеере).
-        // Кэш, чтобы не пересчитывать при каждом рендере строки.
+        // Фон под обложкой: используем быстрый цвет из кэша, если уже известен,
+        // без синхронного canvas-парсинга при виртуальном скролле списка.
         if (rowThumb) {
-          // Для расчёта цвета берём источник, который точно отдаёт CORS:
-          // yt3.googleusercontent.com не грузится с crossOrigin, поэтому
-          // используем i.ytimg.com по ID видео (см. getCoverDominantColors).
           const cleanIdForColor = String(track.id || '').replace(/^yt_/, '').trim();
           const colorSource = /^[a-zA-Z0-9_-]{11}$/.test(cleanIdForColor)
             ? `https://i.ytimg.com/vi/${cleanIdForColor}/hqdefault.jpg`
             : rowThumb;
           const wrap = row.querySelector('.track-row-thumb-wrap');
           const cached = state._thumbColorCache && state._thumbColorCache[colorSource];
-          const applyColor = (col) => {
-            if (!wrap || !col) return;
-            wrap.style.backgroundColor = col;
+          if (cached && wrap) {
+            wrap.style.backgroundColor = cached;
             const fb = wrap.querySelector('.track-row-thumb-fallback');
-            if (fb) fb.style.color = col;
-          };
-          if (cached) {
-            applyColor(cached);
-          } else {
-            if (!state._thumbColorCache) state._thumbColorCache = {};
-            if (!state._thumbColorPending) state._thumbColorPending = {};
-            if (!state._thumbColorPending[colorSource]) {
-              state._thumbColorPending[colorSource] = true;
-              getCoverDominantColors(colorSource).then(([domColor]) => {
-                state._thumbColorCache[colorSource] = domColor;
-                if (wrap && wrap.isConnected) applyColor(domColor);
-              }).catch(() => {});
-            }
+            if (fb) fb.style.color = cached;
           }
         }
 
@@ -7664,13 +7647,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     function renderChunk() {
       if (!scrollParent || container._isDraggingReorder) return;
-      const parentRect = scrollParent.getBoundingClientRect();
-      const containerRect = container.getBoundingClientRect();
-      const relativeTop = containerRect.top - parentRect.top + scrollParent.scrollTop;
+      const scrollTop = scrollParent.scrollTop;
+      const clientHeight = scrollParent.clientHeight;
+      const relativeTop = container.offsetTop || 0;
       
-      const visibleTop = Math.max(0, scrollParent.scrollTop - relativeTop);
+      const visibleTop = Math.max(0, scrollTop - relativeTop);
       let startIndex = Math.floor(visibleTop / itemHeight) - overscan;
-      let endIndex = Math.ceil((visibleTop + scrollParent.clientHeight) / itemHeight) + overscan;
+      let endIndex = Math.ceil((visibleTop + clientHeight) / itemHeight) + overscan;
       
       startIndex = Math.floor(startIndex / 5) * 5;
       endIndex = Math.ceil(endIndex / 5) * 5;
@@ -7696,7 +7679,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       container.style.paddingBottom = `${(tracks.length - endIndex) * itemHeight}px`;
       container.appendChild(fragment);
       container._hasInitialRendered = true;
-      highlightPlayingRow();
+      highlightPlayingRow(container);
     }
     
     container._vScrollHandler = () => {
@@ -7719,8 +7702,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderChunk();
   }
 
-  function highlightPlayingRow() {
+  function highlightPlayingRow(targetContainer = null) {
     const currentCanonicalId = state.currentTrack ? getTrackCanonicalId(state.currentTrack) : '';
+
+    if (targetContainer) {
+      const rows = targetContainer.querySelectorAll('.track-row');
+      rows.forEach(r => {
+        const isMatch = Boolean(currentCanonicalId && r.dataset.canonicalId === currentCanonicalId);
+        if (!isMatch) {
+          r.classList.remove('playing');
+        } else if (state.currentTrackIndexInContext >= 0 && r.dataset.trackIndex) {
+          r.classList.toggle('playing', r.dataset.trackIndex === String(state.currentTrackIndexInContext));
+        } else {
+          r.classList.add('playing');
+        }
+      });
+      return;
+    }
+
     const rows = document.querySelectorAll('.track-row');
 
     if (!currentCanonicalId) {
