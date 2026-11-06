@@ -2915,7 +2915,7 @@ body.perf .my-wave-ambient-light {
 .playbar-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   max-width: 100%;
   padding-left: 10px;
@@ -2926,27 +2926,34 @@ body.perf .my-wave-ambient-light {
   width: 32px;
   height: 32px;
 }
-@media (max-width: 1180px) {
-  #btn-edit-current-track {
-    display: none !important;
-  }
+/* By default, keep only essential favorite/heart button next to track title */
+#btn-edit-current-track,
+#btn-playbar-more,
+#btn-add-to-playlist {
+  display: none !important;
 }
-@media (max-width: 1050px) {
-  #btn-playbar-more {
-    display: none !important;
-  }
-}
-@media (max-width: 920px) {
+@media (min-width: 1200px) {
   #btn-add-to-playlist {
+    display: inline-flex !important;
+  }
+}
+@media (min-width: 1350px) {
+  #btn-edit-current-track,
+  #btn-playbar-more {
+    display: inline-flex !important;
+  }
+}
+@media (max-width: 1100px) {
+  #playbar-engine-badge {
     display: none !important;
   }
 }
 .artwork-wrapper {
   position: relative;
-  width: 72px;
-  height: 72px;
+  width: 58px;
+  height: 58px;
   margin-left: 0;
-  margin-top: 2px !important;
+  margin-top: 0 !important;
   border-radius: var(--md-shape-corner-s);
   overflow: visible !important;
   background: transparent;
@@ -2959,6 +2966,12 @@ body.perf .my-wave-ambient-light {
   z-index: 10;
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.25));
   transition: filter 0.3s ease;
+}
+@media (min-width: 1300px) {
+  .artwork-wrapper {
+    width: 68px;
+    height: 68px;
+  }
 }
 .artwork-wrapper:hover {
   filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.45));
@@ -2991,9 +3004,10 @@ body.m3-cover-on .artwork-wrapper {
 .track-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
+  justify-content: center;
+  gap: 3px;
+  min-width: 110px;
+  flex: 1 1 auto;
   padding-right: 6px;
   overflow: hidden;
 }
@@ -3234,6 +3248,16 @@ body.m3-cover-on .artwork-wrapper {
   justify-content: flex-end;
   gap: 12px;
   padding-right: 24px;
+}
+@media (max-width: 1050px) {
+  #visualizer-container {
+    display: none !important;
+  }
+}
+@media (max-width: 900px) {
+  .volume-slider-wrapper {
+    display: none !important;
+  }
 }
 .volume-control-group {
   display: flex !important;
@@ -10293,7 +10317,7 @@ body.m3-cover-on .artwork-fallback { display: none !important; }
    CENTERED PLAYBACK CONTROLS & TIMELINE SCRUBBER
    ============================================================== */
 .playbar {
-  grid-template-columns: 1fr auto 1fr !important;
+  grid-template-columns: minmax(220px, 1.2fr) auto minmax(180px, 1fr) !important;
   align-items: center !important;
 }
 
