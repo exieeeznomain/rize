@@ -444,3 +444,44 @@ pub async fn handle_google_auth() -> Result<Json<GoogleAuthResponse>, (StatusCod
         },
     }))
 }
+
+#[derive(Debug, Serialize)]
+pub struct FirebaseConfigResponse {
+    pub ok: bool,
+    pub config: serde_json::Value,
+}
+
+pub async fn handle_firebase_config() -> Json<FirebaseConfigResponse> {
+    let candidates = [
+        PathBuf::from("firebase-config.json"),
+        PathBuf::from("../firebase-config.json"),
+        PathBuf::from("../../firebase-config.json"),
+    ];
+
+    for path in &candidates {
+        if path.exists() {
+            if let Ok(content) = std::fs::read_to_string(path) {
+                if let Ok(config) = serde_json::from_str::<serde_json::Value>(&content) {
+                    return Json(FirebaseConfigResponse { ok: true, config });
+                }
+            }
+        }
+    }
+
+    let default_config = serde_json::json!({
+        "apiKey": "AIzaSyBSRslJWfFlpgX3Sm3_RbXEILtj2PL0A-k",
+        "authDomain": "votify-f461a.firebaseapp.com",
+        "projectId": "votify-f461a",
+        "storageBucket": "votify-f461a.firebasestorage.app",
+        "messagingSenderId": "283427548411",
+        "appId": "1:283427548411:web:dc7c5cfa55240448d6d45e",
+        "googleDesktopClientId": "283427548411-sau4cogsh1vpd2k9rns9i9f1vbatikm0.apps.googleusercontent.com",
+        "googleDesktopClientSecret": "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"
+    });
+
+    Json(FirebaseConfigResponse {
+        ok: true,
+        config: default_config,
+    })
+}
+

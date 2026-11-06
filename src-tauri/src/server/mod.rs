@@ -3,8 +3,10 @@ pub mod auth;
 pub mod import;
 pub mod lyrics;
 pub mod network;
+pub mod playlists;
 pub mod search;
 pub mod stream;
+pub mod sync;
 
 use std::path::PathBuf;
 use tower_http::cors::CorsLayer;
@@ -98,6 +100,17 @@ pub fn create_router() -> axum::Router {
         // Auth Endpoints
         .route("/api/auth/google", axum::routing::post(auth::handle_google_auth))
         .route("/api/auth/check-email", axum::routing::post(auth::handle_check_email))
+        .route("/api/firebase/config", axum::routing::get(auth::handle_firebase_config))
+        // Cross-Platform Shared Sync
+        .route(
+            "/api/sync/shared-storage",
+            axum::routing::get(sync::handle_get_shared_storage).post(sync::handle_post_shared_storage),
+        )
+        // Public & Community Playlists
+        .route("/api/playlists", axum::routing::get(playlists::handle_get_playlists))
+        .route("/api/playlists/get", axum::routing::get(playlists::handle_get_playlist_by_id))
+        .route("/api/playlists/publish", axum::routing::post(playlists::handle_publish_playlists))
+        .route("/api/playlists/delete", axum::routing::post(playlists::handle_delete_playlist))
         // Health & Network Diagnostics
         .route("/api/health", axum::routing::get(network::handle_health))
         .route("/api/network/lan", axum::routing::get(network::handle_lan))
@@ -133,6 +146,7 @@ pub fn create_router() -> axum::Router {
         )
         // Music Metadata, Charts & Recommendations
         .route("/api/lyrics", axum::routing::get(lyrics::handle_lyrics))
+        .route("/api/translate", axum::routing::post(lyrics::handle_translate))
         .route("/api/artist", axum::routing::get(artist::handle_artist))
         .route(
             "/api/deezer/album-tracks",
@@ -147,6 +161,10 @@ pub fn create_router() -> axum::Router {
         .route(
             "/api/recommendations",
             axum::routing::get(artist::handle_recommendations),
+        )
+        .route(
+            "/api/custom-wave",
+            axum::routing::get(artist::handle_custom_wave),
         )
         // Search & Demo Catalog
         .route("/api/search", axum::routing::get(search::handle_search))
@@ -273,5 +291,74 @@ mod tests {
         let output_info = stream::handle_audio_output_info().await;
         assert_eq!(output_info.0.name, "Системный вывод");
         assert!(!output_info.0.is_bluetooth);
+    }
+
+    #[tokio::test]
+    async fn test_firebase_config_endpoint() {
+        let resp = auth::handle_firebase_config().await;
+        assert!(resp.0.ok);
+        assert!(resp.0.config.get("apiKey").is_some());
+        assert!(resp.0.config.get("projectId").is_some());
+    }
+
+    #[tokio::test]
+    async fn test_public_playlists_endpoints() {
+        let list = playlists::handle_get_playlists(axum::extract::Query(playlists::PlaylistQueryParams {
+            q: None,
+            id: None,
+            limit: Some(10),
+        })).await;
+        assert!(!list.0.is_empty(), "Default playlists must be loaded");
+
+        let first_id = list.0[0].id.clone();
+        let get_one = playlists::handle_get_playlist_by_id(axum::extract::Query(playlists::PlaylistQueryParams {
+            q: None,
+            id: Some(first_id),
+            limit: None,
+        })).await;
+        assert!(get_one.is_ok(), "Should fetch playlist by id");
+    }
+
+    #[tokio::test]
+    async fn test_shared_storage_sync() {
+        let get_res = sync::handle_get_shared_storage().await;
+        assert!(get_res.0.ok);
+
+        let post_res = sync::handle_post_shared_storage(axum::extract::Json(serde_json::json!({
+            "test_key": "test_value"
+        }))).await;
+        assert!(post_res.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_custom_wave_endpoint() {
+        let search = search::SearchService::new();
+        let artist_svc = artist::ArtistService::new_with_search(search);
+        let wave_res = artist::handle_custom_wave(
+            State(artist_svc),
+            axum::extract::Query(artist::CustomWaveQuery {
+                seeds: Some("The Weeknd".to_string()),
+                track_seeds: None,
+                exclude: None,
+                limit: Some(5),
+            }),
+        ).await;
+        assert_eq!(wave_res.0["success"], true);
+    }
+
+    #[tokio::test]
+    async fn test_translate_endpoint() {
+        let lyrics_svc = lyrics::LyricsService::new();
+        let trans_res = lyrics::handle_translate(
+            State(lyrics_svc),
+            axum::extract::Json(lyrics::TranslatePayload {
+                texts: Some(vec!["Hello".to_string()]),
+                lines: None,
+                target_lang: Some("ru".to_string()),
+                to: None,
+            }),
+        ).await;
+        assert!(trans_res.0.success);
+        assert_eq!(trans_res.0.translations.len(), 1);
     }
 }

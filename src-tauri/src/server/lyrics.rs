@@ -158,3 +158,105 @@ pub async fn handle_lyrics(
     let resp = service.fetch_lyrics(q).await;
     Json(resp)
 }
+
+#[derive(Debug, Deserialize)]
+pub struct TranslatePayload {
+    pub texts: Option<Vec<String>>,
+    pub lines: Option<Vec<String>>,
+    #[serde(rename = "targetLang")]
+    pub target_lang: Option<String>,
+    pub to: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TranslateResponse {
+    pub success: bool,
+    pub translations: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+pub async fn handle_translate(
+    axum::extract::State(service): axum::extract::State<LyricsService>,
+    Json(payload): Json<TranslatePayload>,
+) -> Json<TranslateResponse> {
+    let raw_list = payload.texts.or(payload.lines).unwrap_or_default();
+    if raw_list.is_empty() {
+        return Json(TranslateResponse {
+            success: true,
+            translations: Vec::new(),
+            error: None,
+        });
+    }
+
+    let target_lang = payload
+        .target_lang
+        .or(payload.to)
+        .unwrap_or_else(|| "ru".to_string());
+
+    // Batch lines into chunks of up to 1200 chars
+    let mut chunks: Vec<Vec<String>> = Vec::new();
+    let mut cur_chunk: Vec<String> = Vec::new();
+    let mut cur_len = 0;
+
+    for line in &raw_list {
+        let s = line.trim().to_string();
+        if !cur_chunk.is_empty() && cur_len + s.len() + 1 > 1200 {
+            chunks.push(cur_chunk);
+            cur_chunk = Vec::new();
+            cur_len = 0;
+        }
+        cur_len += s.len() + 1;
+        cur_chunk.push(s);
+    }
+    if !cur_chunk.is_empty() {
+        chunks.push(cur_chunk);
+    }
+
+    let mut results: Vec<String> = Vec::new();
+
+    for chunk in chunks {
+        let query = chunk.join("\n");
+        let url = format!(
+            "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={}&dt=t&q={}",
+            urlencoding::encode(&target_lang),
+            urlencoding::encode(&query)
+        );
+
+        let mut success = false;
+        if let Ok(resp) = service.client.get(&url).send().await {
+            if resp.status().is_success() {
+                if let Ok(json_val) = resp.json::<serde_json::Value>().await {
+                    if let Some(arr0) = json_val.get(0).and_then(|v| v.as_array()) {
+                        let mut joined = String::new();
+                        for item in arr0 {
+                            if let Some(s) = item.get(0).and_then(|v| v.as_str()) {
+                                joined.push_str(s);
+                            }
+                        }
+                        let split_lines: Vec<&str> = joined.lines().collect();
+                        for i in 0..chunk.len() {
+                            if let Some(trans) = split_lines.get(i) {
+                                results.push(trans.trim().to_string());
+                            } else {
+                                results.push(chunk[i].clone());
+                            }
+                        }
+                        success = true;
+                    }
+                }
+            }
+        }
+
+        if !success {
+            results.extend(chunk);
+        }
+    }
+
+    Json(TranslateResponse {
+        success: true,
+        translations: results,
+        error: None,
+    })
+}
+

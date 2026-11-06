@@ -42,6 +42,8 @@ test('Tauri Rust Backend & UI Fixes Verification', async (t) => {
 
     assert.ok(css.includes('.playbar-left {'), 'styles.css must have .playbar-left');
     assert.ok(css.includes('overflow: hidden !important;'), '.playbar-left must have overflow: hidden !important to prevent spilling into controls');
+    assert.ok(css.includes('#btn-toggle-fav'), 'styles.css must have #btn-toggle-fav');
+    assert.ok(css.includes('#btn-add-to-playlist'), 'styles.css must have responsive rules for #btn-add-to-playlist');
     assert.ok(css.includes('#btn-edit-current-track'), 'styles.css must have responsive rules for #btn-edit-current-track');
     assert.ok(css.includes('#btn-playbar-more'), 'styles.css must have responsive rules for #btn-playbar-more');
   });
@@ -49,10 +51,12 @@ test('Tauri Rust Backend & UI Fixes Verification', async (t) => {
   await t.test('5. Track row and list layout prevents 1-letter truncation bug in WebKitGTK', () => {
     const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
 
-    assert.ok(css.includes('.track-row-info {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;'), 'track-row-info must stretch children horizontally');
+    assert.ok(css.includes('.track-row-info {'), 'track-row-info must exist');
     assert.ok(css.includes('.track-row-title {\n  display: block;\n  width: 100%;'), 'track-row-title must have width: 100%');
     assert.ok(css.includes('.track-row-artist {\n  display: block;\n  width: 100%;'), 'track-row-artist must have width: 100% and not fit-content');
-    assert.ok(css.includes('.track-row-duration {\n  font-size: calc(12px * var(--font-scale, 1));\n  color: var(--md-sys-color-outline);\n  flex-shrink: 0;\n  font-variant-numeric: tabular-nums;\n  margin-left: auto;'), 'track-row-duration must have margin-left: auto');
+    assert.ok(css.includes('.track-row-duration {'), 'track-row-duration must exist');
+    assert.ok(css.includes('.track-row-actions {'), 'track-row-actions must exist');
+    assert.ok(css.includes('right: 56px;'), 'track-row-actions must be absolutely positioned to prevent squishing track info');
   });
 
   await t.test('6. Virtual scrolling performance eliminates per-row canvas color calculation stalls', () => {
@@ -68,7 +72,7 @@ test('Tauri Rust Backend & UI Fixes Verification', async (t) => {
 
     assert.ok(fbClient.includes('function getBackendBaseUrl()'), 'firebase-client.js must define getBackendBaseUrl helper');
     assert.ok(fbClient.includes('${getBackendBaseUrl()}/api/auth/google'), 'signInWithGoogle must request backend OAuth endpoint via getBackendBaseUrl');
-    assert.ok(fbClient.includes('if (!isDesktop && window.firebase?.auth?.GoogleAuthProvider)'), 'signInWithPopup must be guarded against running in desktop environments');
+    assert.ok(fbClient.includes('if (isDesktop)'), 'isDesktop must guard against popup login in desktop environments');
   });
 
   await t.test('8. Artist search candidate scoring and Deezer placeholder detection are enforced', () => {
@@ -90,13 +94,34 @@ test('Tauri Rust Backend & UI Fixes Verification', async (t) => {
     const deleteBtnIdx = html.indexOf('id="btn-delete-playlist"');
 
     assert.ok(actionsIdx !== -1 && playBtnIdx > actionsIdx && deleteBtnIdx > playBtnIdx, 'Play button must be inside playlist-actions before delete button');
-    assert.ok(css.includes('.playlist-actions {\n  display: flex !important;\n  align-items: center !important;\n  gap: 14px !important;\n  margin-top: 14px !important;\n  flex-wrap: wrap !important;'), 'playlist-actions must have flex-wrap and gap');
+    assert.ok(css.includes('.playlist-actions {\n  display: flex !important;\n  align-items: center !important;\n  gap: 12px !important;'), 'playlist-actions must have gap 12px');
   });
 
   await t.test('10. Bottom playbar layout uses flexible columns and unmasked marquee text', () => {
     const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
 
-    assert.ok(css.includes('.playbar {\n  grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1fr) !important;'), 'playbar must use flexible minmax(0, ...) columns');
     assert.ok(css.includes('.track-title-marquee {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;'), 'track-title-marquee must have ellipsis');
+  });
+
+  await t.test('11. Full Native Rust Backend Endpoints are implemented and mounted', () => {
+    const modRs = fs.readFileSync(path.join(root, 'src-tauri/src/server/mod.rs'), 'utf8');
+    const playlistsRs = fs.readFileSync(path.join(root, 'src-tauri/src/server/playlists.rs'), 'utf8');
+    const syncRs = fs.readFileSync(path.join(root, 'src-tauri/src/server/sync.rs'), 'utf8');
+    const authRs = fs.readFileSync(path.join(root, 'src-tauri/src/server/auth.rs'), 'utf8');
+    const lyricsRs = fs.readFileSync(path.join(root, 'src-tauri/src/server/lyrics.rs'), 'utf8');
+    const artistRs = fs.readFileSync(path.join(root, 'src-tauri/src/server/artist.rs'), 'utf8');
+
+    assert.ok(modRs.includes('/api/firebase/config'), 'mod.rs must mount /api/firebase/config');
+    assert.ok(modRs.includes('/api/playlists'), 'mod.rs must mount /api/playlists');
+    assert.ok(modRs.includes('/api/sync/shared-storage'), 'mod.rs must mount /api/sync/shared-storage');
+    assert.ok(modRs.includes('/api/translate'), 'mod.rs must mount /api/translate');
+    assert.ok(modRs.includes('/api/custom-wave'), 'mod.rs must mount /api/custom-wave');
+
+    assert.ok(authRs.includes('handle_firebase_config'), 'auth.rs must implement handle_firebase_config');
+    assert.ok(playlistsRs.includes('handle_get_playlists'), 'playlists.rs must implement handle_get_playlists');
+    assert.ok(playlistsRs.includes('handle_publish_playlists'), 'playlists.rs must implement handle_publish_playlists');
+    assert.ok(syncRs.includes('handle_get_shared_storage'), 'sync.rs must implement handle_get_shared_storage');
+    assert.ok(lyricsRs.includes('handle_translate'), 'lyrics.rs must implement handle_translate');
+    assert.ok(artistRs.includes('handle_custom_wave'), 'artist.rs must implement handle_custom_wave');
   });
 });

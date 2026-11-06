@@ -6872,32 +6872,54 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (state.searchToken !== token) return;
 
       const isDeezerPlaceholder = (url) => !url || String(url).includes('1a93a1a317e2383aeae098261b38bc38');
-      const artist = data.artistData || (typeof data.artist === 'object' ? data.artist : null);
-      if (!artist || !artist.name) {
+      const artistName = (data.artistData && data.artistData.name) ||
+                         (typeof data.artist === 'string' ? data.artist : (data.artist && data.artist.name)) ||
+                         data.name || '';
+      if (!artistName) {
         container.innerHTML = '';
         return;
       }
 
-      const rawPic = (data.artistDetails && data.artistDetails.picture) || artist.avatar || '';
+      const rawPic = (data.artistDetails && data.artistDetails.picture) || data.picture || (data.artistData && data.artistData.avatar) || '';
       const hasRealPic = Boolean(rawPic && !isDeezerPlaceholder(rawPic));
-      const fanCount = Number(data.nb_fan || data.artistDetails?.nb_fan || 0);
-      const isVerified = Boolean((data.artistData?.isVerified || (hasRealPic && fanCount >= 50)) && hasRealPic);
+      const fanCount = Number(data.nbFan || data.nb_fan || data.artistDetails?.nb_fan || 0);
+      const trackCount = Number(data.trackCount || data.track_count || (data.tracks && data.tracks.length) || 0);
+      const isVerified = Boolean(data.artistData?.isVerified || data.artistDetails?.picture);
+
+      // Do not feature empty ghost artist entries with no tracks, no fans, and no photo
+      if (!hasRealPic && fanCount < 20 && trackCount === 0) {
+        container.innerHTML = '';
+        return;
+      }
 
       const normQ = normalizeImportText(query);
-      const normA = normalizeImportText(artist.name);
+      const normA = normalizeImportText(artistName);
+
+      const leetNormalize = (s) => (s || '')
+        .replace(/1/g, 'i')
+        .replace(/0/g, 'o')
+        .replace(/3/g, 'e')
+        .replace(/4/g, 'a')
+        .replace(/5/g, 's')
+        .replace(/7/g, 't');
+
+      const leetQ = leetNormalize(normQ);
+      const leetA = leetNormalize(normA);
 
       // Check if tracks in search results actually have this artist in their artist field
       const matchingArtistTracks = Array.isArray(searchTracks) ? searchTracks.filter(t => {
         if (!t || !t.artist) return false;
         const normT = normalizeImportText(t.artist);
-        return normT === normQ || normT.includes(normQ) || (normA && (normT === normA || normT.includes(normA)));
+        const leetT = leetNormalize(normT);
+        return normT === normQ || normT.includes(normQ) || leetT === leetQ || leetT.includes(leetQ) ||
+               (normA && (normT === normA || normT.includes(normA) || leetT === leetA || leetT.includes(leetA)));
       }) : [];
 
       // Only show an artist card if:
       // 1) The artist is verified in music catalog (Deezer) with a real photo (NOT placeholder) AND name matches query, OR
       // 2) At least 2 top search tracks have this exact artist in their artist field (proving query is an artist, not song title)
-      const isRealArtistMatch = (isVerified && (normA === normQ || normA.includes(normQ) || normQ.includes(normA))) ||
-                                (matchingArtistTracks.length >= 2);
+      const isRealArtistMatch = (isVerified && (normA === normQ || normA.includes(normQ) || normQ.includes(normA) || leetA === leetQ)) ||
+                                (matchingArtistTracks.length >= 2 && (hasRealPic || trackCount > 0));
 
       if (!isRealArtistMatch) {
         container.innerHTML = '';
@@ -6914,7 +6936,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      const displayName = isVerified ? artist.name : (matchingArtistTracks[0]?.artist || artist.name);
+      const displayName = isVerified ? artistName : (matchingArtistTracks[0]?.artist || artistName);
       const artistLabel = (window.RizeI18n && typeof window.RizeI18n.t === 'function' ? window.RizeI18n.t('search.artist') : null) || 'Исполнитель';
 
       container.innerHTML = `
@@ -7332,7 +7354,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (el.searchTracksList) el.searchTracksList.innerHTML = `<div class="empty-hint">Offline: connect to the internet to search new tracks</div>`;
         return;
       }
-      const searchUrl = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.platform}&limit=20`;
+      const searchUrl = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.platform}&limit=50`;
       const res = await fetch(searchUrl);
       const data = await res.json();
       if (state.searchToken !== searchToken) return;
@@ -7359,6 +7381,40 @@ document.addEventListener('DOMContentLoaded', async () => {
       const isOff = !navigator.onLine;
       if (el.searchTracksList) el.searchTracksList.innerHTML = `<div class="empty-hint">${isOff ? 'Offline: connect to the internet to search new tracks' : 'Error fetching results: ' + escapeHtml(err.message)}</div>`;
     }
+  }
+
+  let isSearchLoadingMore = false;
+  async function loadMoreSearchResults() {
+    if (isSearchLoadingMore || !state.searchQuery || state.currentView !== 'discover') return;
+    if (!state.searchResults || state.searchResults.length < 20 || state.searchResults.length >= 150) return;
+    isSearchLoadingMore = true;
+    try {
+      const searchUrl = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.platform}&limit=30&offset=${state.searchResults.length}`;
+      const res = await fetch(searchUrl);
+      const data = await res.json();
+      const trackList = Array.isArray(data) ? data : (data.tracks || []);
+      if (Array.isArray(trackList) && trackList.length > 0) {
+        const existingIds = new Set(state.searchResults.map(t => t.id));
+        const newTracks = trackList.filter(t => !existingIds.has(t.id));
+        if (newTracks.length > 0) {
+          state.searchResults.push(...newTracks);
+          if (el.searchTracksList) renderTracks(el.searchTracksList, state.searchResults, 'search');
+        }
+      }
+    } catch (_) {} finally {
+      isSearchLoadingMore = false;
+    }
+  }
+
+  const scrollParentEl = document.querySelector('.main-content');
+  if (scrollParentEl) {
+    scrollParentEl.addEventListener('scroll', () => {
+      if (state.currentView === 'discover' && state.searchResults && state.searchResults.length >= 20) {
+        if (scrollParentEl.scrollHeight - scrollParentEl.scrollTop - scrollParentEl.clientHeight < 350) {
+          loadMoreSearchResults();
+        }
+      }
+    }, { passive: true });
   }
 
 
@@ -7647,8 +7703,26 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
+    // Direct render for playlists and lists up to 1000 tracks to guarantee 0-latency, 0-glitch smooth scrolling
+    if (tracks.length <= 1000) {
+      container.style.paddingTop = '0px';
+      container.style.paddingBottom = '0px';
+      const currentCanonicalId = state.currentTrack ? getTrackCanonicalId(state.currentTrack) : '';
+      const fragment = document.createDocumentFragment();
+      for (let idx = 0; idx < tracks.length; idx++) {
+        const track = tracks[idx];
+        const row = createTrackRow(track, idx, currentCanonicalId, context, tracks, container);
+        row.style.animation = 'none';
+        fragment.appendChild(row);
+      }
+      container.appendChild(fragment);
+      container._hasInitialRendered = true;
+      highlightPlayingRow(container);
+      return;
+    }
+
     const itemHeight = 64;
-    const overscan = 15;
+    const overscan = 40;
     
     function renderChunk() {
       if (!scrollParent || container._isDraggingReorder) return;
@@ -7967,7 +8041,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!tracks.length) {
           tracksEl.innerHTML = '<div class="empty-hint">Треки не найдены</div>';
         } else {
-          const topTracks = tracks.slice(0, 10);
+          const topTracks = tracks.slice(0, 50);
           tracksEl.innerHTML = topTracks.map((track, idx) => {
             const title = escapeHtml(track.title || 'Track');
             const playsStr = formatPlays(track.rank || track.plays);

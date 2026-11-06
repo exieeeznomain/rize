@@ -819,7 +819,14 @@
   async function signInWithGoogle() {
     await requireCloud();
     let oauthResult = null;
-    const isDesktop = Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__ || (window.electronAPI && !window.electronAPI._isMock));
+    const isDesktop = Boolean(
+      window.isTauriEnvironment ||
+      window.isDesktop ||
+      window.__TAURI__ ||
+      window.__TAURI_INTERNALS__ ||
+      (window.electronAPI && !window.electronAPI._isMock) ||
+      (typeof location !== 'undefined' && (location.port === '17217' || location.hostname === '127.0.0.1' || location.hostname === 'localhost'))
+    );
 
     try {
       const resp = await fetch(`${getBackendBaseUrl()}/api/auth/google`, {
@@ -832,8 +839,11 @@
       }
       oauthResult = data;
     } catch (err) {
-      // In desktop environments (Tauri or Electron), do NOT call signInWithPopup because WebKit blocks popups!
-      if (!isDesktop && window.firebase?.auth?.GoogleAuthProvider) {
+      if (isDesktop) {
+        throw new Error(err.message || 'Не удалось открыть страницу входа Google. Проверьте браузер или подключение к сети.');
+      }
+      // In web browser environments only, attempt standard popup login
+      if (window.firebase?.auth?.GoogleAuthProvider) {
         try {
           const provider = new window.firebase.auth.GoogleAuthProvider();
           let credential;

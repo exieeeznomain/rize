@@ -990,9 +990,6 @@ body.is-window-resizing .platform-switch-container {
   position: relative;
   z-index: 10;
   transition: background-color var(--transition-emphasized);
-  transform: translateZ(0);
-  will-change: scroll-position;
-  contain: layout paint;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -1656,24 +1653,23 @@ body.perf .my-wave-ambient-light {
 .track-row-info {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   flex: 1 1 0%;
   min-width: 0;
-  width: auto;
-  max-width: 100%;
+  overflow: hidden;
 }
 .track-row-title {
   display: block;
   width: 100%;
-  max-width: 100%;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: calc(14px * var(--font-scale, 1));
   font-weight: 500;
   color: var(--md-sys-color-on-surface);
+  line-height: 1.3;
 }
 .track-row.playing .track-row-title {
   color: var(--md-sys-color-primary);
@@ -1682,7 +1678,7 @@ body.perf .my-wave-ambient-light {
 .track-row-artist {
   display: block;
   width: 100%;
-  max-width: 100%;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1690,6 +1686,7 @@ body.perf .my-wave-ambient-light {
   color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
   pointer-events: auto;
+  line-height: 1.3;
 }
 .track-row-artist:hover {
   text-decoration: underline;
@@ -1710,15 +1707,25 @@ body.perf .my-wave-ambient-light {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   margin-left: auto;
+  padding-left: 8px;
+  text-align: right;
 }
 .track-row-actions {
+  position: absolute;
+  right: 56px;
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-shrink: 0;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--transition-fast);
+  background: var(--md-sys-color-surface-container-high);
+  padding: 3px 6px;
+  border-radius: 9999px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+  z-index: 10;
 }
 .track-row:hover .track-row-actions,
 .track-row:focus-within .track-row-actions {
@@ -2926,33 +2933,25 @@ body.perf .my-wave-ambient-light {
 .playbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
-  padding-left: 10px;
-  overflow: hidden !important;
+  padding-left: 20px;
+  overflow: visible !important;
 }
 .playbar-left .btn-icon-pill {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
 }
-/* By default, keep only essential favorite/heart button next to track title to maximize title space */
+#btn-toggle-fav,
+#btn-add-to-playlist,
 #btn-edit-current-track,
-#btn-playbar-more,
-#btn-add-to-playlist {
-  display: none !important;
-}
-@media (min-width: 1450px) {
-  #btn-add-to-playlist {
-    display: inline-flex !important;
-  }
-}
-@media (min-width: 1600px) {
-  #btn-edit-current-track,
-  #btn-playbar-more {
-    display: inline-flex !important;
-  }
+#btn-playbar-more {
+  display: inline-flex !important;
 }
 @media (max-width: 1100px) {
   #playbar-engine-badge {
@@ -5253,13 +5252,16 @@ button:active svg, button:active img, button:active i, .btn-icon-pill:active svg
 
 #playlist-detail-title {
   margin: 0;
-  font-size: clamp(1.8rem, 3vw, 2.8rem);
+  font-size: clamp(1.4rem, 2.8vw, 2.6rem);
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.15;
   color: var(--md-sys-color-on-surface);
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 #playlist-detail-count {
@@ -5272,15 +5274,15 @@ button:active svg, button:active img, button:active i, .btn-icon-pill:active svg
 .playlist-actions {
   display: flex !important;
   align-items: center !important;
-  gap: 14px !important;
+  gap: 12px !important;
   margin-top: 14px !important;
-  flex-wrap: wrap !important;
+  flex-wrap: nowrap !important;
   flex-shrink: 0;
 }
 
 .playlist-header-play-btn {
-  margin-left: 0 !important;
-  margin-right: 2px !important;
+  margin: 0 !important;
+  position: static !important;
   align-self: center !important;
   width: 52px !important;
   height: 52px !important;
@@ -5296,8 +5298,6 @@ button:active svg, button:active img, button:active i, .btn-icon-pill:active svg
   cursor: pointer !important;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35) !important;
   transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), filter 0.18s ease, background 0.18s ease !important;
-  position: relative !important;
-  z-index: 2 !important;
   flex-shrink: 0 !important;
   padding: 0 !important;
 }

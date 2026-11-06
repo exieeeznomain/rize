@@ -792,6 +792,51 @@ pub async fn handle_recommendations(
     Json(serde_json::json!({ "success": true, "tracks": tracks }))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CustomWaveQuery {
+    pub seeds: Option<String>,
+    #[serde(rename = "trackSeeds")]
+    pub track_seeds: Option<String>,
+    pub exclude: Option<String>,
+    pub limit: Option<usize>,
+}
+
+pub async fn handle_custom_wave(
+    axum::extract::State(service): axum::extract::State<ArtistService>,
+    Query(q): Query<CustomWaveQuery>,
+) -> Json<serde_json::Value> {
+    let limit = q.limit.unwrap_or(20).clamp(1, 50);
+    let mut tracks = Vec::new();
+
+    if let Some(ref s) = q.seeds {
+        let artists: Vec<&str> = s.split('|').filter(|x| !x.trim().is_empty()).collect();
+        for artist_name in artists.iter().take(4) {
+            if let Some(artist_res) = service.fetch_artist(artist_name).await {
+                let per_artist = (limit / artists.len().max(1)).max(2);
+                for t in artist_res.tracks.into_iter().take(per_artist) {
+                    tracks.push(t);
+                }
+            }
+        }
+    }
+
+    if tracks.is_empty() {
+        tracks = service.fetch_charts(limit).await;
+    }
+
+    if let Some(ref exc) = q.exclude {
+        let exclude_set: std::collections::HashSet<&str> = exc.split(',').map(|s| s.trim()).collect();
+        tracks.retain(|t| !exclude_set.contains(t.id.as_str()));
+    }
+
+    tracks.truncate(limit);
+    Json(serde_json::json!({
+        "success": true,
+        "tracks": tracks
+    }))
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
