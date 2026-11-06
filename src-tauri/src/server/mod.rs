@@ -1,6 +1,7 @@
 pub mod artist;
 pub mod auth;
 pub mod import;
+pub mod library;
 pub mod lyrics;
 pub mod network;
 pub mod playlists;
@@ -197,6 +198,33 @@ pub fn create_router() -> axum::Router {
             "/api/playlist-import",
             axum::routing::get(import::handle_import),
         )
+        // Local Library, Offline Storage & Diagnostics
+        .route("/api/library", axum::routing::get(library::handle_library))
+        .route("/api/library-add", axum::routing::post(library::handle_library_add))
+        .route("/api/library-update", axum::routing::post(library::handle_library_update))
+        .route("/api/library-remove", axum::routing::post(library::handle_library_remove))
+        .route("/api/library-file", axum::routing::get(library::handle_local_track))
+        .route("/api/offline-library", axum::routing::get(library::handle_offline_library))
+        .route("/api/offline-delete", axum::routing::post(library::handle_offline_delete))
+        .route("/api/clear-offline-library", axum::routing::post(library::handle_clear_offline_library))
+        .route("/api/check-cache", axum::routing::get(library::handle_check_cache))
+        .route(
+            "/api/track-analysis",
+            axum::routing::get(library::handle_get_track_analysis).post(library::handle_post_track_analysis),
+        )
+        .route("/api/local-thumbnail", axum::routing::get(library::handle_local_thumbnail))
+        .route("/api/local-track", axum::routing::get(library::handle_local_track))
+        .route("/api/downloaded-track", axum::routing::get(library::handle_local_track))
+        .route("/api/save-custom-lyrics", axum::routing::post(library::handle_save_custom_lyrics))
+        .route("/api/vibe", axum::routing::post(library::handle_vibe))
+        .route(
+            "/api/prefetch",
+            axum::routing::get(library::handle_prefetch).post(library::handle_prefetch),
+        )
+        .route("/api/tools-status", axum::routing::get(library::handle_tools_status))
+        .route("/api/tools-install", axum::routing::post(library::handle_tools_install))
+        .route("/api/audio-proxy", axum::routing::get(stream::handle_stream))
+        .route("/api/lyrics-stream", axum::routing::get(lyrics::handle_lyrics))
         .with_state(state)
         // Static UI Files & Single Page App Fallback
         .fallback_service(serve_dir)
@@ -360,5 +388,23 @@ mod tests {
         ).await;
         assert!(trans_res.0.success);
         assert_eq!(trans_res.0.translations.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_library_and_tools_endpoints() {
+        let lib_res = library::handle_library().await;
+        let _ = lib_res.0.len();
+
+        let offline_res = library::handle_offline_library().await;
+        assert!(offline_res.0["tracks"].is_array());
+
+        let cache_res = library::handle_check_cache(axum::extract::Query(library::IdQuery {
+            id: Some("test_track_id".to_string()),
+            ..Default::default()
+        })).await;
+        assert_eq!(cache_res.0["cached"], false);
+
+        let tools_res = library::handle_tools_status().await;
+        assert!(tools_res.0["ffmpeg"].is_boolean());
     }
 }

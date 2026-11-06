@@ -15,9 +15,8 @@
   function getBackendBaseUrl() {
     if (typeof window !== 'undefined') {
       const port = (window.state && window.state.serverPort) || 17217;
-      if (window.location?.protocol === 'http:' || window.location?.protocol === 'https:') {
-        if (window.location.port == port) return '';
-        return window.location.origin;
+      if ((window.location?.hostname === '127.0.0.1' || window.location?.hostname === 'localhost') && window.location?.port == port) {
+        return '';
       }
       return `http://127.0.0.1:${port}`;
     }
@@ -825,7 +824,7 @@
       window.__TAURI__ ||
       window.__TAURI_INTERNALS__ ||
       (window.electronAPI && !window.electronAPI._isMock) ||
-      (typeof location !== 'undefined' && (location.port === '17217' || location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.hostname.endsWith('localhost') || location.protocol === 'tauri:'))
+      (typeof location !== 'undefined' && (location.port === '17217' || location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.hostname.endsWith('localhost') || location.protocol === 'tauri:' || location.protocol === 'asset:'))
     );
 
     try {
@@ -840,7 +839,7 @@
       oauthResult = data;
     } catch (err) {
       if (isDesktop) {
-        throw new Error(err.message || 'Не удалось открыть страницу входа Google. Проверьте браузер или подключение к сети.');
+        throw new Error(err.message || 'Не удалось завершить вход Google. Проверьте окно браузера.');
       }
       // In web browser environments only, attempt standard popup login
       if (window.firebase?.auth?.GoogleAuthProvider) {
