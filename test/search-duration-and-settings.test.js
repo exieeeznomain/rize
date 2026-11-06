@@ -13,13 +13,14 @@ test('Search track duration parsing, makeTrack normalization, and formatDuration
   // 1. Verify parseDurationToSeconds helper exists in routes/utils.js
   assert.match(utilsCode, /function parseDurationToSeconds\(val\)/);
 
-  // Eval parseDurationToSeconds and makeTrack in isolated scope for testing logic
+  // Eval parseDurationToSeconds, extractFeaturingArtists and makeTrack in isolated scope for testing logic
   const parseMatch = utilsCode.match(/function parseDurationToSeconds\([\s\S]*?\n\}/);
   assert.ok(parseMatch, 'parseDurationToSeconds function found');
+  const featMatch = utilsCode.match(/function extractFeaturingArtists\([\s\S]*?\n\}/);
   const makeTrackMatch = utilsCode.match(/function makeTrack\([\s\S]*?\n\}/);
   assert.ok(makeTrackMatch, 'makeTrack function found');
 
-  const fn = new Function(`${parseMatch[0]}; ${makeTrackMatch[0]}; return { parseDurationToSeconds, makeTrack };`);
+  const fn = new Function(`${parseMatch[0]}; ${featMatch ? featMatch[0] : ''}; ${makeTrackMatch[0]}; return { parseDurationToSeconds, makeTrack };`);
   const { parseDurationToSeconds, makeTrack } = fn();
 
   // Test parseDurationToSeconds

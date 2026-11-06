@@ -85,73 +85,168 @@ impl StreamService {
         PathBuf::from(bin_name)
     }
 
-    pub fn resolve_youtube_stream_url(&self, video_id: &str) -> Option<String> {
+    pub async fn fetch_fast_innertube_stream_url(&self, video_id: &str) -> Option<String> {
         let clean_id = video_id.trim();
         if clean_id.is_empty() {
             return None;
         }
 
-        // Check in-memory stream cache (valid for 3 hours)
+        // Check in-memory stream cache (valid for 6 hours)
         if let Ok(c) = self.cache.read() {
             if let Some((url, exp)) = c.get(clean_id) {
-                if exp.elapsed() < Duration::from_secs(10800) {
+                if exp.elapsed() < Duration::from_secs(21600) {
                     return Some(url.clone());
                 }
             }
         }
 
-        let ytdlp = Self::find_ytdlp();
-        let target_url = format!("https://www.youtube.com/watch?v={}", clean_id);
+        let clients = [
+            ("ANDROID_VR", "1.58.19", 32),
+            ("ANDROID_MUSIC", "6.42.52", 31),
+            ("ANDROID", "19.29.37", 30),
+        ];
 
-        let output = Command::new(&ytdlp)
-            .args([
-                "--no-check-certificates",
-                "--no-warnings",
-                "--no-playlist",
-                "--quiet",
-                "--extractor-args",
-                "youtube:player_client=android",
-                "-g",
-                "-f",
-                "bestaudio/best",
-                &target_url,
-            ])
-            .output()
-            .ok()?;
-
-        if output.status.success() {
-            let out = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if let Some(first_url) = out.lines().next() {
-                if first_url.starts_with("http") {
-                    let res_url = first_url.to_string();
-                    if let Ok(mut c) = self.cache.write() {
-                        c.insert(clean_id.to_string(), (res_url.clone(), Instant::now()));
+        for (client_name, client_version, sdk_ver) in clients {
+            let payload = serde_json::json!({
+                "videoId": clean_id,
+                "context": {
+                    "client": {
+                        "clientName": client_name,
+                        "clientVersion": client_version,
+                        "androidSdkVersion": sdk_ver,
+                        "hl": "en",
+                        "gl": "US"
                     }
-                    return Some(res_url);
                 }
-            }
-        }
+            });
 
-        // Fallback without extractor-args if first attempt failed
-        let fallback_output = Command::new(&ytdlp)
-            .args(["-g", "-f", "bestaudio/best", "--no-warnings", &target_url])
-            .output()
-            .ok()?;
+            let resp = self.client
+                .post("https://www.youtube.com/youtubei/v1/player")
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(reqwest::header::USER_AGENT, "com.google.android.apps.youtube.vr/1.58.19 (Linux; U; Android 12; Quest 2)")
+                .json(&payload)
+                .send()
+                .await;
 
-        if fallback_output.status.success() {
-            let out = String::from_utf8_lossy(&fallback_output.stdout).trim().to_string();
-            if let Some(first_url) = out.lines().next() {
-                if first_url.starts_with("http") {
-                    let res_url = first_url.to_string();
-                    if let Ok(mut c) = self.cache.write() {
-                        c.insert(clean_id.to_string(), (res_url.clone(), Instant::now()));
+            if let Ok(r) = resp {
+                if let Ok(val) = r.json::<serde_json::Value>().await {
+                    if let Some(formats) = val["streamingData"]["adaptiveFormats"].as_array() {
+                        let mut audio_formats: Vec<&serde_json::Value> = formats
+                            .iter()
+                            .filter(|f| {
+                                f["mimeType"].as_str().map(|m| m.starts_with("audio/")).unwrap_or(false)
+                                    && f["url"].as_str().is_some()
+                            })
+                            .collect();
+
+                        if !audio_formats.is_empty() {
+                            // Sort: strict preference for Opus codec (128-160k) and higher bitrate
+                            audio_formats.sort_by(|a, b| {
+                                let a_opus = a["mimeType"].as_str().map(|m| m.contains("opus")).unwrap_or(false);
+                                let b_opus = b["mimeType"].as_str().map(|m| m.contains("opus")).unwrap_or(false);
+                                if a_opus != b_opus {
+                                    return b_opus.cmp(&a_opus);
+                                }
+                                let a_br = a["bitrate"].as_u64().unwrap_or(0);
+                                let b_br = b["bitrate"].as_u64().unwrap_or(0);
+                                b_br.cmp(&a_br)
+                            });
+
+                            if let Some(best_url) = audio_formats[0]["url"].as_str() {
+                                let res_url = best_url.to_string();
+                                if let Ok(mut c) = self.cache.write() {
+                                    c.insert(clean_id.to_string(), (res_url.clone(), Instant::now()));
+                                }
+                                return Some(res_url);
+                            }
+                        }
                     }
-                    return Some(res_url);
                 }
             }
         }
 
         None
+    }
+
+    pub async fn resolve_youtube_stream_url(&self, video_id: &str) -> Option<String> {
+        let clean_id = video_id.trim();
+        if clean_id.is_empty() {
+            return None;
+        }
+
+        // 1. Check in-memory stream cache (valid for 6 hours)
+        if let Ok(c) = self.cache.read() {
+            if let Some((url, exp)) = c.get(clean_id) {
+                if exp.elapsed() < Duration::from_secs(21600) {
+                    return Some(url.clone());
+                }
+            }
+        }
+
+        // 2. Fast direct InnerTube player API extraction (~100-200ms)
+        if let Some(fast_url) = self.fetch_fast_innertube_stream_url(clean_id).await {
+            return Some(fast_url);
+        }
+
+        // 3. Fallback to yt-dlp binary without blocking async runtime
+        let id_owned = clean_id.to_string();
+        let cache_clone = self.cache.clone();
+        tokio::task::spawn_blocking(move || {
+            let ytdlp = Self::find_ytdlp();
+            let target_url = format!("https://www.youtube.com/watch?v={}", id_owned);
+
+            let output = Command::new(&ytdlp)
+                .args([
+                    "--no-check-certificates",
+                    "--no-warnings",
+                    "--no-playlist",
+                    "--quiet",
+                    "--extractor-args",
+                    "youtube:player_client=android",
+                    "-g",
+                    "-f",
+                    "bestaudio/best",
+                    &target_url,
+                ])
+                .output()
+                .ok()?;
+
+            if output.status.success() {
+                let out = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if let Some(first_url) = out.lines().next() {
+                    if first_url.starts_with("http") {
+                        let res_url = first_url.to_string();
+                        if let Ok(mut c) = cache_clone.write() {
+                            c.insert(id_owned.clone(), (res_url.clone(), Instant::now()));
+                        }
+                        return Some(res_url);
+                    }
+                }
+            }
+
+            // Fallback without extractor-args if first attempt failed
+            let fallback_output = Command::new(&ytdlp)
+                .args(["-g", "-f", "bestaudio/best", "--no-warnings", &target_url])
+                .output()
+                .ok()?;
+
+            if fallback_output.status.success() {
+                let out = String::from_utf8_lossy(&fallback_output.stdout).trim().to_string();
+                if let Some(first_url) = out.lines().next() {
+                    if first_url.starts_with("http") {
+                        let res_url = first_url.to_string();
+                        if let Ok(mut c) = cache_clone.write() {
+                            c.insert(id_owned.clone(), (res_url.clone(), Instant::now()));
+                        }
+                        return Some(res_url);
+                    }
+                }
+            }
+
+            None
+        })
+        .await
+        .ok()?
     }
 
     pub async fn resolve_deezer_stream(
@@ -181,7 +276,7 @@ impl StreamService {
         if !q.is_empty() {
             let search_results = self.search.search_youtube(&q, 1).await;
             if let Some(first) = search_results.first() {
-                if let Some(stream_url) = self.resolve_youtube_stream_url(&first.id) {
+                if let Some(stream_url) = self.resolve_youtube_stream_url(&first.id).await {
                     return Some(stream_url);
                 }
             }
@@ -330,7 +425,7 @@ pub async fn handle_stream(
             return service.proxy_stream(&direct_url, range).await;
         }
     } else {
-        if let Some(direct_url) = service.resolve_youtube_stream_url(id) {
+        if let Some(direct_url) = service.resolve_youtube_stream_url(id).await {
             return service.proxy_stream(&direct_url, range).await;
         }
         let fallback_q = if !artist.is_empty() && !title.is_empty() {
@@ -341,7 +436,7 @@ pub async fn handle_stream(
         if !fallback_q.is_empty() {
             let search_results = service.search.search_youtube(&fallback_q, 1).await;
             if let Some(first) = search_results.first() {
-                if let Some(direct_url) = service.resolve_youtube_stream_url(&first.id) {
+                if let Some(direct_url) = service.resolve_youtube_stream_url(&first.id).await {
                     return service.proxy_stream(&direct_url, range).await;
                 }
             }
@@ -368,7 +463,7 @@ pub async fn handle_stream_info(
     } else if id.starts_with("sc_") {
         service.resolve_soundcloud_stream_url(id).await
     } else {
-        service.resolve_youtube_stream_url(id)
+        service.resolve_youtube_stream_url(id).await
     };
 
     let proxy = format!(

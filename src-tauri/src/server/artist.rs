@@ -2,6 +2,8 @@ use axum::{extract::Query, response::Json};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use super::search::SearchService;
+
 #[derive(Debug, Deserialize)]
 pub struct ArtistQuery {
     pub name: Option<String>,
@@ -44,10 +46,38 @@ pub struct RelatedArtist {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArtistDetails {
+    pub id: u64,
+    pub name: String,
+    pub picture: String,
+    #[serde(rename = "pictureMedium")]
+    pub picture_medium: String,
+    #[serde(rename = "nbFan")]
+    pub nb_fan: u64,
+    #[serde(rename = "monthlyListeners")]
+    pub monthly_listeners: u64,
+    #[serde(rename = "trackCount")]
+    pub track_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArtistData {
+    pub name: String,
+    pub avatar: String,
+    #[serde(rename = "isVerified")]
+    pub is_verified: bool,
+    pub tracks: Vec<ArtistTrack>,
+    pub albums: Vec<ArtistAlbum>,
+    pub singles: Vec<ArtistAlbum>,
+    pub related: Vec<RelatedArtist>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtistResponse {
     pub success: bool,
     pub id: u64,
     pub name: String,
+    pub artist: String,
     pub picture: String,
     #[serde(rename = "pictureMedium")]
     pub picture_medium: String,
@@ -61,11 +91,18 @@ pub struct ArtistResponse {
     pub albums: Vec<ArtistAlbum>,
     pub singles: Vec<ArtistAlbum>,
     pub similar: Vec<RelatedArtist>,
+    #[serde(rename = "relatedArtists")]
+    pub related_artists: Vec<RelatedArtist>,
+    #[serde(rename = "artistDetails")]
+    pub artist_details: Option<ArtistDetails>,
+    #[serde(rename = "artistData")]
+    pub artist_data: Option<ArtistData>,
 }
 
 #[derive(Clone)]
 pub struct ArtistService {
     client: reqwest::Client,
+    search: SearchService,
 }
 
 impl ArtistService {
@@ -75,7 +112,19 @@ impl ArtistService {
             .user_agent("RIZE/1.3.0 (Linux; x86_64)")
             .build()
             .unwrap_or_default();
-        Self { client }
+        Self {
+            client,
+            search: SearchService::new(),
+        }
+    }
+
+    pub fn new_with_search(search: SearchService) -> Self {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(8))
+            .user_agent("RIZE/1.3.0 (Linux; x86_64)")
+            .build()
+            .unwrap_or_default();
+        Self { client, search }
     }
 
     pub fn calculate_monthly_listeners(name: &str, nb_fan: u64) -> u64 {
@@ -180,7 +229,56 @@ impl ArtistService {
             }
         }
 
-        let artist_id = artist_id_opt?;
+        let artist_id = match artist_id_opt {
+            Some(id) => id,
+            None => {
+                let yt_tracks = self.search.search_youtube(clean_name, 20).await;
+                if !yt_tracks.is_empty() {
+                    let mapped_tracks: Vec<ArtistTrack> = yt_tracks.iter().map(|yt| ArtistTrack {
+                        id: yt.id.clone(),
+                        title: yt.title.clone(),
+                        artist: yt.artist.clone(),
+                        duration: yt.duration,
+                        cover: yt.cover.clone(),
+                        rank: 1000,
+                        plays: 1000,
+                        album: String::new(),
+                        preview: String::new(),
+                    }).collect();
+
+                    let avatar = mapped_tracks.first().map(|t| t.cover.clone()).unwrap_or_default();
+                    let data = ArtistData {
+                        name: clean_name.to_string(),
+                        avatar,
+                        is_verified: false,
+                        tracks: mapped_tracks.clone(),
+                        albums: Vec::new(),
+                        singles: Vec::new(),
+                        related: Vec::new(),
+                    };
+
+                    return Some(ArtistResponse {
+                        success: true,
+                        id: 0,
+                        name: clean_name.to_string(),
+                        artist: clean_name.to_string(),
+                        picture: String::new(),
+                        picture_medium: String::new(),
+                        nb_fan: 0,
+                        monthly_listeners: 0,
+                        track_count: mapped_tracks.len() as u64,
+                        tracks: mapped_tracks,
+                        albums: Vec::new(),
+                        singles: Vec::new(),
+                        similar: Vec::new(),
+                        related_artists: Vec::new(),
+                        artist_details: None,
+                        artist_data: Some(data),
+                    });
+                }
+                return None;
+            }
+        };
         let artist_name = artist_name_opt.unwrap_or_else(|| clean_name.to_string());
         let nb_fan = nb_fan_opt.unwrap_or(0);
         let picture = picture_opt.unwrap_or_default();
@@ -317,10 +415,37 @@ impl ArtistService {
             }
         }
 
+        let details = ArtistDetails {
+            id: artist_id,
+            name: artist_name.clone(),
+            picture: picture.clone(),
+            picture_medium: picture_medium.clone(),
+            nb_fan,
+            monthly_listeners: monthly,
+            track_count: tracks.len() as u64,
+        };
+
+        let avatar = if !picture.is_empty() {
+            picture.clone()
+        } else {
+            tracks.first().map(|t| t.cover.clone()).unwrap_or_default()
+        };
+
+        let artist_data = ArtistData {
+            name: artist_name.clone(),
+            avatar,
+            is_verified: true,
+            tracks: tracks.clone(),
+            albums: studio_albums.clone(),
+            singles: singles.clone(),
+            related: similar.clone(),
+        };
+
         Some(ArtistResponse {
             success: true,
             id: artist_id,
-            name: artist_name,
+            name: artist_name.clone(),
+            artist: artist_name,
             picture,
             picture_medium,
             nb_fan,
@@ -329,7 +454,10 @@ impl ArtistService {
             tracks,
             albums: studio_albums,
             singles,
-            similar,
+            similar: similar.clone(),
+            related_artists: similar,
+            artist_details: Some(details),
+            artist_data: Some(artist_data),
         })
     }
 

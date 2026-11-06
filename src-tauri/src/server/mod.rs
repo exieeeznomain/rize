@@ -1,4 +1,5 @@
 pub mod artist;
+pub mod auth;
 pub mod import;
 pub mod lyrics;
 pub mod network;
@@ -82,7 +83,7 @@ pub fn create_router() -> axum::Router {
     let stream = stream::StreamService::new_with_search(search.clone());
     let state = AppState {
         lyrics: lyrics::LyricsService::new(),
-        artist: artist::ArtistService::new(),
+        artist: artist::ArtistService::new_with_search(search.clone()),
         search,
         network: network::NetworkService::new(),
         stream,
@@ -94,6 +95,9 @@ pub fn create_router() -> axum::Router {
     let serve_dir = ServeDir::new(&static_dir).fallback(ServeFile::new(index_file));
 
     axum::Router::new()
+        // Auth Endpoints
+        .route("/api/auth/google", axum::routing::post(auth::handle_google_auth))
+        .route("/api/auth/check-email", axum::routing::post(auth::handle_check_email))
         // Health & Network Diagnostics
         .route("/api/health", axum::routing::get(network::handle_health))
         .route("/api/network/lan", axum::routing::get(network::handle_lan))

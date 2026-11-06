@@ -2915,13 +2915,31 @@ body.perf .my-wave-ambient-light {
 .playbar-left {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
+  max-width: 100%;
   padding-left: 10px;
-  overflow: visible !important;
+  overflow: hidden !important;
 }
 .playbar-left .btn-icon-pill {
   flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+}
+@media (max-width: 1180px) {
+  #btn-edit-current-track {
+    display: none !important;
+  }
+}
+@media (max-width: 1050px) {
+  #btn-playbar-more {
+    display: none !important;
+  }
+}
+@media (max-width: 920px) {
+  #btn-add-to-playlist {
+    display: none !important;
+  }
 }
 .artwork-wrapper {
   position: relative;
