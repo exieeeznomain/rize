@@ -869,6 +869,16 @@
           dispatchAuthState();
           return publicUser(credential.user);
         } catch (popupErr) {
+          if (popupErr?.code === 'auth/popup-blocked' || String(popupErr?.message).includes('popup-blocked')) {
+            try {
+              if (typeof state.auth.signInWithRedirect === 'function') {
+                return await state.auth.signInWithRedirect(provider);
+              }
+            } catch (redirErr) {
+              console.warn('[Firebase] redirect fallback error:', redirErr);
+            }
+            throw new Error('Окно входа заблокировано браузером. Разрешите всплывающие окна или войдите по почте.');
+          }
           throw new Error(popupErr.message || err.message);
         }
       }

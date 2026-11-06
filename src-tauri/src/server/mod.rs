@@ -78,7 +78,7 @@ pub fn find_static_dir() -> PathBuf {
             }
         }
     }
-    PathBuf::from("../src")
+    PathBuf::from("src")
 }
 
 pub fn create_router() -> axum::Router {
