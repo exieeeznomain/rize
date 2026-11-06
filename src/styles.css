@@ -1655,7 +1655,7 @@ body.perf .my-wave-ambient-light {
   flex-direction: column;
   justify-content: center;
   gap: 2px;
-  flex: 1 1 0%;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
 }
@@ -1706,9 +1706,10 @@ body.perf .my-wave-ambient-light {
   color: var(--md-sys-color-outline);
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
-  margin-left: auto;
+  margin-left: 8px;
   padding-left: 8px;
   text-align: right;
+  transition: opacity var(--transition-fast);
 }
 .track-row-actions {
   position: absolute;
@@ -1731,6 +1732,10 @@ body.perf .my-wave-ambient-light {
 .track-row:focus-within .track-row-actions {
   opacity: 1;
   pointer-events: auto;
+}
+.track-row:hover .track-row-duration,
+.track-row:focus-within .track-row-duration {
+  opacity: 0;
 }
 
 #view-artist {
@@ -2936,14 +2941,14 @@ body.perf .my-wave-ambient-light {
   gap: 6px;
   min-width: 0;
   max-width: 100%;
-  padding-left: 20px;
-  overflow: visible !important;
+  padding-left: 16px;
+  overflow: hidden !important;
 }
 .playbar-left .btn-icon-pill {
   flex-shrink: 0;
   width: 30px;
   height: 30px;
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
 }
@@ -2951,7 +2956,18 @@ body.perf .my-wave-ambient-light {
 #btn-add-to-playlist,
 #btn-edit-current-track,
 #btn-playbar-more {
-  display: inline-flex !important;
+  display: inline-flex;
+}
+@media (max-width: 1200px) {
+  #btn-edit-current-track,
+  #btn-playbar-more {
+    display: none !important;
+  }
+}
+@media (max-width: 1000px) {
+  #btn-add-to-playlist {
+    display: none !important;
+  }
 }
 @media (max-width: 1100px) {
   #playbar-engine-badge {
@@ -2962,7 +2978,8 @@ body.perf .my-wave-ambient-light {
   position: relative;
   width: 58px;
   height: 58px;
-  margin-left: 0;
+  margin-left: 8px;
+  margin-right: 14px;
   margin-top: 0 !important;
   border-radius: var(--md-shape-corner-s);
   overflow: visible !important;
@@ -2972,6 +2989,11 @@ body.perf .my-wave-ambient-light {
   align-items: center;
   justify-content: center;
   border: none;
+}
+body.m3-cover-on .artwork-wrapper {
+  margin-left: 18px;
+  margin-right: 32px;
+}
   cursor: pointer;
   z-index: 10;
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.25));
@@ -3078,8 +3100,10 @@ body.m3-cover-on .artwork-wrapper {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: clamp(340px, 40vw, 580px);
+  width: auto;
+  max-width: min(540px, 45vw);
   margin: 0 auto;
+  flex-shrink: 0;
 }
 .playback-controls {
   display: flex;
@@ -5897,23 +5921,7 @@ svg.cache-snake-ring {
   padding: 16px;
 }
 
-@media (max-width: 1100px) {
-  .right-panel {
-    position: relative;
-    width: clamp(240px, 28vw, 300px);
-    padding: 16px;
-    gap: 16px;
-  }
-  .right-panel-artwork-box {
-    max-width: 220px;
-    margin: 0 auto;
-  }
-  .featured-mixes-grid, .skeleton-grid {
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important;
-  }
-}
-
-@media (max-width: 768px) {
+@media (max-width: 1250px) {
   .right-panel {
     position: fixed;
     right: 0;
@@ -5929,6 +5937,12 @@ svg.cache-snake-ring {
   }
   .right-panel.hidden {
     display: none !important;
+  }
+  .main-content {
+    padding: 20px 16px 120px 16px !important;
+  }
+  .featured-mixes-grid, .skeleton-grid {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important;
   }
 }
 

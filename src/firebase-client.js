@@ -825,7 +825,7 @@
       window.__TAURI__ ||
       window.__TAURI_INTERNALS__ ||
       (window.electronAPI && !window.electronAPI._isMock) ||
-      (typeof location !== 'undefined' && (location.port === '17217' || location.hostname === '127.0.0.1' || location.hostname === 'localhost'))
+      (typeof location !== 'undefined' && (location.port === '17217' || location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.hostname.endsWith('localhost') || location.protocol === 'tauri:'))
     );
 
     try {
@@ -4033,6 +4033,7 @@
         const errorTarget = target.dataset.errorTarget || 'login-error';
         setMessage('login-error');
         setMessage('register-error');
+        setMessage(errorTarget, 'Открываем браузер для входа через Google...');
         setBusy(target, true);
         try {
           await signInWithGoogle();

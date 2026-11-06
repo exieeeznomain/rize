@@ -1,7 +1,4 @@
-use std::env;
 use std::net::TcpStream;
-use std::path::PathBuf;
-use std::process::Command;
 use std::thread;
 use std::time::Duration;
 use tauri::{
@@ -18,40 +15,13 @@ fn ensure_server() {
         return;
     }
 
-    // Launch native Rust backend server
+    // Launch native Rust backend server (Axum)
     server::start_server(17217);
 
-    for _ in 0..40 {
+    for _ in 0..60 {
         thread::sleep(Duration::from_millis(50));
         if TcpStream::connect(addr).is_ok() {
             return;
-        }
-    }
-
-    let repo_dir: Option<PathBuf> = if PathBuf::from("server.js").exists() {
-        Some(env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
-    } else if PathBuf::from("../server.js").exists() {
-        Some(PathBuf::from(".."))
-    } else if let Ok(exe) = env::current_exe() {
-        exe.parent().and_then(|p| {
-            p.ancestors().find(|a| a.join("server.js").exists()).map(|a| a.to_path_buf())
-        })
-    } else {
-        None
-    };
-
-    let mut cmd = Command::new("node");
-    cmd.arg("server.js").env("VOTIFY_PORT", "17217");
-    if let Some(ref dir) = repo_dir {
-        cmd.current_dir(dir);
-    }
-
-    if let Ok(_child) = cmd.spawn() {
-        for _ in 0..80 {
-            thread::sleep(Duration::from_millis(100));
-            if TcpStream::connect(addr).is_ok() {
-                break;
-            }
         }
     }
 }

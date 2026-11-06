@@ -130,9 +130,15 @@ fn open_browser(url: &str) -> std::io::Result<()> {
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open")
-            .arg(url)
-            .spawn()?;
+        if let Ok(_) = std::process::Command::new("xdg-open").arg(url).spawn() {
+            return Ok(());
+        }
+        if let Ok(_) = std::process::Command::new("gio").args(["open", url]).spawn() {
+            return Ok(());
+        }
+        if let Ok(browser) = std::env::var("BROWSER") {
+            let _ = std::process::Command::new(browser).arg(url).spawn();
+        }
     }
     Ok(())
 }

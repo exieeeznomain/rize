@@ -190,10 +190,30 @@
     openLogsFolder: () => {},
     getDiagnostics: () => Promise.resolve({}),
     getAudioOutputInfo: () => Promise.resolve({ devices: [] }),
+    signInWithGoogle: async () => {
+      try {
+        const port = (window.state && window.state.serverPort) || 17217;
+        const apiBase = (location.protocol === 'http:' || location.protocol === 'https:') && location.port == port
+          ? ''
+          : `http://127.0.0.1:${port}`;
+        const resp = await fetch(`${apiBase}/api/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          return { error: data.error || `Ошибка сервера авторизации (${resp.status})` };
+        }
+        return data;
+      } catch (e) {
+        return { error: e.message || 'Ошибка подключения к серверу авторизации' };
+      }
+    },
   };
 
   window.electronAPI = bridge;
   window.isTauriEnvironment = true;
+  window.isDesktop = true;
 
   window.handlePlayerAction = function (action) {
     try {

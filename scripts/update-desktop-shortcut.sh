@@ -23,10 +23,14 @@ REPO_DIR="/home/exieeez/123123123123/Votify"
 
 cd "$REPO_DIR" || exit 1
 
-if [ -x "$REPO_DIR/node_modules/.bin/electron" ]; then
+if [ -x "$REPO_DIR/src-tauri/target/release/app" ]; then
+  exec "$REPO_DIR/src-tauri/target/release/app" "$@"
+elif [ -x "$REPO_DIR/src-tauri/target/debug/app" ]; then
+  exec "$REPO_DIR/src-tauri/target/debug/app" "$@"
+elif command -v cargo >/dev/null 2>&1; then
+  exec cargo run --manifest-path "$REPO_DIR/src-tauri/Cargo.toml" -- "$@"
+elif [ -x "$REPO_DIR/node_modules/.bin/electron" ]; then
   exec "$REPO_DIR/node_modules/.bin/electron" "$REPO_DIR" "$@"
-elif command -v electron >/dev/null 2>&1; then
-  exec electron "$REPO_DIR" "$@"
 else
   exec npx electron "$REPO_DIR" "$@"
 fi
