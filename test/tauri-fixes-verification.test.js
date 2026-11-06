@@ -56,7 +56,8 @@ test('Tauri Rust Backend & UI Fixes Verification', async (t) => {
     assert.ok(css.includes('.track-row-artist {\n  display: block;\n  width: 100%;'), 'track-row-artist must have width: 100% and not fit-content');
     assert.ok(css.includes('.track-row-duration {'), 'track-row-duration must exist');
     assert.ok(css.includes('.track-row-actions {'), 'track-row-actions must exist');
-    assert.ok(css.includes('right: 56px;'), 'track-row-actions must be absolutely positioned to prevent squishing track info');
+    assert.ok(css.includes('.track-row-actions .btn-icon-pill {'), 'track-row-actions buttons must be cleanly styled');
+    assert.ok(css.includes('opacity: 1 !important;'), 'track-row-actions and duration must be visible always');
   });
 
   await t.test('6. Virtual scrolling performance eliminates per-row canvas color calculation stalls', () => {
