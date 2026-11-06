@@ -62,4 +62,41 @@ test('Tauri Rust Backend & UI Fixes Verification', async (t) => {
     assert.ok(appJs.includes('highlightPlayingRow(container);'), 'renderChunk must pass container to highlightPlayingRow to avoid full-document thrashing');
     assert.ok(appJs.includes('function highlightPlayingRow(targetContainer = null)'), 'highlightPlayingRow must accept targetContainer for scoped updates');
   });
+
+  await t.test('7. Google Sign-In routes to native desktop loopback and avoids popup-blocked in WebKitGTK', () => {
+    const fbClient = fs.readFileSync(path.join(root, 'src/firebase-client.js'), 'utf8');
+
+    assert.ok(fbClient.includes('function getBackendBaseUrl()'), 'firebase-client.js must define getBackendBaseUrl helper');
+    assert.ok(fbClient.includes('${getBackendBaseUrl()}/api/auth/google'), 'signInWithGoogle must request backend OAuth endpoint via getBackendBaseUrl');
+    assert.ok(fbClient.includes('if (!isDesktop && window.firebase?.auth?.GoogleAuthProvider)'), 'signInWithPopup must be guarded against running in desktop environments');
+  });
+
+  await t.test('8. Artist search candidate scoring and Deezer placeholder detection are enforced', () => {
+    const artistRs = fs.readFileSync(path.join(root, 'src-tauri/src/server/artist.rs'), 'utf8');
+    const appJs = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+
+    assert.ok(artistRs.includes('score_artist_candidate'), 'artist.rs must define score_artist_candidate function');
+    assert.ok(artistRs.includes('is_deezer_placeholder_avatar'), 'artist.rs must detect Deezer placeholder images');
+    assert.ok(appJs.includes('1a93a1a317e2383aeae098261b38bc38'), 'app.js fetchArtistCardForSearch must filter default Deezer placeholder hash');
+  });
+
+  await t.test('9. Playlist header play button is nested in action bar to prevent overlap with delete button', () => {
+    const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
+
+    // #btn-play-playlist must be inside .playlist-actions
+    const actionsIdx = html.indexOf('<div class="action-bar playlist-actions">');
+    const playBtnIdx = html.indexOf('id="btn-play-playlist"');
+    const deleteBtnIdx = html.indexOf('id="btn-delete-playlist"');
+
+    assert.ok(actionsIdx !== -1 && playBtnIdx > actionsIdx && deleteBtnIdx > playBtnIdx, 'Play button must be inside playlist-actions before delete button');
+    assert.ok(css.includes('.playlist-actions {\n  display: flex !important;\n  align-items: center !important;\n  gap: 14px !important;\n  margin-top: 14px !important;\n  flex-wrap: wrap !important;'), 'playlist-actions must have flex-wrap and gap');
+  });
+
+  await t.test('10. Bottom playbar layout uses flexible columns and unmasked marquee text', () => {
+    const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
+
+    assert.ok(css.includes('.playbar {\n  grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1fr) !important;'), 'playbar must use flexible minmax(0, ...) columns');
+    assert.ok(css.includes('.track-title-marquee {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;'), 'track-title-marquee must have ellipsis');
+  });
 });

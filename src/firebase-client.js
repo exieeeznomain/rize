@@ -11,20 +11,44 @@
     profile: null,
   };
   const authListeners = new Set();
+
+  function getBackendBaseUrl() {
+    if (typeof window !== 'undefined') {
+      const port = (window.state && window.state.serverPort) || 17217;
+      if (window.location?.protocol === 'http:' || window.location?.protocol === 'https:') {
+        if (window.location.port == port) return '';
+        return window.location.origin;
+      }
+      return `http://127.0.0.1:${port}`;
+    }
+    return 'http://127.0.0.1:17217';
+  }
+
   if (typeof window !== 'undefined' && !window.electronAPI) {
     window.electronAPI = {
+      _isMock: true,
       signInWithGoogle: async () => {
         try {
-          const resp = await fetch('/api/auth/google', {
+          const resp = await fetch(`${getBackendBaseUrl()}/api/auth/google`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
           });
-          return await resp.json();
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            return { error: data.error || `Ошибка сервера авторизации (${resp.status})` };
+          }
+          return data;
         } catch (e) {
           return { error: e.message || 'Ошибка подключения к серверу авторизации' };
         }
       },
-      openExternal: url => window.open(url, '_blank'),
+      openExternal: url => {
+        if (window.__TAURI__?.opener?.openUrl) {
+          window.__TAURI__.opener.openUrl(url);
+        } else {
+          window.open(url, '_blank');
+        }
+      },
     };
   }
 
@@ -278,7 +302,7 @@
       if (!window.firebase) throw new Error('Firebase SDK не загружен');
       let config = null;
       try {
-        const response = await fetch('/api/firebase/config', { cache: 'no-store' });
+        const response = await fetch(`${getBackendBaseUrl()}/api/firebase/config`, { cache: 'no-store' });
         if (response.ok) {
           const payload = await response.json().catch(() => ({}));
           config = payload.config;
@@ -795,48 +819,51 @@
   async function signInWithGoogle() {
     await requireCloud();
     let oauthResult = null;
-    if (window.electronAPI?.signInWithGoogle) {
-      oauthResult = await window.electronAPI.signInWithGoogle();
-    } else {
-      try {
-        const resp = await fetch('/api/auth/google', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        });
-        oauthResult = await resp.json();
-      } catch (err) {
-        if (window.firebase?.auth?.GoogleAuthProvider) {
-          try {
-            const provider = new window.firebase.auth.GoogleAuthProvider();
-            let credential;
-            const current = state.auth.currentUser;
-            if (current?.isAnonymous) {
-              try {
-                credential = await current.linkWithPopup(provider);
-              } catch (linkErr) {
-                const code = linkErr?.code || '';
-                if (
-                  code === 'auth/credential-already-in-use' ||
-                  code === 'auth/email-already-in-use' ||
-                  code === 'auth/account-exists-with-different-credential'
-                ) {
-                  credential = await state.auth.signInWithPopup(provider);
-                } else {
-                  throw linkErr;
-                }
-              }
-            } else {
-              credential = await state.auth.signInWithPopup(provider);
-            }
-            state.profile = await ensureProfile(credential.user);
-            dispatchAuthState();
-            return publicUser(credential.user);
-          } catch (popupErr) {
-            throw new Error(popupErr.message || err.message);
-          }
-        }
-        throw err;
+    const isDesktop = Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__ || (window.electronAPI && !window.electronAPI._isMock));
+
+    try {
+      const resp = await fetch(`${getBackendBaseUrl()}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.error) {
+        throw new Error(data.error || `Ошибка авторизации через Google (${resp.status})`);
       }
+      oauthResult = data;
+    } catch (err) {
+      // In desktop environments (Tauri or Electron), do NOT call signInWithPopup because WebKit blocks popups!
+      if (!isDesktop && window.firebase?.auth?.GoogleAuthProvider) {
+        try {
+          const provider = new window.firebase.auth.GoogleAuthProvider();
+          let credential;
+          const current = state.auth.currentUser;
+          if (current?.isAnonymous) {
+            try {
+              credential = await current.linkWithPopup(provider);
+            } catch (linkErr) {
+              const code = linkErr?.code || '';
+              if (
+                code === 'auth/credential-already-in-use' ||
+                code === 'auth/email-already-in-use' ||
+                code === 'auth/account-exists-with-different-credential'
+              ) {
+                credential = await state.auth.signInWithPopup(provider);
+              } else {
+                throw linkErr;
+              }
+            }
+          } else {
+            credential = await state.auth.signInWithPopup(provider);
+          }
+          state.profile = await ensureProfile(credential.user);
+          dispatchAuthState();
+          return publicUser(credential.user);
+        } catch (popupErr) {
+          throw new Error(popupErr.message || err.message);
+        }
+      }
+      throw err;
     }
     if (oauthResult?.error) throw new Error(oauthResult.error);
     if (!oauthResult?.tokens?.idToken) throw new Error('Google не вернул данные аккаунта');
@@ -1804,9 +1831,7 @@
 
     // 3. Check server endpoint
     try {
-      const apiBase = (typeof window !== 'undefined' && window.state && window.state.serverPort)
-        ? `http://127.0.0.1:${window.state.serverPort}`
-        : (window.location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:38472');
+      const apiBase = getBackendBaseUrl();
       const res = await fetch(`${apiBase}/api/auth/check-email`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -4391,7 +4416,7 @@
   async function searchPublicPlaylists(query) {
     const list = [];
     try {
-      const res = await fetch(`/api/playlists?q=${encodeURIComponent(query || '')}`);
+      const res = await fetch(`${getBackendBaseUrl()}/api/playlists?q=${encodeURIComponent(query || '')}`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data?.playlists)) {
@@ -4459,7 +4484,7 @@
     if (!playlistArray.length) return { ok: true, count: 0 };
 
     try {
-      await fetch('/api/playlists/publish', {
+      await fetch(`${getBackendBaseUrl()}/api/playlists/publish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playlists: playlistArray })
@@ -4495,7 +4520,7 @@
   async function deletePublicPlaylist(playlistName) {
     if (!playlistName) return;
     try {
-      await fetch('/api/playlists/delete', {
+      await fetch(`${getBackendBaseUrl()}/api/playlists/delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

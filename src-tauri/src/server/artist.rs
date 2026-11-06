@@ -99,6 +99,107 @@ pub struct ArtistResponse {
     pub artist_data: Option<ArtistData>,
 }
 
+// Candidate scoring & matching algorithm for accurate artist search
+fn clean_simple_string(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn transliterate_cyrillic_to_latin(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        let lower = c.to_lowercase().next().unwrap_or(c);
+        match lower {
+            'а' => out.push('a'), 'б' => out.push('b'), 'в' => out.push('v'),
+            'г' => out.push('g'), 'д' => out.push('d'), 'е' | 'ё' => out.push('e'),
+            'ж' => out.push_str("zh"), 'з' => out.push('z'), 'и' | 'й' => out.push('i'),
+            'к' => out.push('k'), 'л' => out.push('l'), 'м' => out.push('m'),
+            'н' => out.push('n'), 'о' => out.push('o'), 'п' => out.push('p'),
+            'р' => out.push('r'), 'с' => out.push('s'), 'т' => out.push('t'),
+            'у' => out.push('u'), 'ф' => out.push('f'), 'х' => out.push('h'),
+            'ц' => out.push_str("ts"), 'ч' => out.push_str("ch"),
+            'ш' => out.push_str("sh"), 'щ' => out.push_str("sch"),
+            'ы' => out.push('y'), 'э' => out.push('e'), 'ю' => out.push_str("yu"),
+            'я' => out.push_str("ya"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn normalize_artist_string(s: &str) -> String {
+    let mut res = String::with_capacity(s.len());
+    for c in s.chars() {
+        let lower = c.to_lowercase().next().unwrap_or(c);
+        match lower {
+            '1' | '!' => res.push('i'),
+            '0' => res.push('o'),
+            '3' => res.push('e'),
+            '4' | '@' => res.push('a'),
+            '$' => res.push('s'),
+            'c' | 'k' => res.push('k'),
+            '-' | '_' | '.' | ',' | '\'' | '"' | '(' | ')' | '[' | ']' => res.push(' '),
+            other if other.is_alphanumeric() || other.is_whitespace() => res.push(other),
+            _ => {}
+        }
+    }
+    res.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn score_artist_candidate(candidate_name: &str, query: &str, nb_fan: u64) -> u32 {
+    let c_raw = clean_simple_string(candidate_name);
+    let q_raw = clean_simple_string(query);
+    if c_raw.is_empty() || q_raw.is_empty() {
+        return 0;
+    }
+
+    let c_leet = normalize_artist_string(candidate_name);
+    let q_leet = normalize_artist_string(query);
+
+    let q_translit = clean_simple_string(&transliterate_cyrillic_to_latin(query));
+    let c_translit = clean_simple_string(&transliterate_cyrillic_to_latin(candidate_name));
+
+    let mut score = 0u32;
+
+    // Exact equality
+    if c_raw == q_raw || c_raw == q_translit || c_translit == q_raw {
+        score = score.max(100);
+    } else if c_leet == q_leet {
+        score = score.max(95);
+    } else if c_raw.starts_with(&q_raw) || q_raw.starts_with(&c_raw) ||
+              c_leet.starts_with(&q_leet) || q_leet.starts_with(&c_leet) {
+        score = score.max(80);
+    } else {
+        // Token overlap
+        let c_tokens: Vec<&str> = c_raw.split_whitespace().filter(|t| t.len() >= 2).collect();
+        let q_tokens: Vec<&str> = q_raw.split_whitespace().filter(|t| t.len() >= 2).collect();
+        let common_count = c_tokens.iter().filter(|t| q_tokens.contains(t)).count();
+        if common_count > 0 {
+            score = score.max(50 + (common_count as u32) * 15);
+        } else if c_raw.contains(&q_raw) || q_raw.contains(&c_raw) ||
+                  c_leet.contains(&q_leet) || q_leet.contains(&c_leet) {
+            score = score.max(30);
+        }
+    }
+
+    // Only if base score meets minimum threshold of 30, add a small tie-breaking fan bonus (max 10 pts)
+    if score >= 30 {
+        let fan_bonus = ((nb_fan as f64 / 10000.0).min(10.0)) as u32;
+        score += fan_bonus;
+    }
+
+    score
+}
+
+fn is_deezer_placeholder_avatar(url: &str) -> bool {
+    url.contains("1a93a1a317e2383aeae098261b38bc38") || url.trim().is_empty()
+}
+
 #[derive(Clone)]
 pub struct ArtistService {
     client: reqwest::Client,
@@ -191,39 +292,59 @@ impl ArtistService {
         let mut nb_fan_opt = None;
         let mut picture_opt = None;
         let mut picture_medium_opt = None;
+        let mut best_score_val = 0u32;
 
-        if let Some(best) = data["data"].as_array().and_then(|arr| {
-            arr.iter().max_by_key(|a| a["nb_fan"].as_u64().unwrap_or(0))
-        }) {
-            artist_id_opt = best["id"].as_u64();
-            artist_name_opt = best["name"].as_str().map(|s| s.to_string());
-            nb_fan_opt = best["nb_fan"].as_u64();
-            picture_opt = best["picture_xl"]
-                .as_str()
-                .or_else(|| best["picture_big"].as_str())
-                .or_else(|| best["picture_medium"].as_str())
-                .map(|s| s.to_string());
-            picture_medium_opt = best["picture_medium"].as_str().map(|s| s.to_string());
-        } else if clean_name.contains(',') || clean_name.contains('&') {
-            let primary = clean_name.split([',', '&']).next()?.trim();
+        let pick_best_artist = |arr: &[serde_json::Value], target: &str| -> Option<(serde_json::Value, u32)> {
+            let mut top_score = 0u32;
+            let mut top_cand: Option<serde_json::Value> = None;
+            for a in arr {
+                let name = a["name"].as_str().unwrap_or_default();
+                let fans = a["nb_fan"].as_u64().unwrap_or(0);
+                let score = score_artist_candidate(name, target, fans);
+                if score >= 30 && score > top_score {
+                    top_score = score;
+                    top_cand = Some(a.clone());
+                }
+            }
+            top_cand.map(|cand| (cand, top_score))
+        };
+
+        if let Some(arr) = data["data"].as_array() {
+            if let Some((best, score)) = pick_best_artist(arr, clean_name) {
+                artist_id_opt = best["id"].as_u64();
+                artist_name_opt = best["name"].as_str().map(|s| s.to_string());
+                nb_fan_opt = best["nb_fan"].as_u64();
+                picture_opt = best["picture_xl"]
+                    .as_str()
+                    .or_else(|| best["picture_big"].as_str())
+                    .or_else(|| best["picture_medium"].as_str())
+                    .map(|s| s.to_string());
+                picture_medium_opt = best["picture_medium"].as_str().map(|s| s.to_string());
+                best_score_val = score;
+            }
+        }
+
+        if artist_id_opt.is_none() && (clean_name.contains(',') || clean_name.contains('&')) {
+            let primary = clean_name.split([',', '&']).next().unwrap_or(clean_name).trim();
             let sub_search = format!(
                 "https://api.deezer.com/search/artist?q={}&limit=10",
                 urlencoding::encode(primary)
             );
             if let Ok(sub_res) = self.client.get(&sub_search).send().await {
                 if let Ok(sub_data) = sub_res.json::<serde_json::Value>().await {
-                    if let Some(best) = sub_data["data"].as_array().and_then(|arr| {
-                        arr.iter().max_by_key(|a| a["nb_fan"].as_u64().unwrap_or(0))
-                    }) {
-                        artist_id_opt = best["id"].as_u64();
-                        artist_name_opt = best["name"].as_str().map(|s| s.to_string());
-                        nb_fan_opt = best["nb_fan"].as_u64();
-                        picture_opt = best["picture_xl"]
-                            .as_str()
-                            .or_else(|| best["picture_big"].as_str())
-                            .or_else(|| best["picture_medium"].as_str())
-                            .map(|s| s.to_string());
-                        picture_medium_opt = best["picture_medium"].as_str().map(|s| s.to_string());
+                    if let Some(arr) = sub_data["data"].as_array() {
+                        if let Some((best, score)) = pick_best_artist(arr, primary) {
+                            artist_id_opt = best["id"].as_u64();
+                            artist_name_opt = best["name"].as_str().map(|s| s.to_string());
+                            nb_fan_opt = best["nb_fan"].as_u64();
+                            picture_opt = best["picture_xl"]
+                                .as_str()
+                                .or_else(|| best["picture_big"].as_str())
+                                .or_else(|| best["picture_medium"].as_str())
+                                .map(|s| s.to_string());
+                            picture_medium_opt = best["picture_medium"].as_str().map(|s| s.to_string());
+                            best_score_val = score;
+                        }
                     }
                 }
             }
@@ -415,26 +536,32 @@ impl ArtistService {
             }
         }
 
+        let is_placeholder = is_deezer_placeholder_avatar(&picture);
+        let final_picture = if is_placeholder { String::new() } else { picture.clone() };
+        let final_picture_medium = if is_placeholder { String::new() } else { picture_medium.clone() };
+
         let details = ArtistDetails {
             id: artist_id,
             name: artist_name.clone(),
-            picture: picture.clone(),
-            picture_medium: picture_medium.clone(),
+            picture: final_picture.clone(),
+            picture_medium: final_picture_medium.clone(),
             nb_fan,
             monthly_listeners: monthly,
             track_count: tracks.len() as u64,
         };
 
-        let avatar = if !picture.is_empty() {
-            picture.clone()
+        let avatar = if !final_picture.is_empty() {
+            final_picture.clone()
         } else {
             tracks.first().map(|t| t.cover.clone()).unwrap_or_default()
         };
 
+        let is_verified = !is_placeholder && (nb_fan >= 50 || best_score_val >= 90);
+
         let artist_data = ArtistData {
             name: artist_name.clone(),
             avatar,
-            is_verified: true,
+            is_verified,
             tracks: tracks.clone(),
             albums: studio_albums.clone(),
             singles: singles.clone(),
@@ -446,8 +573,8 @@ impl ArtistService {
             id: artist_id,
             name: artist_name.clone(),
             artist: artist_name,
-            picture,
-            picture_medium,
+            picture: final_picture,
+            picture_medium: final_picture_medium,
             nb_fan,
             monthly_listeners: monthly,
             track_count: tracks.len() as u64,
@@ -663,4 +790,33 @@ pub async fn handle_recommendations(
     let limit = q.limit.unwrap_or(30);
     let tracks = service.fetch_charts(limit).await;
     Json(serde_json::json!({ "success": true, "tracks": tracks }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_score_artist_candidate_accuracy() {
+        // Query 'madkid' must favor MADKID / madk1d and strictly reject MadeInParis
+        let score_made_in_paris = score_artist_candidate("MadeInParis", "madkid", 74003);
+        let score_madkid = score_artist_candidate("MADKID", "madkid", 1643);
+        let score_madk1d = score_artist_candidate("madk1d", "madkid", 6159);
+
+        assert_eq!(score_made_in_paris, 0, "MadeInParis must not match madkid");
+        assert!(score_madkid >= 100, "MADKID must match madkid with exact score");
+        assert!(score_madk1d >= 95, "madk1d must match madkid via leetspeak normalization");
+        assert!(score_madk1d > score_made_in_paris);
+        assert!(score_madkid > score_made_in_paris);
+    }
+
+    #[test]
+    fn test_is_deezer_placeholder_avatar() {
+        let placeholder = "https://cdn-images.dzcdn.net/images/artist/1a93a1a317e2383aeae098261b38bc38/250x250-000000-80-0-0.jpg";
+        let real_avatar = "https://e-cdns-images.dzcdn.net/images/artist/f7e029c786a3eb7995f7000dbcfc4c47/500x500.jpg";
+
+        assert!(is_deezer_placeholder_avatar(placeholder));
+        assert!(is_deezer_placeholder_avatar(""));
+        assert!(!is_deezer_placeholder_avatar(real_avatar));
+    }
 }

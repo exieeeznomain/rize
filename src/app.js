@@ -6871,12 +6871,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       const data = await res.json();
       if (state.searchToken !== token) return;
 
-      const isVerified = Boolean(data.artistData?.isVerified || data.artistDetails?.picture);
+      const isDeezerPlaceholder = (url) => !url || String(url).includes('1a93a1a317e2383aeae098261b38bc38');
       const artist = data.artistData || (typeof data.artist === 'object' ? data.artist : null);
       if (!artist || !artist.name) {
         container.innerHTML = '';
         return;
       }
+
+      const rawPic = (data.artistDetails && data.artistDetails.picture) || artist.avatar || '';
+      const hasRealPic = Boolean(rawPic && !isDeezerPlaceholder(rawPic));
+      const fanCount = Number(data.nb_fan || data.artistDetails?.nb_fan || 0);
+      const isVerified = Boolean((data.artistData?.isVerified || (hasRealPic && fanCount >= 50)) && hasRealPic);
 
       const normQ = normalizeImportText(query);
       const normA = normalizeImportText(artist.name);
@@ -6889,7 +6894,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }) : [];
 
       // Only show an artist card if:
-      // 1) The artist is verified in music catalog (Deezer) with a real profile/picture AND name matches query, OR
+      // 1) The artist is verified in music catalog (Deezer) with a real photo (NOT placeholder) AND name matches query, OR
       // 2) At least 2 top search tracks have this exact artist in their artist field (proving query is an artist, not song title)
       const isRealArtistMatch = (isVerified && (normA === normQ || normA.includes(normQ) || normQ.includes(normA))) ||
                                 (matchingArtistTracks.length >= 2);
@@ -6900,9 +6905,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       // Use verified avatar or first matching artist track thumbnail
-      const avatarUrl = (data.artistDetails && data.artistDetails.picture) ||
-                        (artist.avatar && isVerified ? artist.avatar : '') ||
-                        (matchingArtistTracks[0] ? (matchingArtistTracks[0].cover || matchingArtistTracks[0].thumbnail) : '');
+      const avatarUrl = hasRealPic
+        ? rawPic
+        : (matchingArtistTracks[0] ? (matchingArtistTracks[0].cover || matchingArtistTracks[0].thumbnail) : '');
 
       if (!avatarUrl && !isVerified) {
         container.innerHTML = '';
