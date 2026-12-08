@@ -62,30 +62,8 @@ class PlaybackService : MediaSessionService() {
             override fun getSupportedTypes(): IntArray = defaultFactory.supportedTypes
 
             override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
-                val uri = mediaItem.localConfiguration?.uri
-                if (uri != null && uri.scheme == "votify") {
-                    val trackId = Uri.decode(uri.pathSegments.firstOrNull().orEmpty())
-                    if (trackId.isNotEmpty()) {
-                        val resolvedUrl = runCatching {
-                            VotifyApp.instance.music.resolveStreamUrlSync(trackId)
-                        }.getOrNull()
-
-                        if (!resolvedUrl.isNullOrBlank()) {
-                            val isHls = resolvedUrl.contains(".m3u8") ||
-                                    resolvedUrl.contains("/hls") ||
-                                    trackId.startsWith("sc_") ||
-                                    trackId.contains("soundcloud.com")
-
-                            val builder = mediaItem.buildUpon()
-                                .setUri(Uri.parse(resolvedUrl))
-
-                            if (isHls) {
-                                builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-                            }
-                            return defaultFactory.createMediaSource(builder.build())
-                        }
-                    }
-                }
+                // Do NOT run network resolution on the Main Thread here; ResolvingDataSource
+                // (resolveVotifyUri) resolves votify:// URIs on ExoPlayer's background loader thread.
                 return defaultFactory.createMediaSource(mediaItem)
             }
         }
@@ -184,7 +162,13 @@ class PlaybackService : MediaSessionService() {
         if (uri.scheme != "votify") return dataSpec
         val trackId = Uri.decode(uri.pathSegments.firstOrNull().orEmpty())
         if (trackId.isEmpty()) return dataSpec
-        val resolved = VotifyApp.instance.music.resolveStreamUrlSync(trackId)
+        val resolved = runCatching {
+            VotifyApp.instance.music.resolveStreamUrlSync(trackId)
+        }.onFailure { e ->
+            app.votify.mobile.data.DiagnosticLogger.logPlay("resolveVotifyUri failed for $trackId: ${e.javaClass.simpleName}: ${e.message}")
+        }.getOrThrow()
+        val host = runCatching { Uri.parse(resolved).host }.getOrNull() ?: Uri.parse(resolved).scheme
+        app.votify.mobile.data.DiagnosticLogger.logPlay("ExoPlayer open $trackId -> $host")
         return dataSpec.withUri(Uri.parse(resolved))
     }
 

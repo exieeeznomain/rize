@@ -43,12 +43,83 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.res.stringResource
 import app.votify.mobile.R
 import app.votify.mobile.data.Track
 import app.votify.mobile.ui.theme.VotifyColors
 import coil.compose.SubcomposeAsyncImage
+
+fun upgradeCoverUrl(url: String?): String {
+    if (url.isNullOrBlank()) return ""
+    var res = url
+    // 1. SoundCloud: upgrade 100x100 / badge / small to full 500x500 HD
+    if (res.contains("-large.jpg")) res = res.replace("-large.jpg", "-t500x500.jpg")
+    if (res.contains("-badge.jpg")) res = res.replace("-badge.jpg", "-t500x500.jpg")
+    if (res.contains("-small.jpg")) res = res.replace("-small.jpg", "-t500x500.jpg")
+    if (res.contains("-tiny.jpg")) res = res.replace("-tiny.jpg", "-t500x500.jpg")
+    if (res.contains("-crop.jpg")) res = res.replace("-crop.jpg", "-t500x500.jpg")
+
+    // 2. Spotify: upgrade 64x64 and 300x300 thumbnails to 640x640 crystal clear
+    if (res.contains("ab67616d00004851")) res = res.replace("ab67616d00004851", "ab67616d0000b273")
+    if (res.contains("ab67616d00001e02")) res = res.replace("ab67616d00001e02", "ab67616d0000b273")
+
+    // 3. YouTube Music & Google User Content (lh3.googleusercontent.com, yt3.ggpht.com, i.ytimg.com)
+    if (res.contains("googleusercontent.com")) {
+        if (res.contains("=w")) {
+            val base = res.substringBefore("=w")
+            res = "$base=w1200-h1200-p-l90-rj"
+        } else if (res.contains("=s")) {
+            val base = res.substringBefore("=s")
+            res = "$base=w1200-h1200-p-l90-rj"
+        }
+    }
+    if (res.contains("yt3.ggpht.com")) {
+        res = "${res.substringBefore("=")}=s1200"
+    }
+    if (res.contains("i.ytimg.com") || res.contains("ytimg.com")) {
+        if (res.contains("hqdefault.jpg")) res = res.replace("hqdefault.jpg", "maxresdefault.jpg")
+        if (res.contains("mqdefault.jpg")) res = res.replace("mqdefault.jpg", "maxresdefault.jpg")
+        if (res.contains("default.jpg") && !res.contains("maxresdefault.jpg")) res = res.replace("default.jpg", "maxresdefault.jpg")
+        if (res.contains("sddefault.jpg")) res = res.replace("sddefault.jpg", "maxresdefault.jpg")
+    }
+
+    // 4. Deezer: upgrade low-res tokens to 1200x1200
+    if (res.contains("dzcdn.net")) {
+        res = res.replace(Regex("""/\d+x\d+"""), "/1200x1200")
+    } else {
+        if (res.contains("56x56")) res = res.replace("56x56", "1000x1000")
+        if (res.contains("120x120")) res = res.replace("120x120", "1000x1000")
+        if (res.contains("250x250")) res = res.replace("250x250", "1000x1000")
+        if (res.contains("264x264")) res = res.replace("264x264", "1000x1000")
+        if (res.contains("500x500")) res = res.replace("500x500", "1000x1000")
+    }
+
+    // 5. Yandex & Apple Music / iTunes (1200x1200bb)
+    if (res.contains("yandex.net")) {
+        res = res.replace(Regex("""/\d+x\d+"""), "/1000x1000")
+    }
+    if (res.contains("/%%")) res = res.replace("/%%", "/1000x1000")
+    else if (res.contains("%%")) res = res.replace("%%", "1000x1000")
+    if (res.contains("200x200")) res = res.replace("200x200", "1200x1200")
+    if (res.contains("100x100bb")) res = res.replace("100x100bb", "1200x1200bb")
+    else if (res.contains("100x100")) res = res.replace("100x100", "1200x1200")
+    if (res.contains("50x50")) res = res.replace("50x50", "1000x1000")
+    if (res.contains("150x150")) res = res.replace("150x150", "1000x1000")
+    if (res.contains("300x300")) res = res.replace("300x300", "1000x1000")
+    if (res.contains("400x400")) res = res.replace("400x400", "1000x1000")
+
+    return res
+}
 
 fun resolveCoverModel(url: String?): Any? {
     if (url.isNullOrBlank()) return null
@@ -67,7 +138,44 @@ fun resolveCoverModel(url: String?): Any? {
     if (url.startsWith("/")) {
         return java.io.File(url)
     }
-    return url
+    return upgradeCoverUrl(url)
+}
+
+/**
+ * Mochy-Music signature touch feedback: squishes under the finger on press
+ * and springs back with a lively physical overshoot on release (dampingRatio = 0.38f, stiffness = 520f).
+ * Fast taps play the squish first so quick clicks never feel dead or missed.
+ */
+@Composable
+fun Modifier.pressBounce(
+    interactionSource: InteractionSource,
+    pressedScale: Float = 0.92f,
+): Modifier {
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(interactionSource, pressedScale) {
+        var pressed = 0
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    pressed++
+                    launch { scale.animateTo(pressedScale, spring(dampingRatio = 1f, stiffness = 1600f)) }
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> {
+                    pressed = (pressed - 1).coerceAtLeast(0)
+                    if (pressed == 0) {
+                        launch {
+                            if (scale.value > pressedScale + 0.03f) scale.animateTo(pressedScale, tween(70))
+                            scale.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = 520f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
 }
 
 /** Square artwork with a graceful placeholder. */
@@ -98,7 +206,20 @@ fun Artwork(
                 colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize(),
                 error = {
-                    Icon(Icons.Default.MusicNote, null, tint = VotifyColors.TextMuted, modifier = Modifier.size(size * 0.45f))
+                    if (url != null && url != model) {
+                        SubcomposeAsyncImage(
+                            model = url,
+                            contentDescription = contentDescription,
+                            contentScale = ContentScale.Crop,
+                            colorFilter = colorFilter,
+                            modifier = Modifier.fillMaxSize(),
+                            error = {
+                                Icon(Icons.Default.MusicNote, null, tint = VotifyColors.TextMuted, modifier = Modifier.size(size * 0.45f))
+                            },
+                        )
+                    } else {
+                        Icon(Icons.Default.MusicNote, null, tint = VotifyColors.TextMuted, modifier = Modifier.size(size * 0.45f))
+                    }
                 },
             )
         }
@@ -273,6 +394,7 @@ fun VotifyCard(
     val view = androidx.compose.ui.platform.LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
     // Единое стекло: та же формула, что у нижней панели — карточки и панель совпадают.
+    val isDark = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark
     val spec = rememberGlassSpec()
 
     val baseModifier = if (spec.enabled) {
@@ -280,7 +402,7 @@ fun VotifyCard(
             .votifyGlass(shape = shape, baseColor = color, spec = spec)
             .border(
                 width = 0.5.dp,
-                color = Color.White.copy(alpha = spec.borderAlpha),
+                color = if (isDark) Color.White.copy(alpha = spec.borderAlpha) else Color.Black.copy(alpha = 0.08f),
                 shape = shape,
             )
     } else {
@@ -320,6 +442,7 @@ fun CircleIconButton(
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    val isDark = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark
     val spec = rememberGlassSpec()
     val hazeState = LocalHazeState.current
 
@@ -329,7 +452,7 @@ fun CircleIconButton(
     val glassModifier = if (!filled && useGlass) {
         Modifier.votifyGlass(
             shape = CircleShape,
-            baseColor = if (spec.enabled) GlassBaseColor else VotifyColors.SurfaceContainer,
+            baseColor = if (spec.enabled && isDark) GlassBaseColor else VotifyColors.SurfaceContainer,
             spec = spec,
             hazeState = hazeState,
         )
@@ -340,7 +463,11 @@ fun CircleIconButton(
     val borderModifier = if (filled || !showBorder || !spec.enabled) {
         Modifier
     } else {
-        Modifier.border(0.5.dp, Color.White.copy(alpha = spec.borderAlpha), CircleShape)
+        Modifier.border(
+            0.5.dp,
+            if (isDark) Color.White.copy(alpha = spec.borderAlpha) else Color.Black.copy(alpha = 0.08f),
+            CircleShape,
+        )
     }
 
     Box(
@@ -399,9 +526,19 @@ fun SectionHeader(
     }
 }
 
-/** "3 трека" / "5 треков" — Russian plural forms from res/values/strings.xml. */
+/** "3 трека" / "5 треков" — Russian plural forms (pure deterministic formatting). */
 @Composable
-fun pluralTracks(count: Int): String = pluralStringResource(R.plurals.tracks_count, count, count)
+fun pluralTracks(count: Int): String {
+    val mod10 = count % 10
+    val mod100 = count % 100
+    val word = when {
+        mod100 in 11..19 -> "треков"
+        mod10 == 1 -> "трек"
+        mod10 in 2..4 -> "трека"
+        else -> "треков"
+    }
+    return "$count $word"
+}
 
 /**
  * OutlinedTextField in Votify colors (same treatment as the playlist-name dialog):

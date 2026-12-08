@@ -4,9 +4,16 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -16,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +37,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +50,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import app.votify.mobile.ui.common.UpdateBanner
@@ -65,6 +79,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.votify.mobile.ui.library.DeezerCollectionScreen
+import app.votify.mobile.ui.theme.LocalVotifyPalette
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.haze
@@ -85,6 +101,7 @@ import android.content.Intent
 import app.votify.mobile.R
 import app.votify.mobile.VotifyApp
 import app.votify.mobile.data.AudioQuality
+import app.votify.mobile.data.PlayerDesign
 import app.votify.mobile.data.Settings
 import app.votify.mobile.data.AppTheme
 import app.votify.mobile.data.Track
@@ -104,8 +121,10 @@ import app.votify.mobile.ui.components.MiniStyle
 import app.votify.mobile.ui.components.PlaylistPickerSheet
 import app.votify.mobile.ui.components.QueueSheet
 import app.votify.mobile.ui.components.TrackMenuSheet
+import app.votify.mobile.ui.components.pressBounce
 import app.votify.mobile.ui.home.HomeScreen
 import app.votify.mobile.ui.home.HomeViewModel
+import app.votify.mobile.ui.library.DownloadedScreen
 import app.votify.mobile.ui.library.FavoritesScreen
 import app.votify.mobile.ui.library.HistoryScreen
 import app.votify.mobile.ui.library.ImportEvent
@@ -150,17 +169,20 @@ import app.votify.mobile.data.toJson
 import app.votify.mobile.ui.theme.VotifyColors
 import app.votify.mobile.ui.theme.parseWorkshopSpec
 import app.votify.mobile.ui.theme.VotifyTheme
+import app.votify.mobile.ui.web.RizeWebScreen
+import app.votify.mobile.ui.wrapped.WrappedScreen
 
 /** Dotify-style nav icons (design/screens/home.html): rounded house, folder, magnifier, profile. */
 private enum class Tab(val route: String, val label: Int, val icon: Int, val iconSelected: Int) {
     Home("home", R.string.nav_home, R.drawable.ic_nav_home_outline, R.drawable.ic_nav_home_filled),
     Library("library", R.string.nav_library, R.drawable.ic_nav_library_outline, R.drawable.ic_nav_library_filled),
     Search("search", R.string.nav_search, R.drawable.ic_nav_search_outline, R.drawable.ic_nav_search_filled),
-    Profile("profile", R.string.profile_title, R.drawable.ic_nav_profile_outline, R.drawable.ic_nav_profile_filled),
+    Settings("settings", R.string.settings_title, R.drawable.ic_nav_settings_outline, R.drawable.ic_nav_settings_filled),
 }
 
 private object Routes {
     const val FAVORITES = "favorites"
+    const val DOWNLOADED = "downloaded"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
     const val ACCOUNT = "account"
@@ -183,8 +205,11 @@ private object Routes {
     const val PROXY = "settings/proxy"
     const val FRIENDS = "friends"
     const val USER_PROFILE = "user/{uid}"
+    const val DEEZER_COLLECTION = "deezer/{kind}/{id}?title={title}&cover={cover}"
 
     fun playlist(id: Long) = "playlist/$id"
+    fun deezerCollection(kind: String, id: Long, title: String, cover: String) =
+        "deezer/${Uri.encode(kind)}/$id?title=${Uri.encode(title)}&cover=${Uri.encode(cover)}"
     fun artist(name: String) = "artist/${Uri.encode(name)}"
 }
 
@@ -202,15 +227,16 @@ private fun openSite(context: Context) {
 @Composable
 fun VotifyRoot() {
     val app = VotifyApp.instance
-    val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
+    val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = app.initialSettings)
+    val parsedPrefs = remember(settings.customPrefs) { parseCustomPrefs(settings.customPrefs) }
 
-    VotifyTheme(theme = settings.theme, customThemeJson = settings.customTheme, prefs = parseCustomPrefs(settings.customPrefs)) {
-        VotifyScaffold(app = app, settings = settings)
+    VotifyTheme(theme = settings.theme, customThemeJson = settings.customTheme, prefs = parsedPrefs) {
+        VotifyScaffold(app = app, settings = settings, cp = parsedPrefs)
     }
 }
 
 @Composable
-private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
+private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mobile.data.CustomPrefs) {
     val player = app.player
     val playerState by player.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -220,6 +246,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
     val currentDestination = backStack?.destination
 
     var playerExpanded by remember { mutableStateOf(false) }
+    var showWrapped by remember { mutableStateOf(false) }
     BackHandler(enabled = playerExpanded) { playerExpanded = false }
 
     val mainActivity = context as? app.votify.mobile.MainActivity
@@ -381,7 +408,6 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
     }
 
     // Apply saved playback remix preset when track changes or when preference changes.
-    val cp = parseCustomPrefs(settings.customPrefs)
     LaunchedEffect(
         cp.crossfade,
         cp.crossfadeSeconds,
@@ -450,9 +476,8 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
 
     // App background: any image URL (incl. animated GIF/WebP) behind the whole app.
     // Independent of the theme — changing any setting must never wipe the background.
-    val bgPrefs = parseCustomPrefs(settings.customPrefs)
-    val bgSpec = parseWorkshopSpec(settings.customTheme)
-    val workshopBgUrl = if (settings.theme == AppTheme.Workshop && !bgPrefs.themeApplyBackground) {
+    val bgSpec = remember(settings.customTheme) { parseWorkshopSpec(settings.customTheme) }
+    val workshopBgUrl = if (settings.theme == AppTheme.Workshop && !cp.themeApplyBackground) {
         ""
     } else if (settings.theme == AppTheme.Workshop && bgSpec.backgroundUrl.isNotBlank()) {
         bgSpec.backgroundUrl
@@ -460,15 +485,10 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
         settings.backgroundUrl
     }
     // Fine-tuning: Настройки → Фон («затемнение»/«размытие», prefs.bgDim/bgBlur).
-    // Размытие обоев задаётся ТОЛЬКО ползунком «Размытие фона» в настройках фона.
-    // Раньше включённый Liquid Glass принудительно размывал обои минимум на 40 dp —
-    // из-за этого картинка фона становилась мутной и это выглядело странно.
-    // Стекло размывает только то, что лежит под поверхностью, а не сами обои.
-    val bgBlurDp = bgPrefs.bgBlur.coerceIn(0, 60)
-    val bgDimAlpha = bgPrefs.bgDim.coerceIn(0, 92) / 100f
-    // Единое стекло: тумблер Liquid Glass и два ползунка управляют и панелью, и интерфейсом.
-    // Настройки известны напрямую — считаем без CompositionLocal, иначе взялись бы дефолты.
-    val glassSpec = bgPrefs.toGlassSpec()
+    val bgBlurDp = cp.bgBlur.coerceIn(0, 28)
+    val bgDimAlpha = cp.bgDim.coerceIn(0, 92) / 100f
+    val glassSpec = remember(cp) { cp.toGlassSpec() }
+    val dockNeedsContentHaze = cp.dockBlur > 0 && cp.dockDim < 99
     // imePadding: with edge-to-edge the keyboard would cover the bottom nav — on the search
     // screen that made it impossible to return to Home without the system back gesture.
     Box(Modifier.fillMaxSize().imePadding().background(VotifyColors.SurfaceBase)) {
@@ -481,37 +501,26 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
         // (вместе со своим текстом), а не фон под ней.
         val contentHazeState = remember { HazeState() }
         val bgHazeState = remember { HazeState() }
-        var isSearchOpen by remember { mutableStateOf(false) }
-        BackHandler(enabled = isSearchOpen) { isSearchOpen = false }
-        val searchBlurDp by androidx.compose.animation.core.animateDpAsState(
-            targetValue = if (isSearchOpen) 55.dp else 0.dp,
-            animationSpec = tween(280),
-            label = "searchBlur",
-        )
         CompositionLocalProvider(
-            LocalCustomPrefs provides bgPrefs,
+            LocalCustomPrefs provides cp,
             LocalLiquidGlass provides glassSpec.enabled,
             LocalHazeState provides bgHazeState,
         ) {
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                snackbarHost = { SnackbarHost(snackbar) },
+                snackbarHost = { /* Intrusive toast notifications removed per user request */ },
             ) { _ ->
                 Box(Modifier.fillMaxSize()) {
-                    // СОСТОЯНИЕ 1 (contentHazeState) — источник для панели и мини-плеера:
-                    // фон вместе с содержимым, чтобы под стеклом читалась прокрутка.
-                    // Карточки лежат внутри NavHost, но они НЕ потомки вложенного источника ниже.
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .haze(contentHazeState),
+                            .then(if (dockNeedsContentHaze) Modifier.haze(contentHazeState) else Modifier),
                     ) {
-                        // СОСТОЯНИЕ 2 (bgHazeState) — источник для карточек: только фон.
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .haze(bgHazeState),
+                                .then(if (glassSpec.enabled) Modifier.haze(bgHazeState) else Modifier),
                         ) {
                             // Базовая подложка: даже без обоев есть что размывать.
                             Box(Modifier.fillMaxSize().background(VotifyColors.SurfaceBase))
@@ -523,93 +532,124 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                                     alignment = androidx.compose.ui.Alignment.Center,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .blur(bgBlurDp.dp),
+                                        .then(if (bgBlurDp > 0) Modifier.blur(bgBlurDp.dp) else Modifier),
                                 )
-                                // Dim the background so text on cards stays readable (Настройки → Фон → Затемнение).
                                 Box(
                                     Modifier.fillMaxSize().background(
                                         androidx.compose.ui.graphics.Color.Black.copy(alpha = bgDimAlpha),
                                     ),
                                 )
                             } else {
-                                // Dynamic adaptive ambient cover layer (syncing cleanly like PC without circle shapes)
-                                val ambCover = playerState.current?.cover ?: homeVm.state.collectAsStateWithLifecycle().value.wave.firstOrNull()?.cover.orEmpty()
-                                if (ambCover.isNotBlank()) {
-                                    Box(Modifier.fillMaxSize()) {
-                                        coil.compose.AsyncImage(
-                                            model = coil.request.ImageRequest.Builder(LocalContext.current)
-                                                .data(ambCover)
-                                                .crossfade(600)
-                                                .build(),
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .graphicsLayer {
-                                                    alpha = 0.35f
-                                                    scaleX = 2.4f
-                                                    scaleY = 2.4f
-                                                }
-                                                .blur(90.dp),
-                                        )
-                                        Box(
-                                            Modifier.fillMaxSize().background(
-                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.40f)
-                                            )
-                                        )
-                                    }
-                                }
+                                AmbientCoverBackground(
+                                    theme = settings.theme,
+                                    currentTrackCover = playerState.current?.cover,
+                                    homeVm = homeVm,
+                                )
                             }
                         }
+                        val rootTabs = listOf(Tab.Home.route, Tab.Library.route, Tab.Search.route, Tab.Settings.route)
+                        val ribbonDuration = 260
+                        val ribbonEasing = androidx.compose.animation.core.FastOutSlowInEasing
+
                         NavHost(
                             navController,
                             startDestination = Tab.Home.route,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(searchBlurDp),
+                            modifier = Modifier.fillMaxSize(),
                             enterTransition = {
-                                val target = targetState.destination.route.orEmpty()
-                                val isRootTab = target in listOf(Tab.Home.route, Tab.Library.route, Tab.Profile.route, Tab.Search.route)
-                                if (isRootTab) {
-                                    androidx.compose.animation.fadeIn(animationSpec = tween(280)) +
-                                        androidx.compose.animation.scaleIn(initialScale = 0.98f, animationSpec = tween(280))
+                                val from = initialState.destination.route.orEmpty()
+                                val to = targetState.destination.route.orEmpty()
+                                val fromIdx = rootTabs.indexOf(from)
+                                val toIdx = rootTabs.indexOf(to)
+                                if (fromIdx != -1 && toIdx != -1) {
+                                    if (toIdx > fromIdx) {
+                                        androidx.compose.animation.slideInHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
+                                            initialOffsetX = { it },
+                                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
+                                    } else {
+                                        androidx.compose.animation.slideInHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
+                                            initialOffsetX = { -it },
+                                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
+                                    }
                                 } else {
                                     androidx.compose.animation.slideInHorizontally(
-                                        initialOffsetX = { fullWidth -> (fullWidth * 0.28f).toInt() },
-                                        animationSpec = tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                    ) + androidx.compose.animation.fadeIn(animationSpec = tween(280))
+                                        initialOffsetX = { fullWidth -> (fullWidth * 0.35f).toInt() },
+                                        animationSpec = androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                    ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220))
                                 }
                             },
                             exitTransition = {
-                                val current = initialState.destination.route.orEmpty()
-                                val isRootTab = current in listOf(Tab.Home.route, Tab.Library.route, Tab.Profile.route, Tab.Search.route)
-                                if (isRootTab) {
-                                    androidx.compose.animation.fadeOut(animationSpec = tween(220))
+                                val from = initialState.destination.route.orEmpty()
+                                val to = targetState.destination.route.orEmpty()
+                                val fromIdx = rootTabs.indexOf(from)
+                                val toIdx = rootTabs.indexOf(to)
+                                if (fromIdx != -1 && toIdx != -1) {
+                                    if (toIdx > fromIdx) {
+                                        androidx.compose.animation.slideOutHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
+                                            targetOffsetX = { -it },
+                                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
+                                    } else {
+                                        androidx.compose.animation.slideOutHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
+                                            targetOffsetX = { it },
+                                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
+                                    }
                                 } else {
                                     androidx.compose.animation.slideOutHorizontally(
-                                        targetOffsetX = { fullWidth -> -(fullWidth * 0.15f).toInt() },
-                                        animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                    ) + androidx.compose.animation.fadeOut(animationSpec = tween(240))
+                                        targetOffsetX = { fullWidth -> -(fullWidth * 0.25f).toInt() },
+                                        animationSpec = androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                    ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
                                 }
                             },
                             popEnterTransition = {
-                                val target = targetState.destination.route.orEmpty()
-                                val isRootTab = target in listOf(Tab.Home.route, Tab.Library.route, Tab.Profile.route, Tab.Search.route)
-                                if (isRootTab) {
-                                    androidx.compose.animation.fadeIn(animationSpec = tween(280)) +
-                                        androidx.compose.animation.scaleIn(initialScale = 0.98f, animationSpec = tween(280))
+                                val from = initialState.destination.route.orEmpty()
+                                val to = targetState.destination.route.orEmpty()
+                                val fromIdx = rootTabs.indexOf(from)
+                                val toIdx = rootTabs.indexOf(to)
+                                if (fromIdx != -1 && toIdx != -1) {
+                                    if (toIdx > fromIdx) {
+                                        androidx.compose.animation.slideInHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
+                                            initialOffsetX = { it },
+                                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
+                                    } else {
+                                        androidx.compose.animation.slideInHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
+                                            initialOffsetX = { -it },
+                                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
+                                    }
                                 } else {
                                     androidx.compose.animation.slideInHorizontally(
-                                        initialOffsetX = { fullWidth -> -(fullWidth * 0.18f).toInt() },
-                                        animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                    ) + androidx.compose.animation.fadeIn(animationSpec = tween(260))
+                                        initialOffsetX = { fullWidth -> -(fullWidth * 0.25f).toInt() },
+                                        animationSpec = androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                    ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(200))
                                 }
                             },
                             popExitTransition = {
-                                androidx.compose.animation.slideOutHorizontally(
-                                    targetOffsetX = { fullWidth -> (fullWidth * 0.35f).toInt() },
-                                    animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                ) + androidx.compose.animation.fadeOut(animationSpec = tween(240))
+                                val from = initialState.destination.route.orEmpty()
+                                val to = targetState.destination.route.orEmpty()
+                                val fromIdx = rootTabs.indexOf(from)
+                                val toIdx = rootTabs.indexOf(to)
+                                if (fromIdx != -1 && toIdx != -1) {
+                                    if (toIdx > fromIdx) {
+                                        androidx.compose.animation.slideOutHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
+                                            targetOffsetX = { -it },
+                                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
+                                    } else {
+                                        androidx.compose.animation.slideOutHorizontally(
+                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
+                                            targetOffsetX = { it },
+                                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
+                                    }
+                                } else {
+                                    androidx.compose.animation.slideOutHorizontally(
+                                        targetOffsetX = { fullWidth -> (fullWidth * 0.35f).toInt() },
+                                        animationSpec = androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                    ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+                                }
                             },
                         ) {
                             composable(Tab.Home.route) {
@@ -620,22 +660,43 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                                 playerState = playerState,
                                 onSeek = player::seekTo,
                                 iosSlider = parseCustomPrefs(settings.customPrefs).sliderStyle == "ios",
-                                onOpenSearch = { isSearchOpen = true },
+                                onOpenSearch = { navController.navigate(Tab.Search.route) { launchSingleTop = true } },
                                 onOpenHistory = { navController.navigate(Routes.HISTORY) { launchSingleTop = true } },
                                 onOpenFavorites = { navController.navigate(Routes.FAVORITES) { launchSingleTop = true } },
-                                onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                                onOpenAccount = { navController.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                                onOpenSettings = { navController.navigate(Tab.Settings.route) { launchSingleTop = true } },
+                                onOpenAccount = { navController.navigate(Routes.ACCOUNT) { launchSingleTop = true } },
                                 onOpenTrending = { navController.navigate(Routes.TRENDING) { launchSingleTop = true } },
                                 onOpenSite = { openSite(context) },
                                 onOpenPlaylist = { id -> navController.navigate("playlist/$id") { launchSingleTop = true } },
                                 onOpenArtist = { name -> navController.navigate("artist/${android.net.Uri.encode(name)}") { launchSingleTop = true } },
+                                onPlayPause = player::togglePlayPause,
+                                favoriteIds = favoriteIds,
+                                onToggleFavorite = { libraryVm.toggleFavorite(it) },
+                                userAvatar = profileVm.state.value.profile?.avatar,
+                                userName = globalAccount?.username ?: "Гость",
+                                onOpenWrapped = { showWrapped = true },
                             )
                         }
                         composable(Tab.Search.route) {
-                            LaunchedEffect(Unit) {
-                                isSearchOpen = true
-                                navController.popBackStack()
-                            }
+                            SearchScreen(
+                                viewModel = searchVm,
+                                currentTrackId = playerState.current?.id,
+                                contentPadding = contentPadding,
+                                onPlay = play,
+                                onMore = openMenu,
+                                onBack = { navController.popBackStack() },
+                                onOpenSettings = {
+                                    navController.navigate(Tab.Settings.route) { launchSingleTop = true }
+                                },
+                                onOpenArtist = { name ->
+                                    navController.navigate("artist/${android.net.Uri.encode(name)}") { launchSingleTop = true }
+                                },
+                                onOpenDeezerCollection = { kind, id, title, cover ->
+                                    navController.navigate(Routes.deezerCollection(kind, id, title, cover)) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                            )
                         }
                         composable(Tab.Library.route) {
                             LibraryScreen(
@@ -644,14 +705,30 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                                 contentPadding = contentPadding,
                                 onPlay = play,
                                 onOpenFavorites = { navController.navigate(Routes.FAVORITES) { launchSingleTop = true } },
+                                onOpenDownloaded = { navController.navigate(Routes.DOWNLOADED) { launchSingleTop = true } },
                                 onOpenHistory = { navController.navigate(Routes.HISTORY) { launchSingleTop = true } },
                                 onOpenPlaylist = { id -> navController.navigate(Routes.playlist(id)) { launchSingleTop = true } },
                                 onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
                                 onImport = { navController.navigate(Routes.IMPORT) { launchSingleTop = true } },
+                                onOpenAccount = { navController.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                                onOpenSearch = { navController.navigate(Tab.Search.route) { launchSingleTop = true } },
+                                onOpenArtist = { name -> navController.navigate(Routes.artist(name)) { launchSingleTop = true } },
                             )
                         }
                         composable(Routes.FAVORITES) {
                             FavoritesScreen(
+                                viewModel = libraryVm,
+                                currentTrackId = playerState.current?.id,
+                                isPlaying = playerState.isPlaying,
+                                onTogglePlay = { player.togglePlayPause() },
+                                contentPadding = contentPadding,
+                                onBack = { navController.popBackStack() },
+                                onPlay = play,
+                                onShufflePlay = shufflePlay,
+                            )
+                        }
+                        composable(Routes.DOWNLOADED) {
+                            DownloadedScreen(
                                 viewModel = libraryVm,
                                 currentTrackId = playerState.current?.id,
                                 isPlaying = playerState.isPlaying,
@@ -676,6 +753,34 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                             PlaylistScreen(
                                 viewModel = libraryVm,
                                 playlistId = id,
+                                currentTrackId = playerState.current?.id,
+                                isPlaying = playerState.isPlaying,
+                                onTogglePlay = { player.togglePlayPause() },
+                                contentPadding = contentPadding,
+                                onBack = { navController.popBackStack() },
+                                onPlay = play,
+                                onShufflePlay = shufflePlay,
+                            )
+                        }
+                        composable(
+                            Routes.DEEZER_COLLECTION,
+                            arguments = listOf(
+                                navArgument("kind") { type = NavType.StringType },
+                                navArgument("id") { type = NavType.LongType },
+                                navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("cover") { type = NavType.StringType; defaultValue = "" },
+                            ),
+                        ) { entry ->
+                            val kind = entry.arguments?.getString("kind") ?: "playlist"
+                            val id = entry.arguments?.getLong("id") ?: return@composable
+                            val title = entry.arguments?.getString("title").orEmpty()
+                            val cover = entry.arguments?.getString("cover").orEmpty()
+                            DeezerCollectionScreen(
+                                viewModel = libraryVm,
+                                kind = kind,
+                                collectionId = id,
+                                title = title,
+                                coverUrl = cover,
                                 currentTrackId = playerState.current?.id,
                                 isPlaying = playerState.isPlaying,
                                 onTogglePlay = { player.togglePlayPause() },
@@ -713,7 +818,11 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                                 onOpenPresets = { navController.navigate(Routes.PRESETS) { launchSingleTop = true } },
                                 onOpenWorkshop = { navController.navigate(Routes.WORKSHOP) { launchSingleTop = true } },
                                 onOpenProxy = { navController.navigate(Routes.PROXY) { launchSingleTop = true } },
+                                onOpenSwipes = { navController.navigate(Routes.SWIPES) { launchSingleTop = true } },
                             )
+                        }
+                        composable(Routes.SWIPES) {
+                            SwipeSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
                         }
                         composable(Routes.GENERAL) {
                             GeneralSettingsScreen(
@@ -863,53 +972,6 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                             )
                         }
                     }
-
-                    // Heavy backdrop scrim when search is open
-                    AnimatedVisibility(
-                        visible = isSearchOpen,
-                        enter = fadeIn(tween(240)),
-                        exit = fadeOut(tween(200)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .clickable(
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                ) {
-                                    isSearchOpen = false
-                                },
-                        )
-                    }
-
-                    // Search sheet sliding in from the bottom
-                    AnimatedVisibility(
-                        visible = isSearchOpen,
-                        enter = slideInVertically(
-                            animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        ) { it } + fadeIn(tween(220)),
-                        exit = slideOutVertically(
-                            animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                        ) { it } + fadeOut(tween(160)),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        SearchScreen(
-                            viewModel = searchVm,
-                            currentTrackId = playerState.current?.id,
-                            contentPadding = contentPadding,
-                            onPlay = play,
-                            onMore = openMenu,
-                            onOpenSettings = {
-                                isSearchOpen = false
-                                navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
-                            },
-                            onOpenArtist = { name ->
-                                isSearchOpen = false
-                                navController.navigate("artist/${android.net.Uri.encode(name)}") { launchSingleTop = true }
-                            },
-                        )
-                    }
                 }
 
             Column(
@@ -917,65 +979,81 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth(),
             ) {
-                UpdateBanner(
-                    updateManager = app.updateManager,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-                AnimatedVisibility(visible = hasMini, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-                    MiniPlayer(
-                        state = playerState,
-                        isFavorite = currentIsFavorite,
-                        onClick = { playerExpanded = true },
-                        onPlayPause = player::togglePlayPause,
-                        onToggleFavorite = { playerState.current?.let(libraryVm::toggleFavorite) },
-                        onSwipeLeft = {
-                            when (cp.miniSwipeLeft) {
-                                "previous" -> player.previous()
-                                "queue" -> libraryVm.openQueue()
-                                else -> player.next()
-                            }
-                        },
-                        onSwipeRight = {
-                            when (cp.miniSwipeRight) {
-                                "next" -> player.next()
-                                "queue" -> libraryVm.openQueue()
-                                else -> player.previous()
-                            }
-                        },
-                        onDismiss = {
-                            player.dismiss()
-                        },
-                        // Как у панели: размываем контент, уехавший под мини-плеер.
-                        hazeState = contentHazeState,
-                        style = MiniStyle(
-                            pillShape = cp.miniCorners == "pill",
-                            cornerRadiusDp = when (cp.miniCorners) {
-                                "none" -> 0.dp
-                                "soft" -> 8.dp
-                                "rounded" -> 16.dp
-                                else -> 28.dp
-                            },
-                            roundCover = cp.miniCoverShape == "circle",
-                            ringProgress = cp.miniProgress == "ring",
-                            barProgress = cp.miniProgress == "bar",
-                            showLike = cp.miniButtons == "both",
-                            filledPlay = cp.miniButtonStyle != "outline" && cp.miniButtonStyle != "minimal",
-                            artworkTint = cp.miniBg == "artwork",
-                        ),
+                // Floating mini-player and update banner area
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    UpdateBanner(
+                        updateManager = app.updateManager,
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                     )
+                    AnimatedVisibility(
+                        visible = hasMini,
+                        enter = slideInVertically { it } + fadeIn(),
+                        exit = slideOutVertically { it } + fadeOut(),
+                    ) {
+                        MiniPlayer(
+                            state = playerState,
+                            isFavorite = currentIsFavorite,
+                            onClick = { playerExpanded = true },
+                            onPlayPause = player::togglePlayPause,
+                            onToggleFavorite = { playerState.current?.let(libraryVm::toggleFavorite) },
+                            onSwipeLeft = {
+                                when (cp.miniSwipeLeft) {
+                                    "previous" -> player.previous()
+                                    "queue" -> libraryVm.openQueue()
+                                    else -> player.next()
+                                }
+                            },
+                            onSwipeRight = {
+                                when (cp.miniSwipeRight) {
+                                    "next" -> player.next()
+                                    "queue" -> libraryVm.openQueue()
+                                    else -> player.previous()
+                                }
+                            },
+                            onDismiss = {
+                                player.dismiss()
+                            },
+                            hazeState = contentHazeState,
+                            playerDesign = PlayerDesign.fromKey(cp.playerDesign),
+                            style = MiniStyle(
+                                pillShape = true,
+                                cornerRadiusDp = 999.dp,
+                                roundCover = true,
+                                ringProgress = true,
+                                barProgress = false,
+                                showLike = true,
+                                filledPlay = true,
+                                artworkTint = false,
+                            ),
+                        )
+                    }
                 }
-                if (hasMini) Spacer(Modifier.height(8.dp))
+
+                // Docked bottom navigation bar matching user screenshot (solid black, no island, top-rounded)
                 VotifyNavBar(
-                    selected = if (isSearchOpen) Tab.Search else (Tab.entries.firstOrNull { t -> currentDestination?.hierarchy?.any { it.route == t.route } == true } ?: Tab.Home),
+                    selected = Tab.entries.firstOrNull { t -> currentDestination?.hierarchy?.any { it.route == t.route } == true } ?: Tab.Home,
                     onSelect = { tab ->
-                        if (tab == Tab.Search) {
-                            isSearchOpen = !isSearchOpen
-                        } else {
-                            isSearchOpen = false
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = false }
+                        if (tab == Tab.Home) {
+                            navController.navigate(Tab.Home.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    inclusive = false
+                                    saveState = false
+                                }
                                 launchSingleTop = true
                                 restoreState = false
+                            }
+                        } else {
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
                             }
                         }
                     },
@@ -987,18 +1065,42 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
     }
 }
 
-        AnimatedVisibility(
-            visible = playerExpanded && playerState.current != null,
-            enter = slideInVertically(
-                animationSpec = tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-            ) { it } + fadeIn(tween(260)),
-            exit = slideOutVertically(
-                animationSpec = tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-            ) { it } + fadeOut(tween(200)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
+        val density = LocalDensity.current
+        val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }.coerceAtLeast(800f)
+        val playerOffsetY = remember(screenHeightPx) { Animatable(screenHeightPx) }
+        val isPlayerActive = playerExpanded && playerState.current != null
+
+        LaunchedEffect(isPlayerActive, screenHeightPx) {
+            if (isPlayerActive) {
+                playerOffsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.88f,
+                        stiffness = 380f,
+                    ),
+                )
+            } else {
+                playerOffsetY.animateTo(
+                    targetValue = screenHeightPx,
+                    animationSpec = tween(
+                        durationMillis = 220,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                    ),
+                )
+            }
+        }
+
+        if (playerState.current != null) {
             val cp = parseCustomPrefs(settings.customPrefs)
-            PlayerScreen(
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = playerOffsetY.value
+                        alpha = if (playerOffsetY.value >= screenHeightPx - 2f) 0f else 1f
+                    }
+            ) {
+                PlayerScreen(
                 state = playerState,
                 artworkStyle = settings.artworkStyle,
                 background = settings.playerBackground,
@@ -1028,7 +1130,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                 isFavorite = currentIsFavorite,
                 lyricsVisible = lyricsVisible,
                 lyrics = lyrics,
-                userName = globalAccount?.username ?: "exieeez",
+                userName = globalAccount?.username ?: "Гость",
                 userAvatar = profileVm.state.value.profile?.avatar,
                 isDownloaded = playerState.current?.let { it.id in downloadedIds } == true,
                 onCollapse = { playerExpanded = false },
@@ -1044,6 +1146,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                 onAddToPlaylist = { playerState.current?.let(libraryVm::openPlaylistPicker) },
                 onDownload = { playerState.current?.let(libraryVm::downloadTrack) },
                 onOpenQueue = libraryVm::openQueue,
+                onPlayQueueTrack = player::playQueueTrack,
                 onOpenArtist = openArtist,
                 onShare = { playerState.current?.let(shareTrack) },
                 onOpenMenu = { playerState.current?.let(libraryVm::openMenu) },
@@ -1090,12 +1193,31 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                         )
                         app.settings.setCustomPrefs(updated.toJson())
                         player.setEqualizerBands(bands)
-                        snackbar.showSnackbar("Эквалайзер сохранён")
+                    }
+                },
+                onDragY = { dy ->
+                    snackbarScope.launch {
+                        playerOffsetY.snapTo(dy.coerceIn(0f, screenHeightPx))
+                    }
+                },
+                onDragCancel = {
+                    snackbarScope.launch {
+                        playerOffsetY.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 440f),
+                        )
                     }
                 },
             )
         }
     }
+
+        if (showWrapped) {
+            WrappedScreen(
+                onClose = { showWrapped = false },
+            )
+        }
+}
 
     // ---- Global sheets ----
 
@@ -1158,7 +1280,11 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
     }
 
     // First launch: offer to sign in or continue as a guest (shown once).
+    // Stop any residual playback while onboarding is active so nothing plays before the user enters the app.
     if (!parseCustomPrefs(settings.customPrefs).welcomeDone) {
+        LaunchedEffect(Unit) {
+            player.dismiss()
+        }
         val rootContext = androidx.compose.ui.platform.LocalContext.current
         val rootScope = androidx.compose.runtime.rememberCoroutineScope()
         WelcomeOverlay(
@@ -1172,11 +1298,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                     .isGooglePlayServicesAvailable(rootContext) ==
                     com.google.android.gms.common.ConnectionResult.SUCCESS
                 if (!gmsOk) {
-                    android.widget.Toast.makeText(
-                        rootContext,
-                        "Google Play Services недоступны на этом устройстве",
-                        android.widget.Toast.LENGTH_LONG,
-                    ).show()
+                    android.util.Log.w("VotifyRoot", "Google Play Services not available")
                 } else {
                     rootScope.launch {
                         runCatching {
@@ -1201,11 +1323,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                             }
                         }.onFailure { e ->
                             if (e !is androidx.credentials.exceptions.GetCredentialCancellationException) {
-                                android.widget.Toast.makeText(
-                                    rootContext,
-                                    e.message ?: "Ошибка входа через Google",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
+                                android.util.Log.e("VotifyRoot", "Google login failed: ${e.message}")
                             }
                         }
                     }
@@ -1216,18 +1334,32 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings) {
                 accountVm.register(email, uname, pass)
             },
             onRegisterSuccess = {
-                settingsVm.updatePrefs { it.copy(welcomeDone = true) }
+                // Keep WelcomeOverlay open so the user completes player style & artist selection
             },
             onImport = {
                 settingsVm.updatePrefs { it.copy(welcomeDone = true) }
                 navController.navigate(Routes.IMPORT) { launchSingleTop = true }
+            },
+            onSelectPlayerDesign = { design ->
+                settingsVm.updatePrefs { it.copy(playerDesign = design.key) }
+            },
+            onCompleteOnboarding = { design, artists ->
+                val artistNames = artists.map { it.name.trim() }.filter { it.isNotBlank() }.distinct()
+                settingsVm.updatePrefs {
+                    it.copy(
+                        welcomeDone = true,
+                        playerDesign = design.key,
+                        preferredArtists = if (artistNames.isNotEmpty()) artistNames else it.preferredArtists,
+                    )
+                }
+                homeVm.refresh(extraArtistSeeds = artistNames)
             },
             accountVm = accountVm,
         )
     }
 }
 
-/** Nav bar: floating Liquid Glass pill navigation bar matching RIZE mockups (height 70dp, 4 tabs). */
+/** Nav bar: clean bottom dock row matching rize-mobile.html (.bottom-nav). */
 @Composable
 private fun VotifyNavBar(
     selected: Tab,
@@ -1238,104 +1370,156 @@ private fun VotifyNavBar(
     val view = androidx.compose.ui.platform.LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val heightDp = 70.dp
-    val spec = rememberGlassSpec()
-    val shape = RoundedCornerShape(35.dp)
-
-    val outerModifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 16.dp)
-        .padding(bottom = 10.dp)
-
-    val baseColor = Color(0xFF101012)
-    val borderModifier = Modifier.border(
-        width = 1.dp,
-        color = Color.White.copy(alpha = if (spec.enabled) 0.16f else 0.10f),
-        shape = shape,
-    )
-
-    val blurSurfaceModifier = if (spec.effectiveBlurDp > 0) {
-        Modifier.hazeChild(
-            state = hazeState,
-            shape = shape,
-            style = HazeStyle(
-                tint = baseColor.copy(alpha = if (spec.enabled) 0.65f else 0.90f),
-                blurRadius = spec.effectiveBlurDp.dp,
-                noiseFactor = 0f,
-            ),
-        )
+    val tabs = Tab.entries
+    var settingsTapCount by remember { mutableStateOf(0) }
+    var lastSettingsTapAt by remember { mutableStateOf(0L) }
+    val isDark = LocalVotifyPalette.current.isDark
+    val cornerDp = cp.dockCornerRadius.coerceIn(0, 32).dp
+    val dimFraction = cp.dockDim.coerceIn(0, 100) / 100f
+    val effectiveDim = if (isDark) dimFraction else dimFraction.coerceAtLeast(0.90f)
+    val blurDp = cp.dockBlur.coerceIn(0, 24)
+    val isFullDim = effectiveDim >= 0.99f
+    val useBlur = !isFullDim && blurDp > 0
+    val navShape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = cornerDp, topEnd = cornerDp)
+    val palette = LocalVotifyPalette.current
+    val tintBase = if (isDark) {
+        if (palette.surfaceBase == Color.Black) Color(0xFF000000) else Color(0xFF08090C)
     } else {
-        Modifier.background(baseColor.copy(alpha = 0.90f))
+        Color(0xFFF9F9FB)
     }
 
-    Box(
-        modifier = outerModifier
-            .clip(shape)
-            .then(blurSurfaceModifier)
-            .then(borderModifier),
-        contentAlignment = Alignment.Center,
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (useBlur) {
+                    Modifier
+                        .hazeChild(
+                            state = hazeState,
+                            shape = navShape,
+                            style = dev.chrisbanes.haze.HazeStyle(
+                                tint = tintBase.copy(alpha = effectiveDim),
+                                blurRadius = blurDp.dp,
+                                noiseFactor = 0f,
+                            ),
+                        )
+                        .background(
+                            color = tintBase.copy(alpha = (effectiveDim * effectiveDim).coerceIn(0f, 1f)),
+                            shape = navShape,
+                        )
+                } else {
+                    Modifier.background(
+                        color = tintBase.copy(alpha = effectiveDim),
+                        shape = navShape,
+                    )
+                }
+            ),
+        shape = navShape,
+        color = Color.Transparent,
+        border = if (!isDark) androidx.compose.foundation.BorderStroke(0.5.dp, Color(0xFFE5E5EA)) else null,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(heightDp)
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .navigationBarsPadding()
+                .height(60.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Tab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 val isSelected = tab == selected
-                val scale by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isSelected) 1.18f else 1.0f,
-                    animationSpec = androidx.compose.animation.core.spring(
-                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                        stiffness = androidx.compose.animation.core.Spring.StiffnessLow,
-                    ),
-                    label = "navScale",
-                )
-                val rotation by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isSelected) -5f else 0f,
-                    animationSpec = androidx.compose.animation.core.spring(
-                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-                    ),
-                    label = "navRot",
-                )
-                val bgAlpha by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isSelected) 0.16f else 0.0f,
-                    animationSpec = androidx.compose.animation.core.tween(200),
-                    label = "navBgAlpha",
-                )
+                val interactionSource = remember { MutableInteractionSource() }
 
                 Box(
                     modifier = Modifier
-                        .size(width = 62.dp, height = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.White.copy(alpha = bgAlpha))
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pressBounce(interactionSource, pressedScale = 0.86f)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = interactionSource,
                             indication = null,
                         ) {
                             VotifyHaptics.click(view, context)
+                            if (tab == Tab.Settings) {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                settingsTapCount = if (now - lastSettingsTapAt <= 2500L) settingsTapCount + 1 else 1
+                                lastSettingsTapAt = now
+                                if (settingsTapCount >= 10) {
+                                    settingsTapCount = 0
+                                    val report = app.votify.mobile.data.DiagnosticLogger.buildClipboardReport(context)
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("RIZE Logs", report))
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Логи скопированы в буфер обмена",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            } else {
+                                settingsTapCount = 0
+                            }
                             onSelect(tab)
                         },
                     contentAlignment = Alignment.Center,
                 ) {
+                    val iconTint = if (isSelected) {
+                        if (isDark) Color.White else Color(0xFF111215)
+                    } else {
+                        if (isDark) Color(0xFF888E96) else Color(0xFF9CA3AF)
+                    }
                     Icon(
                         painter = painterResource(if (isSelected) tab.iconSelected else tab.icon),
                         contentDescription = stringResource(tab.label),
-                        tint = if (isSelected) Color.White else Color(0xFF8E8E93),
-                        modifier = Modifier
-                            .size(26.dp)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                rotationZ = rotation
-                            },
+                        tint = iconTint,
+                        modifier = Modifier.size(26.dp),
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AmbientCoverBackground(
+    theme: app.votify.mobile.data.AppTheme,
+    currentTrackCover: String?,
+    homeVm: HomeViewModel,
+) {
+    val palette = LocalVotifyPalette.current
+    val isDarkTheme = palette.isDark
+    val isAmoledTheme = theme == app.votify.mobile.data.AppTheme.OledBlack ||
+        (theme == app.votify.mobile.data.AppTheme.System && palette.surfaceBase == Color.Black)
+    if (!isDarkTheme || isAmoledTheme) return
+
+    val homeState by homeVm.state.collectAsStateWithLifecycle()
+    val ambCover = currentTrackCover ?: homeState.wave.firstOrNull()?.cover.orEmpty()
+    if (ambCover.isBlank()) return
+
+    val ctx = LocalContext.current
+    val request = remember(ambCover, ctx) {
+        coil.request.ImageRequest.Builder(ctx)
+            .data(ambCover)
+            .size(64)
+            .crossfade(400)
+            .build()
+    }
+    Box(Modifier.fillMaxSize()) {
+        coil.compose.AsyncImage(
+            model = request,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = 0.35f
+                    scaleX = 2.2f
+                    scaleY = 2.2f
+                }
+                .blur(26.dp),
+        )
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.40f)),
+        )
     }
 }
 
@@ -1347,7 +1531,7 @@ private class AppViewModelFactory(private val app: VotifyApp) : ViewModelProvide
         modelClass.isAssignableFrom(SearchViewModel::class.java) -> SearchViewModel(app.music) as T
         modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(app.library, app.player, app.music, app.applicationContext, app.settings) as T
         modelClass.isAssignableFrom(PlayerViewModel::class.java) -> PlayerViewModel(app.music, app.player, app.library) as T
-        modelClass.isAssignableFrom(ArtistViewModel::class.java) -> ArtistViewModel(app.music) as T
+        modelClass.isAssignableFrom(ArtistViewModel::class.java) -> ArtistViewModel(app.music, app.library) as T
         modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(app.api, app.settings, app.library, app) as T
         modelClass.isAssignableFrom(AccountViewModel::class.java) -> AccountViewModel(app.api, app.settings, app.music) as T
         modelClass.isAssignableFrom(ImportViewModel::class.java) -> ImportViewModel(app.music, app.library) as T

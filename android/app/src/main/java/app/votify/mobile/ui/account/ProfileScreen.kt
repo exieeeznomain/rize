@@ -1,12 +1,13 @@
 package app.votify.mobile.ui.account
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,31 +32,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Chat
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Send
-import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -65,7 +57,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,43 +70,32 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
+import app.votify.mobile.R
+import app.votify.mobile.data.FavTrackInfo
+import app.votify.mobile.ui.components.Artwork
+import app.votify.mobile.ui.theme.LocalVotifyPalette
+import app.votify.mobile.ui.theme.VotifyColors
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import app.votify.mobile.R
-import app.votify.mobile.data.FavTrackInfo
-import app.votify.mobile.data.local.PlaylistSummary
-import app.votify.mobile.ui.components.Artwork
-import app.votify.mobile.ui.theme.VotifyColors
 
-private val BgDark = Color(0xFF0C0C0E)
-private val SurfaceDark = Color(0xFF141418)
-private val Surface2Dark = Color(0xFF1C1C22)
-private val AccentDarkBtn = Color(0xFFF3F4F6)
-private val TextDarkBtn = Color(0xFF0C0C0E)
-private val TextMuted = Color(0xFF8E8E93)
-private val BorderLine = Color(0x1AFFFFFF)
+private val RizeCrimson = Color(0xFFFF2438)
 
-/** Profile screen matching the official atmospheric phone HTML design 1:1. */
+/** Redesigned RIZE Profile screen with atmospheric hero, listening statistics & privacy toggle (dark + light aware). */
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
@@ -127,7 +110,19 @@ fun ProfileScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val stats by viewModel.stats.collectAsStateWithLifecycle()
+    val statsPublic by viewModel.statsPublic.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+
+    val isDark = LocalVotifyPalette.current.isDark
+    val bg = if (isDark) Color(0xFF000000) else VotifyColors.SurfaceBase
+    val surfaceTonal = if (isDark) Color(0xFF101015) else VotifyColors.SurfaceContainerLow
+    val surfaceTonalHigh = if (isDark) Color(0xFF181820) else VotifyColors.SurfaceContainerHigh
+    val textPrimary = if (isDark) Color.White else VotifyColors.TextPrimary
+    val textSecondary = if (isDark) Color(0xFFC8C8D2) else VotifyColors.TextSecondary
+    val textMuted = if (isDark) Color(0xFF8E8E98) else VotifyColors.TextMuted
+    val primaryPillBg = if (isDark) Color(0xFFF4F4F6) else Color(0xFF0E1015)
+    val primaryPillText = if (isDark) Color(0xFF0A0A0D) else Color.White
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(viewModel::onAvatarPicked)
@@ -152,157 +147,183 @@ fun ProfileScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(BgDark)
+            .background(bg),
     ) {
-        // Atmospheric top dark subtle glow
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(380.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0x18FFFFFF),
-                            Color(0x06FFFFFF),
-                            Color.Transparent,
-                        )
+        // Atmospheric full-bleed banner or subtle RIZE crimson glow at the top
+        if (!state.editing) {
+            val bannerSrc = p?.banner.orEmpty()
+            if (bannerSrc.isNotBlank()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(300.dp),
+                ) {
+                    BannerBox(
+                        banner = bannerSrc,
+                        modifier = Modifier.fillMaxSize(),
                     )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to (if (isDark) Color.Black.copy(alpha = 0.25f) else bg.copy(alpha = 0.35f)),
+                                        0.55f to bg.copy(alpha = 0.76f),
+                                        1.0f to bg,
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(300.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to RizeCrimson.copy(alpha = if (isDark) 0.16f else 0.08f),
+                                    0.55f to (if (isDark) Color(0xFF140910).copy(alpha = 0.45f) else bg.copy(alpha = 0.65f)),
+                                    1.0f to bg,
+                                ),
+                            ),
+                        ),
                 )
-        )
+            }
+        }
 
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(
-                    top = contentPadding.calculateTopPadding(),
-                    bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                )
+                .padding(top = contentPadding.calculateTopPadding()),
         ) {
-            // Top Navigation Bar
+            // Top bar: plain title + plain icon buttons (no frames or circular wrappers)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color(0x14FFFFFF),
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clickable(onClick = {
-                            if (state.editing) viewModel.cancelEdit() else onBack()
-                        }),
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = stringResource(R.string.nav_back),
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                if (state.editing) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        IconButton(
+                            onClick = viewModel::cancelEdit,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(R.string.nav_back),
+                                tint = textPrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Text(
+                            text = "Редактировать",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = textPrimary,
+                            fontSize = 18.sp,
                         )
                     }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0x14FFFFFF),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clickable(onClick = onOpenFriends),
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Group, contentDescription = stringResource(R.string.friends_title), tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0x14FFFFFF),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clickable(onClick = onOpenSettings),
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.nav_settings), tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    if (!guest) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0x22EF4444),
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clickable(onClick = onLogout),
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.ExitToApp, contentDescription = stringResource(R.string.profile_logout), tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(1.dp))
+                } else {
+                    Text(
+                        text = "Профиль",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary,
+                        fontSize = 20.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (!guest) {
+                            IconButton(
+                                onClick = onOpenFriends,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Group,
+                                    contentDescription = stringResource(R.string.friends_title),
+                                    tint = textPrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
                             }
                         }
-                    } else {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0x14FFFFFF),
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clickable(onClick = onOpenLogin),
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(40.dp),
                         ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Person, contentDescription = stringResource(R.string.profile_login_short), tint = Color.White, modifier = Modifier.size(18.dp))
-                            }
+                            Icon(
+                                Icons.Outlined.Settings,
+                                contentDescription = stringResource(R.string.nav_settings),
+                                tint = textPrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     }
                 }
             }
 
-            if (state.loading && !guest && p == null) {
+            if (state.loading && p == null && !guest) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White)
+                    CircularProgressIndicator(color = RizeCrimson)
                 }
             } else {
                 Column(
                     Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                        .padding(horizontal = 18.dp)
+                        .padding(bottom = contentPadding.calculateBottomPadding() + 36.dp),
                 ) {
                     if (!state.editing) {
-                        // --- VIEW 1: DISPLAY PROFILE ---
-                        Spacer(Modifier.height(8.dp))
+                        // ==================== HERO SECTION ====================
+                        Spacer(Modifier.height(14.dp))
 
-                        // Avatar with pen badge
                         Box(
                             modifier = Modifier
-                                .size(116.dp)
+                                .size(106.dp)
                                 .align(Alignment.CenterHorizontally),
                         ) {
                             AvatarBox(
                                 url = state.stagedAvatar ?: (p?.avatar ?: "").takeIf { it.isNotBlank() } ?: "",
-                                size = 116.dp,
+                                size = 106.dp,
                                 border = false,
                             )
                             if (!guest) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = SurfaceDark,
-                                    border = BorderStroke(2.dp, BgDark),
+                                    color = surfaceTonalHigh,
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .size(36.dp)
+                                        .size(34.dp)
+                                        .clip(CircleShape)
                                         .clickable {
                                             avatarPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                             )
                                         },
                                 ) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Outlined.Edit,
-                                            contentDescription = stringResource(R.string.profile_change_avatar),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                        if (state.savingAvatar) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = textPrimary,
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Outlined.Edit,
+                                                contentDescription = stringResource(R.string.profile_change_avatar),
+                                                tint = textPrimary,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -310,24 +331,27 @@ fun ProfileScreen(
 
                         Spacer(Modifier.height(14.dp))
 
-                        // Nickname & Handle
+                        // Display Name (Unbounded)
                         Text(
-                            profName,
-                            style = MaterialTheme.typography.titleLarge,
+                            text = profName,
+                            style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
+                            color = textPrimary,
                             textAlign = TextAlign.Center,
-                            fontSize = 26.sp,
+                            fontSize = 24.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(Modifier.height(2.dp))
+
+                        Spacer(Modifier.height(4.dp))
+
+                        // Clickable @handle (plain text, no frame)
                         Text(
-                            "@$profHandle",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextMuted,
-                            fontSize = 14.sp,
+                            text = "@$profHandle",
+                            color = textMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -338,21 +362,22 @@ fun ProfileScreen(
                                 .padding(vertical = 2.dp),
                         )
 
-                        // About bio
+                        // Bio
                         if (!p?.about.isNullOrBlank()) {
                             Text(
-                                p?.about.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFCCCCCC),
+                                text = p?.about.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = textSecondary,
                                 textAlign = TextAlign.Center,
                                 fontSize = 14.sp,
+                                lineHeight = 19.sp,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 10.dp, start = 12.dp, end = 12.dp),
+                                    .padding(top = 12.dp, start = 16.dp, end = 16.dp),
                             )
                         }
 
-                        // Social integration chips
+                        // Social integration pills
                         val hasTg = !p?.tg.isNullOrBlank()
                         val hasDs = !p?.ds.isNullOrBlank()
                         val hasSite = !p?.site.isNullOrBlank()
@@ -360,64 +385,58 @@ fun ProfileScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 16.dp)
+                                    .padding(top = 14.dp)
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (hasTg) {
-                                    Surface(
-                                        shape = RoundedCornerShape(99.dp),
-                                        color = SurfaceDark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier.clickable {
+                                    SocialChip(
+                                        icon = Icons.Outlined.Send,
+                                        tint = Color(0xFF29B6F6),
+                                        label = "@${p?.tg.orEmpty().removePrefix("@")}",
+                                        bgColor = surfaceTonal,
+                                        textColor = textPrimary,
+                                        onClick = {
                                             clipboard.setText(AnnotatedString(p?.tg.orEmpty()))
                                             onToast("Telegram: ${p?.tg}")
                                         },
-                                    ) {
-                                        Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Icon(Icons.Outlined.Send, null, tint = Color(0xFF29B6F6), modifier = Modifier.size(16.dp))
-                                            Text("@${p?.tg.orEmpty().removePrefix("@")}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
+                                    )
                                 }
                                 if (hasDs) {
-                                    Surface(
-                                        shape = RoundedCornerShape(99.dp),
-                                        color = SurfaceDark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier.clickable {
+                                    SocialChip(
+                                        icon = Icons.Outlined.Chat,
+                                        tint = Color(0xFF7289DA),
+                                        label = p?.ds.orEmpty(),
+                                        bgColor = surfaceTonal,
+                                        textColor = textPrimary,
+                                        onClick = {
                                             clipboard.setText(AnnotatedString(p?.ds.orEmpty()))
                                             onToast("Discord: ${p?.ds}")
                                         },
-                                    ) {
-                                        Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Icon(Icons.Outlined.Chat, null, tint = Color(0xFF7289DA), modifier = Modifier.size(16.dp))
-                                            Text(p?.ds.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
+                                    )
                                 }
                                 if (hasSite) {
-                                    Surface(
-                                        shape = RoundedCornerShape(99.dp),
-                                        color = SurfaceDark,
-                                        border = BorderStroke(1.dp, BorderLine),
-                                        modifier = Modifier.clickable {
+                                    val domain = p?.site.orEmpty()
+                                        .removePrefix("https://")
+                                        .removePrefix("http://")
+                                        .removeSuffix("/")
+                                    SocialChip(
+                                        icon = Icons.Outlined.Link,
+                                        tint = textMuted,
+                                        label = domain,
+                                        bgColor = surfaceTonal,
+                                        textColor = textPrimary,
+                                        onClick = {
                                             clipboard.setText(AnnotatedString(p?.site.orEmpty()))
                                             onToast(p?.site.orEmpty())
                                         },
-                                    ) {
-                                        Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Icon(Icons.Outlined.Link, null, tint = Color(0xFFB0B0B0), modifier = Modifier.size(16.dp))
-                                            val d = p?.site.orEmpty().removePrefix("https://").removePrefix("http://").removeSuffix("/")
-                                            Text(d, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
+                                    )
                                 }
                             }
                         }
 
-                        // Action Buttons: Редактировать & Опубликовать
+                        // Action buttons
                         Spacer(Modifier.height(20.dp))
                         Row(
                             Modifier.fillMaxWidth(),
@@ -428,67 +447,98 @@ fun ProfileScreen(
                                     onClick = viewModel::startEdit,
                                     shape = RoundedCornerShape(18.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = AccentDarkBtn,
-                                        contentColor = TextDarkBtn,
+                                        containerColor = primaryPillBg,
+                                        contentColor = primaryPillText,
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(50.dp),
+                                        .height(48.dp),
                                 ) {
-                                    Text(stringResource(R.string.profile_edit), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(
+                                        text = stringResource(R.string.profile_edit),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                    )
                                 }
                                 Button(
                                     onClick = viewModel::publish,
                                     enabled = !state.publishing,
                                     shape = RoundedCornerShape(18.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Surface2Dark,
-                                        contentColor = Color.White,
+                                        containerColor = surfaceTonalHigh,
+                                        contentColor = textPrimary,
                                     ),
-                                    border = BorderStroke(1.dp, BorderLine),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(50.dp),
+                                        .height(48.dp),
                                 ) {
                                     if (state.publishing) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(15.dp),
+                                            strokeWidth = 2.dp,
+                                            color = textPrimary,
+                                        )
                                         Spacer(Modifier.width(6.dp))
                                     }
-                                    Text(stringResource(R.string.profile_publish), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                    Text(
+                                        text = stringResource(R.string.profile_publish),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                    )
                                 }
                             } else {
                                 Button(
                                     onClick = onOpenLogin,
                                     shape = RoundedCornerShape(18.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = AccentDarkBtn,
-                                        contentColor = TextDarkBtn,
+                                        containerColor = RizeCrimson,
+                                        contentColor = Color.White,
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(50.dp),
                                 ) {
-                                    Text(stringResource(R.string.profile_login_btn), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(
+                                        text = stringResource(R.string.profile_login_btn),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                    )
                                 }
                             }
                         }
 
-                        // Section: Закреплённый трек
-                        Spacer(Modifier.height(24.dp))
+                        // ==================== LISTENING STATS ====================
+                        Spacer(Modifier.height(28.dp))
+                        ListeningStatsSection(
+                            stats = stats,
+                            isOwnProfile = true,
+                            statsPublic = statsPublic,
+                            onTogglePublic = viewModel::setStatsPublic,
+                            onPlayTrack = onPlayFav,
+                        )
+
+                        // ==================== PINNED TRACK ====================
+                        Spacer(Modifier.height(28.dp))
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "Закреплённый трек",
+                                text = "Закреплённый трек",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = Color.White,
+                                fontSize = 16.sp,
+                                color = textPrimary,
                             )
                             if (!guest) {
                                 TextButton(onClick = viewModel::startEdit) {
-                                    Text("Изменить", color = Color(0xFFD4D4D8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = "Изменить",
+                                        color = textMuted,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
                                 }
                             }
                         }
@@ -496,92 +546,85 @@ fun ProfileScreen(
 
                         val fav = p?.favTrack
                         if (fav != null) {
+                            FavoriteTrackCard(
+                                fav = fav,
+                                onPlay = onPlayFav,
+                            )
+                        } else {
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = SurfaceDark,
-                                border = BorderStroke(1.dp, BorderLine),
+                                shape = RoundedCornerShape(22.dp),
+                                color = surfaceTonal,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onPlayFav(fav) },
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .then(if (!guest) Modifier.clickable(onClick = viewModel::startEdit) else Modifier),
                             ) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp, vertical = 18.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Artwork(
-                                        url = fav.cover,
-                                        size = 56.dp,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),
+                                    Icon(
+                                        Icons.Outlined.MusicNote,
+                                        contentDescription = null,
+                                        tint = textMuted,
+                                        modifier = Modifier.size(20.dp),
                                     )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            fav.title,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            fav.artist,
-                                            fontSize = 13.sp,
-                                            color = TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = AccentDarkBtn,
-                                        modifier = Modifier.size(42.dp),
-                                    ) {
-                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Outlined.PlayArrow, null, tint = TextDarkBtn, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = Surface2Dark,
-                                border = BorderStroke(1.dp, BorderLine),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                                    Text("Ничего не закреплено", color = TextMuted, fontSize = 14.sp)
+                                    Text(
+                                        text = "Ничего не закреплено",
+                                        color = textMuted,
+                                        fontSize = 14.sp,
+                                    )
                                 }
                             }
                         }
 
-                        // Section: Плейлисты (3-column grid)
-                        Spacer(Modifier.height(24.dp))
-                        Text(
-                            "Плейлисты",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = Color.White,
-                        )
-                        Spacer(Modifier.height(10.dp))
+                        // ==================== PLAYLISTS ====================
+                        Spacer(Modifier.height(28.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Плейлисты",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = textPrimary,
+                            )
+                            if (playlists.isNotEmpty()) {
+                                Text(
+                                    text = "${playlists.size}",
+                                    color = textMuted,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
 
                         if (playlists.isEmpty()) {
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = Surface2Dark,
-                                border = BorderStroke(1.dp, BorderLine),
+                                shape = RoundedCornerShape(22.dp),
+                                color = surfaceTonal,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                                    Text("Плейлисты скрыты", color = TextMuted, fontSize = 14.sp)
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("Плейлистов пока нет", color = textMuted, fontSize = 14.sp)
                                 }
                             }
                         } else {
                             Column(
                                 Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 playlists.chunked(3).forEach { rowItems ->
                                     Row(
@@ -608,14 +651,14 @@ fun ProfileScreen(
                                                     pl.name,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 13.sp,
-                                                    color = Color.White,
+                                                    color = textPrimary,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
                                                     stringResource(R.string.profile_tracks_count, pl.trackCount),
                                                     fontSize = 12.sp,
-                                                    color = TextMuted,
+                                                    color = textMuted,
                                                     maxLines = 1,
                                                 )
                                             }
@@ -628,81 +671,164 @@ fun ProfileScreen(
                             }
                         }
                     } else {
-                        // --- VIEW 2: EDIT PROFILE ---
+                        // ==================== EDIT PROFILE ====================
                         Spacer(Modifier.height(8.dp))
 
-                        // Large Avatar with pen badge
+                        // Avatar + Banner quick pickers
                         Box(
                             modifier = Modifier
-                                .size(132.dp)
+                                .size(116.dp)
                                 .align(Alignment.CenterHorizontally),
                         ) {
                             AvatarBox(
                                 url = state.stagedAvatar ?: (p?.avatar ?: "").takeIf { it.isNotBlank() } ?: "",
-                                size = 132.dp,
+                                size = 116.dp,
                                 border = false,
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = SurfaceDark,
-                                border = BorderStroke(2.dp, BgDark),
+                                color = surfaceTonalHigh,
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
-                                    .size(38.dp)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
                                     .clickable {
                                         avatarPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                         )
                                     },
                             ) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.Edit, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Outlined.Edit, null, tint = textPrimary, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = surfaceTonalHigh,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .clickable {
+                                        bannerPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Image, null, tint = textPrimary, modifier = Modifier.size(16.dp))
+                                    Text("Сменить баннер", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
 
-                        // Никнейм
+                        Spacer(Modifier.height(22.dp))
+
                         EditLabeledField(
                             label = "Никнейм",
                             icon = Icons.Outlined.Person,
                             value = state.editName,
                             maxLen = 32,
+                            surfaceBg = surfaceTonal,
+                            textPrimary = textPrimary,
+                            textMuted = textMuted,
                             onValueChange = viewModel::setName,
                         )
 
                         Spacer(Modifier.height(14.dp))
 
-                        // Юзернейм
                         EditLabeledField(
                             label = "Юзернейм",
                             icon = Icons.Outlined.AlternateEmail,
                             value = state.editHandle,
-                            maxLen = 12,
+                            maxLen = 20,
+                            surfaceBg = surfaceTonal,
+                            textPrimary = textPrimary,
+                            textMuted = textMuted,
                             onValueChange = viewModel::setHandle,
                         )
                         state.handleError?.let {
-                            Text(it, color = Color(0xFFEF4444), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, start = 8.dp))
+                            Text(
+                                text = it,
+                                color = Color(0xFFEF4444),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 4.dp, start = 8.dp),
+                            )
                         }
 
                         Spacer(Modifier.height(14.dp))
 
-                        // О себе
                         EditLabeledField(
                             label = "О себе",
                             icon = Icons.Outlined.FormatQuote,
                             value = state.editAbout,
-                            maxLen = 32,
+                            maxLen = 120,
                             singleLine = false,
                             placeholder = "Расскажите о себе",
+                            surfaceBg = surfaceTonal,
+                            textPrimary = textPrimary,
+                            textMuted = textMuted,
                             onValueChange = viewModel::setAbout,
                         )
 
                         Spacer(Modifier.height(20.dp))
 
-                        // Интеграции
-                        Text("Интеграции", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                        // Stats privacy toggle inside Edit Profile
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = surfaceTonal,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Публичная статистика",
+                                        color = textPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = if (statsPublic) "Видна всем в вашем профиле" else "Видна только вам",
+                                        color = textMuted,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                Switch(
+                                    checked = statsPublic,
+                                    onCheckedChange = viewModel::setStatsPublic,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = RizeCrimson,
+                                        uncheckedThumbColor = textMuted,
+                                        uncheckedTrackColor = surfaceTonalHigh,
+                                        uncheckedBorderColor = Color.Transparent,
+                                    ),
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(22.dp))
+
+                        Text(
+                            text = "Интеграции",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = textPrimary,
+                        )
                         Spacer(Modifier.height(10.dp))
 
                         IntegrationRow(
@@ -711,6 +837,9 @@ fun ProfileScreen(
                             title = "Telegram",
                             value = state.editTg,
                             placeholder = "@username",
+                            surfaceBg = surfaceTonal,
+                            textPrimary = textPrimary,
+                            textMuted = textMuted,
                             onValueChange = viewModel::setTg,
                         )
 
@@ -722,6 +851,9 @@ fun ProfileScreen(
                             title = "Discord",
                             value = state.editDs,
                             placeholder = "username",
+                            surfaceBg = surfaceTonal,
+                            textPrimary = textPrimary,
+                            textMuted = textMuted,
                             onValueChange = viewModel::setDs,
                         )
 
@@ -729,49 +861,78 @@ fun ProfileScreen(
 
                         IntegrationRow(
                             icon = Icons.Outlined.Link,
-                            iconColor = Color(0xFFB0B0B0),
+                            iconColor = textMuted,
                             title = "Сайт",
                             value = state.editSite,
                             placeholder = "https://...",
+                            surfaceBg = surfaceTonal,
+                            textPrimary = textPrimary,
+                            textMuted = textMuted,
                             onValueChange = viewModel::setSite,
                         )
 
                         Spacer(Modifier.height(22.dp))
 
-                        // Закреп
-                        Text("Закреп", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                        Text(
+                            text = "Закреп",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = textPrimary,
+                        )
                         Spacer(Modifier.height(10.dp))
 
                         val staged = if (state.favCleared) null else (state.stagedFav ?: p?.favTrack)
                         if (staged != null) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = Surface2Dark,
-                                border = BorderStroke(1.dp, BorderLine),
+                                color = surfaceTonal,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Artwork(url = staged.cover, size = 52.dp, shape = RoundedCornerShape(12.dp), modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)))
+                                    Artwork(
+                                        url = staged.cover,
+                                        size = 52.dp,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(RoundedCornerShape(12.dp)),
+                                    )
                                     Column(Modifier.weight(1f)) {
-                                        Text(staged.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(staged.artist, fontSize = 13.sp, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            staged.title,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            staged.artist,
+                                            fontSize = 13.sp,
+                                            color = textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                     IconButton(onClick = viewModel::clearFavorite) {
-                                        Icon(Icons.Outlined.Close, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Outlined.Close, null, tint = textPrimary, modifier = Modifier.size(20.dp))
                                     }
                                 }
                             }
                         } else {
                             Surface(
                                 shape = RoundedCornerShape(22.dp),
-                                color = Surface2Dark,
-                                border = BorderStroke(1.dp, BorderLine),
+                                color = surfaceTonal,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(RoundedCornerShape(22.dp))
                                     .clickable(onClick = viewModel::setFavoriteFromCurrent),
                             ) {
                                 Column(
@@ -779,32 +940,36 @@ fun ProfileScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(Icons.Outlined.MusicNote, null, tint = TextMuted, modifier = Modifier.size(24.dp))
-                                    Text("Поставить текущий трек в закреп", color = TextMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                    Icon(Icons.Outlined.MusicNote, null, tint = textMuted, modifier = Modifier.size(22.dp))
+                                    Text(
+                                        "Поставить текущий трек в закреп",
+                                        color = textMuted,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
                                 }
                             }
                         }
 
                         Spacer(Modifier.height(28.dp))
 
-                        // Save & Back Buttons
                         Button(
                             onClick = viewModel::save,
                             enabled = !state.saving,
                             shape = RoundedCornerShape(18.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentDarkBtn,
-                                contentColor = TextDarkBtn,
+                                containerColor = primaryPillBg,
+                                contentColor = primaryPillText,
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp),
                         ) {
                             if (state.saving) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = TextDarkBtn)
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = primaryPillText)
                                 Spacer(Modifier.width(8.dp))
                             }
-                            Text(stringResource(R.string.profile_save), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(stringResource(R.string.profile_save), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
 
                         Spacer(Modifier.height(10.dp))
@@ -813,21 +978,47 @@ fun ProfileScreen(
                             onClick = viewModel::cancelEdit,
                             shape = RoundedCornerShape(18.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Surface2Dark,
-                                contentColor = Color.White,
+                                containerColor = surfaceTonalHigh,
+                                contentColor = textPrimary,
                             ),
-                            border = BorderStroke(1.dp, BorderLine),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp),
                         ) {
-                            Text(stringResource(R.string.profile_cancel), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text(stringResource(R.string.profile_cancel), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         }
 
                         Spacer(Modifier.height(16.dp))
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SocialChip(
+    icon: ImageVector,
+    tint: Color,
+    label: String,
+    bgColor: Color,
+    textColor: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(99.dp),
+        color = bgColor,
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(15.dp))
+            Text(label, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -840,18 +1031,20 @@ private fun EditLabeledField(
     maxLen: Int,
     singleLine: Boolean = true,
     placeholder: String = "",
+    surfaceBg: Color,
+    textPrimary: Color,
+    textMuted: Color,
     onValueChange: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
+        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = textPrimary)
         Spacer(Modifier.height(6.dp))
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = SurfaceDark,
-            border = BorderStroke(1.dp, BorderLine),
+            shape = RoundedCornerShape(20.dp),
+            color = surfaceBg,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (singleLine) 56.dp else 96.dp),
+                .height(if (singleLine) 54.dp else 94.dp),
         ) {
             Row(
                 Modifier
@@ -860,17 +1053,17 @@ private fun EditLabeledField(
                 verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(icon, null, tint = TextMuted, modifier = Modifier.size(20.dp).padding(top = if (singleLine) 0.dp else 2.dp))
+                Icon(icon, null, tint = textMuted, modifier = Modifier.size(19.dp).padding(top = if (singleLine) 0.dp else 2.dp))
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty() && placeholder.isNotEmpty()) {
-                        Text(placeholder, color = TextMuted, fontSize = 16.sp)
+                        Text(placeholder, color = textMuted, fontSize = 15.sp)
                     }
                     BasicTextField(
                         value = value,
                         onValueChange = { if (it.length <= maxLen) onValueChange(it) },
                         singleLine = singleLine,
-                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                        cursorBrush = SolidColor(Color.White),
+                        textStyle = TextStyle(color = textPrimary, fontSize = 15.sp),
+                        cursorBrush = SolidColor(textPrimary),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -878,8 +1071,8 @@ private fun EditLabeledField(
         }
         Text(
             "${value.length}/$maxLen",
-            color = TextMuted,
-            fontSize = 12.sp,
+            color = textMuted,
+            fontSize = 11.sp,
             textAlign = TextAlign.End,
             modifier = Modifier
                 .fillMaxWidth()
@@ -895,37 +1088,35 @@ private fun IntegrationRow(
     title: String,
     value: String,
     placeholder: String,
+    surfaceBg: Color,
+    textPrimary: Color,
+    textMuted: Color,
     onValueChange: (String) -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = Surface2Dark,
-        border = BorderStroke(1.dp, BorderLine),
+        color = surfaceBg,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(shape = CircleShape, color = Color(0x14FFFFFF), modifier = Modifier.size(38.dp)) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = iconColor, modifier = Modifier.size(18.dp))
-                }
-            }
+            Icon(icon, null, tint = iconColor, modifier = Modifier.size(20.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = textPrimary)
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = textPrimary, fontSize = 13.sp),
+                    cursorBrush = SolidColor(textPrimary),
                     decorationBox = { inner ->
                         if (value.isEmpty()) {
-                            Text(placeholder, color = TextMuted, fontSize = 13.sp)
+                            Text(placeholder, color = textMuted, fontSize = 13.sp)
                         }
                         inner()
                     },
@@ -940,11 +1131,12 @@ private fun IntegrationRow(
 fun AvatarBox(url: String, size: androidx.compose.ui.unit.Dp, border: Boolean = false) {
     val cleanUrl = url.trim()
     val isVectorFallback = cleanUrl.isBlank() || cleanUrl.startsWith("data:image/svg")
+    val isDark = LocalVotifyPalette.current.isDark
 
     Surface(
         shape = CircleShape,
-        color = Color(0x14FFFFFF),
-        border = if (border) BorderStroke(3.dp, Color(0x33FFFFFF)) else null,
+        color = if (isDark) Color(0xFF181820) else VotifyColors.SurfaceContainerHigh,
+        border = if (border) BorderStroke(2.dp, if (isDark) Color(0x33FFFFFF) else VotifyColors.BorderSubtle) else null,
         modifier = Modifier.size(size),
     ) {
         if (!isVectorFallback) {
@@ -959,8 +1151,8 @@ fun AvatarBox(url: String, size: androidx.compose.ui.unit.Dp, border: Boolean = 
                 Icon(
                     Icons.Outlined.Person,
                     contentDescription = null,
-                    tint = Color(0xFFD4D4D8),
-                    modifier = Modifier.size(size * 0.45f),
+                    tint = if (isDark) Color(0xFFD4D4D8) else VotifyColors.TextSecondary,
+                    modifier = Modifier.size(size * 0.44f),
                 )
             }
         }
@@ -982,6 +1174,8 @@ val BANNER_GRADIENTS: List<List<Color>> = listOf(
 @Composable
 fun BannerBox(banner: String, modifier: Modifier = Modifier) {
     val cleanBanner = banner.trim()
+    val isDark = LocalVotifyPalette.current.isDark
+    val fadeTarget = if (isDark) Color(0xFF0E0E14) else VotifyColors.SurfaceBase
     val base64Bitmap = remember(cleanBanner) {
         if (cleanBanner.startsWith("data:image/") && cleanBanner.contains("base64,")) {
             runCatching {
@@ -1019,7 +1213,12 @@ fun BannerBox(banner: String, modifier: Modifier = Modifier) {
             else -> Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Brush.linearGradient(listOf(Color(0xFF1E1E24), Color(0xFF2A2B36)))),
+                    .background(
+                        Brush.linearGradient(
+                            if (isDark) listOf(Color(0xFF181820), Color(0xFF0E0E14))
+                            else listOf(VotifyColors.SurfaceContainer, VotifyColors.SurfaceBase),
+                        ),
+                    ),
             )
         }
 
@@ -1029,10 +1228,10 @@ fun BannerBox(banner: String, modifier: Modifier = Modifier) {
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color.Black.copy(alpha = 0.10f),
-                            0.35f to Color(0xFF181818).copy(alpha = 0.55f),
-                            0.80f to Color(0xFF181818).copy(alpha = 0.92f),
-                            1.0f to Color(0xFF181818),
+                            0.0f to (if (isDark) Color.Black.copy(alpha = 0.12f) else fadeTarget.copy(alpha = 0.25f)),
+                            0.45f to fadeTarget.copy(alpha = 0.62f),
+                            0.85f to fadeTarget.copy(alpha = 0.92f),
+                            1.0f to fadeTarget,
                         ),
                     ),
                 ),
@@ -1043,6 +1242,8 @@ fun BannerBox(banner: String, modifier: Modifier = Modifier) {
 @Composable
 fun rememberFavTrackBrush(coverUrl: String?): Brush {
     val context = LocalContext.current
+    val isDark = LocalVotifyPalette.current.isDark
+    val lightFallback = VotifyColors.SurfaceContainerLow
     var dominantColor by remember(coverUrl) { mutableStateOf<Color?>(null) }
 
     LaunchedEffect(coverUrl) {
@@ -1111,29 +1312,41 @@ fun rememberFavTrackBrush(coverUrl: String?): Brush {
         }
     }
 
-    return remember(dominantColor) {
+    return remember(dominantColor, isDark) {
         val dom = dominantColor
-        if (dom != null) {
+        if (!isDark) {
+            if (dom != null) {
+                Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.0f to dom.copy(alpha = 0.14f),
+                        0.75f to dom.copy(alpha = 0.05f),
+                        1.0f to lightFallback,
+                    ),
+                )
+            } else {
+                Brush.linearGradient(listOf(lightFallback, lightFallback))
+            }
+        } else if (dom != null) {
             val r = dom.red
             val g = dom.green
             val b = dom.blue
-            val r1 = r * 0.55f
-            val g1 = g * 0.55f
-            val b1 = b * 0.55f
-            val r2 = r * 0.22f
-            val g2 = g * 0.22f
-            val b2 = b * 0.22f
+            val r1 = r * 0.52f
+            val g1 = g * 0.52f
+            val b1 = b * 0.52f
+            val r2 = r * 0.20f
+            val g2 = g * 0.20f
+            val b2 = b * 0.20f
 
             Brush.linearGradient(
                 colorStops = arrayOf(
                     0.0f to Color(red = r1, green = g1, blue = b1, alpha = 0.72f),
                     0.75f to Color(red = r2, green = g2, blue = b2, alpha = 0.95f),
-                    1.0f to Color(0xFF121216),
+                    1.0f to Color(0xFF101015),
                 ),
             )
         } else {
             Brush.linearGradient(
-                listOf(Color(0xFF181818), Color(0xFF181818)),
+                listOf(Color(0xFF101015), Color(0xFF101015)),
             )
         }
     }
@@ -1145,89 +1358,81 @@ fun FavoriteTrackCard(
     onPlay: (FavTrackInfo) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalVotifyPalette.current.isDark
     val brush = rememberFavTrackBrush(fav.cover)
     val rawArtist = if (fav.artist.isNotBlank() && fav.artist != "Unknown" && fav.artist != "Неизвестный исполнитель") fav.artist else ""
-    val hasArtistInTitle = rawArtist.isNotBlank() && fav.title.contains(rawArtist, ignoreCase = true)
-    val displayTitle = if (rawArtist.isNotBlank() && !hasArtistInTitle) "$rawArtist - ${fav.title}" else fav.title
-    val displayArtist = if (rawArtist.isNotBlank()) "<$rawArtist>" else "<unknown>"
+    val displayTitle = fav.title
+    val displayArtist = rawArtist.ifBlank { "Неизвестный исполнитель" }
+    val titleColor = if (isDark) Color.White else VotifyColors.TextPrimary
+    val artistColor = if (isDark) Color(0xFFC8C8D2) else VotifyColors.TextSecondary
+    val labelColor = if (isDark) Color(0xFFB4B4BE) else VotifyColors.TextMuted
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (isDark) Color.Transparent else VotifyColors.SurfaceContainerLow)
             .background(brush)
             .clickable(onClick = { onPlay(fav) })
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(64.dp)
                     .clip(RoundedCornerShape(16.dp)),
             ) {
                 Artwork(
                     url = fav.cover,
-                    size = 72.dp,
+                    size = 64.dp,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.28f)),
+                        .background(Color.Black.copy(alpha = 0.26f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.40f),
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Outlined.PlayArrow,
-                                contentDescription = stringResource(R.string.profile_play),
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
+                    Icon(
+                        Icons.Outlined.PlayArrow,
+                        contentDescription = stringResource(R.string.profile_play),
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
             }
 
-            Column(
-                modifier = Modifier.weight(1f),
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.profile_fav_label).uppercase(),
+                    color = labelColor,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
+                )
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = displayTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontSize = 17.sp,
+                    color = titleColor,
+                    fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    letterSpacing = (-0.2).sp,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = displayArtist,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xFF9E9EA4),
-                    fontSize = 14.sp,
+                    color = artistColor,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.profile_fav_label).uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF707075),
-                    fontSize = 12.sp,
-                    letterSpacing = 0.3.sp,
                 )
             }
         }

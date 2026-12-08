@@ -50,6 +50,7 @@ data class PlaylistEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val customCover: String? = null,
+    val userId: String = "",
 )
 
 @Entity(

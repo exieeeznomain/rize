@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.votify.mobile.data.DeezerAlbum
 import app.votify.mobile.data.DeezerApi
 import app.votify.mobile.data.DeezerArtist
+import app.votify.mobile.data.DeezerPlaylist
 import app.votify.mobile.data.MusicRepository
 import app.votify.mobile.data.Track
 import kotlinx.coroutines.FlowPreview
@@ -53,6 +54,9 @@ data class SearchUiState(
     val artistResults: List<DeezerArtist> = emptyList(),
     val albumResults: List<DeezerAlbum> = emptyList(),
     val popularItems: List<PopularItem> = emptyList(),
+    val chartPlaylists: List<DeezerPlaylist> = emptyList(),
+    val chartAlbums: List<DeezerAlbum> = emptyList(),
+    val editorialReleases: List<DeezerAlbum> = emptyList(),
     val historyItems: List<HistoryItem> = emptyList(),
     val recent: List<String> = emptyList(),
     val isLoading: Boolean = false,
@@ -90,40 +94,60 @@ class SearchViewModel(private val music: MusicRepository) : ViewModel() {
         viewModelScope.launch {
             _state.update { it.copy(isLoadingPopular = true) }
             try {
-                val chartTracks = DeezerApi.getChartTracks(limit = 12)
-                val chartAlbums = DeezerApi.getChartAlbums(limit = 8)
+                // Use Deezer's curated Top Global playlist first to avoid unmoderated chart AI-slop
+                val curatedHits = runCatching { DeezerApi.getPlaylistTracks(3155776842L, limit = 24) }
+                    .getOrDefault(emptyList())
+                val rawTracks = if (curatedHits.isNotEmpty()) curatedHits else DeezerApi.getChartTracks(limit = 24)
+                val chartTracks = rawTracks.filterNot { isAiSlopTrack(it) }.take(16)
+                val chartAlbums = DeezerApi.getChartAlbums(limit = 16)
+                val chartPlaylists = DeezerApi.getChartPlaylists(limit = 16)
+                val editorialReleases = DeezerApi.getEditorialReleases(limit = 16)
 
-                val items = mutableListOf<PopularItem>()
-                for (t in chartTracks) {
-                    items.add(
-                        PopularItem(
-                            id = "track_${t.id}",
-                            title = t.title,
-                            subtitle = t.artistName,
-                            cover = t.albumCover,
-                            type = "Трек",
-                            track = t.toVotifyTrack(),
-                        )
-                    )
-                }
-                for (a in chartAlbums) {
-                    items.add(
-                        PopularItem(
-                            id = "album_${a.id}",
-                            title = a.title,
-                            subtitle = a.artistName,
-                            cover = a.coverBig.ifBlank { a.cover },
-                            type = "Альбом",
-                            artistName = a.artistName,
-                            albumId = a.id,
-                        )
+                val items = chartTracks.map { t ->
+                    PopularItem(
+                        id = "track_${t.id}",
+                        title = t.title,
+                        subtitle = t.artistName,
+                        cover = t.albumCover,
+                        type = "Трек",
+                        track = t.toVotifyTrack(),
                     )
                 }
 
-                _state.update { it.copy(popularItems = items, isLoadingPopular = false) }
+                _state.update {
+                    it.copy(
+                        popularItems = items,
+                        chartPlaylists = chartPlaylists,
+                        chartAlbums = chartAlbums,
+                        editorialReleases = editorialReleases,
+                        isLoadingPopular = false,
+                    )
+                }
             } catch (e: Exception) {
                 _state.update { it.copy(isLoadingPopular = false) }
             }
+        }
+    }
+
+    fun playDeezerPlaylist(playlistId: Long, onPlay: (List<Track>, Int) -> Unit) {
+        viewModelScope.launch {
+            val tracks = runCatching { DeezerApi.getPlaylistTracks(playlistId, limit = 50) }
+                .getOrDefault(emptyList())
+                .map { it.toVotifyTrack() }
+            if (tracks.isNotEmpty()) onPlay(tracks, 0)
+        }
+    }
+
+    fun playDeezerAlbum(album: DeezerAlbum, onPlay: (List<Track>, Int) -> Unit) {
+        viewModelScope.launch {
+            val cover = album.coverBig.ifBlank { album.cover }
+            val tracks = runCatching { DeezerApi.getAlbumTracks(album.id) }
+                .getOrDefault(emptyList())
+                .map { dt ->
+                    val tr = dt.toVotifyTrack()
+                    if (tr.cover.isBlank()) tr.copy(cover = cover) else tr
+                }
+            if (tracks.isNotEmpty()) onPlay(tracks, 0)
         }
     }
 
@@ -238,5 +262,24 @@ class SearchViewModel(private val music: MusicRepository) : ViewModel() {
                 }
             }
         }
+    }
+
+    private fun isAiSlopTrack(track: app.votify.mobile.data.DeezerTrack): Boolean {
+        val combined = "${track.title} ${track.artistName}".lowercase()
+        val spamTokens = listOf(
+            "gtavi",
+            "gta vi",
+            "original score",
+            "suno",
+            "udio",
+            "ai cover",
+            "ai version",
+            "neuro",
+            "нейро",
+            "sped up",
+            "slowed + reverb",
+            "nightcore",
+        )
+        return spamTokens.any { combined.contains(it) }
     }
 }

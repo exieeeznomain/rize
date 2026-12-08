@@ -28,6 +28,9 @@ object CloudSyncAuto {
     @Volatile
     private var suppressUntil = 0L
 
+    @Volatile
+    private var lastSeenUpdateTime: String? = null
+
     /** Cached Firebase idToken (they expire hourly) with its issue time. */
     private var cachedToken: String? = null
     private var cachedTokenAt = 0L
@@ -42,13 +45,14 @@ object CloudSyncAuto {
         started = true
         val db = app.database
         val repo = app.settings
+        val syncPrefs = app.getSharedPreferences("rize_account_sync", android.content.Context.MODE_PRIVATE)
 
         // 1. Auto-push: observe local changes (favorites, playlists, history, settings) and push to cloud
         app.appScope.launch {
             var armed = false
             combine(
                 repo.account,                        // sign-in / sign-out
-                db.favorites().observeCount(),       // any favorite change
+                db.favorites().observeIds(),         // any favorite add/remove
                 db.playlists().observeSummaries(),   // any playlist change
                 db.history().observeDistinctCount(), // any history change
                 repo.settings,                       // theme / customization changes
@@ -58,41 +62,71 @@ object CloudSyncAuto {
                         armed = false
                         return@collectLatest
                     }
-                    // Baseline right after sign-in / app start: remember, don't push —
-                    // overwriting the cloud from a fresh device must be a deliberate act.
+                    // Baseline right after sign-in / app start
                     if (!armed) {
                         armed = true
                         return@collectLatest
                     }
                     // Debounce: let a burst of changes settle quickly
-                    delay(2000)
+                    delay(1200)
                     if (System.currentTimeMillis() < suppressUntil) return@collectLatest
-                    val sync = CloudSync(db, repo)
-                    if (!sync.hasLocalData()) return@collectLatest
                     pushQuietly(app, acct)
                 }
         }
 
-        // 2. Real-time auto-pull: detect cloud changes from PC / other devices and sync in real time
+        // 2. Account switch / sign-out isolation + real-time auto-pull
         app.appScope.launch {
             repo.account.collectLatest { acct ->
-                if (acct == null || !acct.isFirebase) return@collectLatest
-                var lastSeenUpdateTime: String? = null
                 val sync = CloudSync(db, repo)
+                val lastUid = syncPrefs.getString("last_synced_uid", "").orEmpty()
+                val newOwnerId = acct?.let { it.uid.ifBlank { it.email } } ?: ""
+                app.library.setCurrentUserId(newOwnerId)
 
-                // Initial baseline fetch on sign-in
+                if (acct == null || !acct.isFirebase) {
+                    // User logged out or switched to non-Firebase: wipe previous account's local library & cache
+                    if (lastUid.isNotBlank() || acct == null) {
+                        suppressFor(2500)
+                        sync.clearLocalLibrary()
+                        app.library.clearFollowedArtists()
+                        syncPrefs.edit().remove("last_synced_uid").apply()
+                        lastSeenUpdateTime = null
+                    }
+                    return@collectLatest
+                }
+
+                // Switched to a different account: clear old account's local library & cache first
+                if (lastUid.isNotBlank() && lastUid != acct.uid) {
+                    suppressFor(2500)
+                    sync.clearLocalLibrary()
+                    app.library.clearFollowedArtists()
+                    lastSeenUpdateTime = null
+                }
+                val isGuestUpgrade = lastUid.isBlank() && sync.hasLocalData()
+                syncPrefs.edit().putString("last_synced_uid", acct.uid).apply()
+
+                lastSeenUpdateTime = null
+
+                // Initial reconcile on sign-in / startup
                 try {
                     val cfg = FirebaseRest.effectiveConfig(repo.settings.first().firebaseConfig)
                     if (cfg != null) {
                         val client = FirebaseRest(cfg)
                         val token = token(client, acct)
                         lastSeenUpdateTime = client.fetchCloudLibraryUpdateTime(token, acct.uid)
-                        if (!sync.hasLocalData() && lastSeenUpdateTime != null) {
-                            val cloud = client.pullFullCloudSync(token, acct.uid)
-                            if (cloud != null && (cloud.favorites.isNotEmpty() || cloud.playlists.isNotEmpty() || cloud.history.isNotEmpty())) {
-                                suppressFor(6000)
-                                sync.importBlob(cloud)
-                            }
+                        val cloud = client.pullFullCloudSync(token, acct.uid)
+                        if (cloud != null) {
+                            suppressFor(2500)
+                            val hasLocalPrefs = repo.settings.first().customPrefs.isNotBlank()
+                            sync.importBlob(
+                                cloud,
+                                preserveLocalFavorites = isGuestUpgrade,
+                                applySettings = !hasLocalPrefs,
+                            )
+                        }
+                        // If guest had favorites/playlists before signing in or cloud was empty, push merged state
+                        if (isGuestUpgrade || (cloud == null && sync.hasLocalData())) {
+                            client.publishLibrary(token, acct.uid, sync.exportBlob())
+                            lastSeenUpdateTime = client.fetchCloudLibraryUpdateTime(token, acct.uid)
                         }
                     }
                 } catch (ignored: Exception) {}
@@ -112,7 +146,7 @@ object CloudSyncAuto {
                                 val cloud = client.pullFullCloudSync(token, acct.uid)
                                 if (cloud != null) {
                                     suppressFor(6000)
-                                    sync.importBlob(cloud)
+                                    sync.importBlob(cloud, applySettings = false)
                                 }
                             }
                             lastSeenUpdateTime = currentUpdateTime
@@ -133,13 +167,18 @@ object CloudSyncAuto {
             val client = FirebaseRest(cfg)
             val blobObj = CloudSync(app.database, app.settings).exportBlob()
             try {
-                client.publishLibrary(token(client, acct), acct.uid, blobObj)
+                suppressFor(6000)
+                val tok = token(client, acct)
+                client.publishLibrary(tok, acct.uid, blobObj)
+                lastSeenUpdateTime = client.fetchCloudLibraryUpdateTime(tok, acct.uid)
             } catch (e: FirebaseRestException) {
                 if (e.code == "HTTP 401") {
                     // Token expired mid-flight — refresh once and retry.
                     cachedToken = null
                     try {
-                        client.publishLibrary(token(client, acct), acct.uid, blobObj)
+                        val tok = token(client, acct)
+                        client.publishLibrary(tok, acct.uid, blobObj)
+                        lastSeenUpdateTime = client.fetchCloudLibraryUpdateTime(tok, acct.uid)
                     } catch (ignored: Exception) {
                     }
                 }

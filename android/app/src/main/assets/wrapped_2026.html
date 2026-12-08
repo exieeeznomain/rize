@@ -1,0 +1,2156 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RIZE 2026 — Итоги года (Editorial Edition)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Unbounded:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0D0D0F;
+      --paper: #F3EFE6;
+      --ink: #0E0E10;
+      --vermilion: #E62B2B;
+      --lime: #D7FF3F;
+      --cobalt: #1436EB;
+      --pine: #0B291E;
+      --burgundy: #3D0B18;
+      --champagne: #F3DFB8;
+      --sand: #EAE2D3;
+      --orange: #FF4D1C;
+      --font-display: 'Unbounded', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #121214;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .stage-wrapper {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 16px;
+      background: #141417;
+      position: relative;
+    }
+
+    .poster-device {
+      width: 100%;
+      max-width: 440px;
+      height: 100%;
+      max-height: 880px;
+      position: relative;
+      background: var(--paper);
+      overflow: hidden;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+    }
+
+    @media (max-width: 520px) {
+      .stage-wrapper { padding: 0; }
+      .poster-device { max-width: 100%; max-height: 100%; box-shadow: none; }
+    }
+
+    .grain-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 50;
+      opacity: 0.04;
+      mix-blend-mode: multiply;
+    }
+
+    /* Top bar & progress */
+    .top-chrome {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      padding: 12px 16px 8px;
+      pointer-events: none;
+    }
+
+    .progress-rail {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 4px;
+      margin-bottom: 10px;
+    }
+
+    .progress-seg {
+      height: 3px;
+      background: currentColor;
+      opacity: 0.22;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .progress-seg.done { opacity: 1; }
+    .progress-seg.active { opacity: 0.35; }
+    .progress-seg.active::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: currentColor;
+      transform-origin: left center;
+      animation: fillSeg 9s linear forwards;
+    }
+    .poster-device.paused .progress-seg.active::after {
+      animation-play-state: paused;
+    }
+
+    @keyframes fillSeg {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .brand-mark {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .chrome-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .flat-pill {
+      appearance: none;
+      border: 1.5px solid currentColor;
+      background: transparent;
+      color: inherit;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 5px 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: transform 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+    }
+    .flat-pill:active { transform: scale(0.96); }
+
+    /* Slides viewport */
+    .slides-viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: 66px 20px 64px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 14px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+    .slide::-webkit-scrollbar { display: none; }
+
+    .slide.active {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+
+    /* Per-slide flat color-block poster themes */
+    .theme-cream        { background: #F3EFE6; color: #0E0E10; }
+    .theme-lime         { background: #D7FF3F; color: #0A0B0A; }
+    .theme-cobalt       { background: #1436EB; color: #F7F6F2; }
+    .theme-sand         { background: #EAE2D3; color: #111111; }
+    .theme-pine         { background: #0B291E; color: #F3EFE6; }
+    .theme-vermilion    { background: #DF2927; color: #F5EFE4; }
+    .theme-obsidian     { background: #0C0C0E; color: #F4F4F0; }
+    .theme-burgundy     { background: #3D0B18; color: #F3DFB8; }
+    .theme-seasons      { background: #F5F3EE; color: #0E0E10; }
+    .theme-poster-stage { background: #0B0B0D; color: #F4F4F0; }
+
+    /* Typography & grid helpers */
+    .kicker {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      opacity: 0.8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1.5px solid currentColor;
+      padding-bottom: 7px;
+      margin-bottom: 10px;
+    }
+
+    .display-xl {
+      font-family: var(--font-display);
+      font-weight: 900;
+      font-size: clamp(32px, 8.6vw, 44px);
+      line-height: 0.94;
+      letter-spacing: -0.04em;
+      text-transform: uppercase;
+    }
+
+    .display-lg {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: clamp(20px, 5.6vw, 27px);
+      line-height: 1.05;
+      letter-spacing: -0.03em;
+    }
+
+    .display-num {
+      font-family: var(--font-display);
+      font-weight: 900;
+      font-size: clamp(44px, 12.8vw, 62px);
+      line-height: 0.9;
+      letter-spacing: -0.045em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .lead-copy {
+      font-size: 13.5px;
+      line-height: 1.42;
+      font-weight: 500;
+    }
+
+    .cover-img {
+      display: block;
+      object-fit: cover;
+      flex-shrink: 0;
+      background: #1B1B1F;
+    }
+
+    .centerpiece {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    /* SLIDE 0: COVER CENTERPIECE */
+    .newyear-stamp {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #E62B2B;
+      color: #F3EFE6;
+      padding: 7px 11px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      align-self: flex-start;
+      margin-bottom: 8px;
+    }
+
+    .cover-center-graphic {
+      flex: 1;
+      border-top: 2px solid #0E0E10;
+      border-bottom: 2px solid #0E0E10;
+      display: grid;
+      grid-template-rows: 1fr auto;
+      padding: 14px 0;
+      gap: 12px;
+      min-height: 220px;
+    }
+
+    .cover-emblem-stage {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .cover-year-block {
+      font-family: var(--font-display);
+      font-weight: 900;
+      font-size: clamp(54px, 15vw, 76px);
+      line-height: 0.85;
+      letter-spacing: -0.06em;
+      color: #0E0E10;
+    }
+    .cover-year-block span {
+      display: block;
+      color: #E62B2B;
+    }
+
+    .cover-strip-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px dashed rgba(14, 14, 16, 0.35);
+    }
+
+    .cover-mini-card {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .cover-mini-title {
+      font-family: var(--font-display);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cover-mini-sub {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      opacity: 0.7;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .countdown-banner {
+      background: #0E0E10;
+      color: #F3EFE6;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .countdown-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .cd-cell {
+      border-top: 1px solid rgba(243, 239, 230, 0.35);
+      padding-top: 4px;
+    }
+    .cd-num {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 800;
+      color: #D7FF3F;
+      font-variant-numeric: tabular-nums;
+    }
+    .cd-lbl {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      text-transform: uppercase;
+      opacity: 0.72;
+    }
+
+    .unlock-btn {
+      appearance: none;
+      border: none;
+      background: #0E0E10;
+      color: #D7FF3F;
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 15px 18px;
+      width: 100%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* SLIDE 1: YEAR IN NUMBERS (DENSE 2x2 GRID + RULER) */
+    .ruler-strip {
+      background: #0A0B0A;
+      color: #D7FF3F;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ruler-bar {
+      height: 10px;
+      background: rgba(215, 255, 63, 0.22);
+      position: relative;
+    }
+    .ruler-fill {
+      height: 100%;
+      width: 78%;
+      background: #D7FF3F;
+    }
+
+    .bento-2x2 {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 8px;
+      min-height: 220px;
+    }
+    .metric-tile {
+      border: 2px solid #0A0B0A;
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: rgba(10, 11, 10, 0.04);
+    }
+    .metric-tile.accent {
+      background: #0A0B0A;
+      color: #D7FF3F;
+    }
+    .metric-lbl {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      opacity: 0.8;
+    }
+    .metric-num {
+      font-family: var(--font-display);
+      font-size: clamp(26px, 7.5vw, 34px);
+      font-weight: 900;
+      line-height: 0.95;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* SLIDE 2: GUESS #1 TRACK WITH VINYL SLEEVE + COVERS */
+    .mystery-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 0;
+      min-height: 158px;
+    }
+    .vinyl-sleeve-lockup {
+      position: relative;
+      width: 224px;
+      height: 152px;
+      display: flex;
+      align-items: center;
+    }
+    .sleeve-box {
+      width: 152px;
+      height: 152px;
+      background: #0E0E10;
+      color: #D7FF3F;
+      border: 2px solid #F7F6F2;
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .sleeve-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .vinyl-disc-peek {
+      width: 136px;
+      height: 136px;
+      position: absolute;
+      right: 0;
+      top: 8px;
+      z-index: 1;
+      transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .vinyl-sleeve-lockup.revealed .vinyl-disc-peek {
+      transform: translateX(14px) rotate(35deg);
+    }
+
+    .guess-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .guess-option {
+      appearance: none;
+      border: 2px solid #F7F6F2;
+      background: transparent;
+      color: #F7F6F2;
+      padding: 10px 12px;
+      text-align: left;
+      cursor: pointer;
+      display: grid;
+      grid-template-columns: 48px 1fr auto;
+      align-items: center;
+      gap: 12px;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+    .guess-option.correct {
+      background: #D7FF3F;
+      border-color: #D7FF3F;
+      color: #0E0E10;
+    }
+    .guess-option.wrong {
+      background: #E62B2B;
+      border-color: #E62B2B;
+      color: #F7F6F2;
+    }
+    .guess-title {
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+    .guess-artist {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      opacity: 0.82;
+      margin-top: 2px;
+    }
+    .guess-reveal {
+      background: #FFB800;
+      color: #0E0E10;
+      padding: 11px 13px;
+      font-size: 12.5px;
+      line-height: 1.38;
+      font-weight: 600;
+      display: none;
+    }
+    .guess-reveal.visible { display: block; }
+
+    /* SLIDE 3: TOP 5 MIXTAPE WITH COVERS */
+    .cassette-shell {
+      flex: 1;
+      border: 2px solid #111111;
+      background: #F5EFE4;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 0;
+    }
+    .cassette-head {
+      background: #FF4D1C;
+      color: #111111;
+      padding: 9px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .track-list-jcard {
+      flex: 1;
+      list-style: none;
+      border-top: 1.5px solid #111111;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .track-list-jcard li {
+      display: grid;
+      grid-template-columns: 24px 48px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px dashed rgba(17, 17, 17, 0.35);
+    }
+    .track-list-jcard li:last-child { border-bottom: none; }
+    .t-idx {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .t-name {
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.18;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .t-sub {
+      font-size: 11.5px;
+      opacity: 0.74;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .t-plays {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      background: #111111;
+      color: #EAE2D3;
+      padding: 4px 8px;
+    }
+
+    /* SLIDE 4: ARTIST RACE WITH COVERS */
+    .race-header-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .race-month-badge {
+      background: #D7FF3F;
+      color: #0B291E;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 900;
+      padding: 6px 12px;
+      text-transform: uppercase;
+    }
+    .race-bars {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-evenly;
+      gap: 10px;
+      min-height: 280px;
+    }
+    .race-item {
+      display: grid;
+      grid-template-columns: 38px 1fr;
+      align-items: center;
+      gap: 10px;
+    }
+    .race-col {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+    .race-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .race-count {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #D7FF3F;
+    }
+    .race-track {
+      height: 18px;
+      background: rgba(243, 239, 230, 0.14);
+    }
+    .race-fill {
+      height: 100%;
+      background: #D7FF3F;
+      transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .race-item:nth-child(2) .race-fill { background: #F3EFE6; }
+    .race-item:nth-child(3) .race-fill { background: #6DE3A6; }
+    .race-item:nth-child(4) .race-fill { background: #FFBE2E; }
+    .race-item:nth-child(5) .race-fill { background: #FF5D3A; }
+    .race-footer-note {
+      border-top: 1px solid rgba(243, 239, 230, 0.25);
+      padding-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+      color: #D7FF3F;
+    }
+
+    /* SLIDE 5: LISTENING AGE DIAL */
+    .age-dial-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      min-height: 220px;
+    }
+    .age-dial-center {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      width: 240px;
+      height: 240px;
+    }
+    .age-dial-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .age-block {
+      background: #F5EFE4;
+      color: #0E0E10;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .era-bars {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1.5px solid #0E0E10;
+    }
+    .era-col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .era-pill {
+      height: 6px;
+      background: rgba(14, 14, 16, 0.16);
+    }
+    .era-pill > div {
+      height: 100%;
+      background: #DF2927;
+    }
+
+    /* SLIDE 6: 24H SPECTRUM EXPANDED */
+    .club-banner {
+      background: #3D63FF;
+      color: #F4F4F0;
+      padding: 15px 16px;
+    }
+    .histogram-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 0;
+      border-top: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      min-height: 240px;
+    }
+    .histogram-bars {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(24, 1fr);
+      align-items: end;
+      gap: 3px;
+      min-height: 170px;
+    }
+    .histo-bar {
+      background: rgba(244, 244, 240, 0.28);
+      min-height: 6px;
+      transition: height 0.4s ease;
+    }
+    .histo-bar.peak {
+      background: #D7FF3F;
+    }
+    .histo-axis {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      opacity: 0.72;
+    }
+
+    /* SLIDE 7: DOPPELGANGER DUAL LOCKUP */
+    .twin-lockup-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 165px;
+    }
+    .twin-circles {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .twin-circle {
+      width: 128px;
+      height: 128px;
+      border-radius: 50%;
+      border: 3px solid #F3DFB8;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 13px;
+      text-align: center;
+      padding: 10px;
+      background: #5C1226;
+    }
+    .twin-circle.overlap {
+      margin-left: -26px;
+      background: #DF2927;
+      color: #F3DFB8;
+    }
+    .twin-ticket {
+      background: #F3DFB8;
+      color: #21070E;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .twin-divider {
+      border-top: 2px dashed rgba(33, 7, 14, 0.35);
+    }
+    .twin-match-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+    .twin-match-pct {
+      font-family: var(--font-display);
+      font-size: 46px;
+      font-weight: 900;
+      color: #DF2927;
+      line-height: 0.9;
+    }
+    .twin-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .twin-chip {
+      background: #21070E;
+      color: #F3DFB8;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 4px 8px;
+    }
+
+    /* SLIDE 8: 4 SEASONS FULL-HEIGHT GRID WITH COVERS */
+    .seasons-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 8px;
+      min-height: 360px;
+    }
+    .season-block {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      color: #0E0E10;
+    }
+    .season-winter { background: #CFE2FF; }
+    .season-spring { background: #D7FF3F; }
+    .season-summer { background: #FFBE2E; }
+    .season-autumn { background: #E85D3F; color: #F5F3EE; }
+
+    .season-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .season-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .season-artist {
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1.15;
+    }
+    .season-plays {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      opacity: 0.85;
+    }
+
+    /* SLIDE 9: FINAL POSTER WITH #1 COVER */
+    .mini-poster {
+      flex: 1;
+      background: #F3EFE6;
+      color: #0E0E10;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      border-left: 8px solid #E62B2B;
+    }
+    .mini-poster-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2px solid #0E0E10;
+      padding-bottom: 10px;
+      gap: 10px;
+    }
+    .mini-poster-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .mini-poster-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-family: var(--font-display);
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .mini-poster-foot {
+      background: #0E0E10;
+      color: #D7FF3F;
+      padding: 9px 11px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      text-transform: uppercase;
+    }
+
+    .hosting-bar {
+      background: #1B1B1F;
+      padding: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .hosting-row {
+      display: flex;
+      gap: 6px;
+    }
+    .hosting-input {
+      flex: 1;
+      min-width: 0;
+      background: #0B0B0D;
+      border: 1px solid #3A3A42;
+      color: #F4F4F0;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 8px 10px;
+      outline: none;
+    }
+    .hosting-input:focus { border-color: #D7FF3F; }
+    .hosting-status {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: #D7FF3F;
+      min-height: 14px;
+    }
+    .btn-primary-poster {
+      appearance: none;
+      border: none;
+      background: #D7FF3F;
+      color: #0B0B0D;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 13px 16px;
+      cursor: pointer;
+      width: 100%;
+    }
+
+    /* Bottom navigation */
+    .bottom-nav {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      padding: 10px 16px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: auto;
+    }
+
+    .nav-btn {
+      appearance: none;
+      border: 1.5px solid currentColor;
+      background: transparent;
+      color: inherit;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 7px 12px;
+      cursor: pointer;
+    }
+    .nav-btn:disabled { opacity: 0.3; cursor: default; }
+
+    .slide-counter {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
+    /* Hub Drawer */
+    .hub-drawer {
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      background: #0E0E10;
+      color: #F3EFE6;
+      padding: 20px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transform: translateY(100%);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      overflow-y: auto;
+    }
+    .hub-drawer.open { transform: translateY(0); }
+    .hub-list {
+      list-style: none;
+      border-top: 1.5px solid #F3EFE6;
+    }
+    .hub-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 4px;
+      border-bottom: 1px solid rgba(243, 239, 230, 0.22);
+      cursor: pointer;
+    }
+    .hub-item:hover { color: #D7FF3F; }
+    .hub-item-title {
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .hub-item-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      opacity: 0.7;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrapper">
+    <main class="poster-device theme-cream" id="device">
+      <svg class="grain-layer" width="100%" height="100%" aria-hidden="true">
+        <filter id="risoGrain">
+          <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
+        </filter>
+        <rect width="100%" height="100%" filter="url(#risoGrain)" />
+      </svg>
+
+      <header class="top-chrome">
+        <div class="progress-rail" id="progressRail"></div>
+        <div class="top-bar">
+          <div class="brand-mark">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="1" y="1" width="14" height="14" stroke="currentColor" stroke-width="2" />
+              <path d="M5 11L11 5M11 5H6.5M11 5V9.5" stroke="currentColor" stroke-width="1.8" />
+            </svg>
+            <span>RIZE / 2026</span>
+          </div>
+          <div class="chrome-actions">
+            <button class="flat-pill" id="triggerToggleBtn" title="Симуляция даты запуска">31 ДЕК 12:00</button>
+            <button class="flat-pill" id="pauseBtn">ПАУЗА</button>
+            <button class="flat-pill" id="hubBtn">ИНДЕКС</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="slides-viewport" id="slidesViewport">
+        <!-- SLIDE 0: COVER -->
+        <article class="slide theme-cream active" data-theme="theme-cream" data-index="0">
+          <div>
+            <div class="kicker">
+              <span>ВЫПУСК №01 / ИТОГИ ГОДА</span>
+              <span id="triggerDateBadge">31.12 · 12:00</span>
+            </div>
+            <div class="newyear-stamp">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                <path d="M7 0V14M0 7H14M2.1 2.1L11.9 11.9M11.9 2.1L2.1 11.9" stroke="currentColor" stroke-width="1.8" />
+              </svg>
+              <span id="triggerStatusLabel">ОТКРЫТО ПЕРЕД НОВОГОДНЕЙ НОЧЬЮ</span>
+            </div>
+            <h1 class="display-xl">ТВОЙ ЗВУК</h1>
+          </div>
+
+          <div class="cover-center-graphic">
+            <div class="cover-emblem-stage">
+              <div class="cover-year-block">20<span>26</span></div>
+              <svg width="132" height="132" viewBox="0 0 132 132" fill="none" aria-hidden="true">
+                <circle cx="66" cy="66" r="62" stroke="#0E0E10" stroke-width="2.5" />
+                <circle cx="66" cy="66" r="46" stroke="#0E0E10" stroke-width="1.5" stroke-dasharray="6 5" />
+                <circle cx="66" cy="66" r="24" fill="#E62B2B" />
+                <circle cx="66" cy="66" r="7" fill="#F3EFE6" />
+                <path d="M66 4V26M66 106V128M4 66H26M106 66H128" stroke="#0E0E10" stroke-width="2" />
+              </svg>
+            </div>
+            <div>
+              <p class="lead-copy" id="coverCopy" style="margin-bottom:10px;">
+                Итоги года активируются автоматически 31 декабря в 12:00 — ровно к началу новогоднего дня.
+              </p>
+              <div class="cover-strip-3" id="coverTopStrip"></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="countdown-banner" id="countdownBox" style="display:none; margin-bottom: 10px;">
+              <div style="font-family:var(--font-mono);font-size:10px;letter-spacing:0.08em;text-transform:uppercase;">
+                ДО ОТКРЫТИЯ 31 ДЕКАБРЯ 12:00
+              </div>
+              <div class="countdown-grid">
+                <div class="cd-cell"><div class="cd-num" id="cdDays">00</div><div class="cd-lbl">ДНИ</div></div>
+                <div class="cd-cell"><div class="cd-num" id="cdHours">00</div><div class="cd-lbl">ЧАСЫ</div></div>
+                <div class="cd-cell"><div class="cd-num" id="cdMins">00</div><div class="cd-lbl">МИН</div></div>
+                <div class="cd-cell"><div class="cd-num" id="cdSecs">00</div><div class="cd-lbl">СЕК</div></div>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10.5px;margin-bottom:8px;">
+              <span>ПРОФИЛЬ: <strong id="coverUser">EXIEEEZ</strong></span>
+              <span>ИСТОЧНИК: <strong id="coverSource">DEMO</strong></span>
+            </div>
+            <button class="unlock-btn" id="startStoryBtn">
+              <span>ОТКРЫТЬ ВЫПУСК 2026</span>
+              <span>-></span>
+            </button>
+          </div>
+        </article>
+
+        <!-- SLIDE 1: YEAR IN NUMBERS -->
+        <article class="slide theme-lime" data-theme="theme-lime" data-index="1">
+          <div>
+            <div class="kicker">
+              <span>02 / СТАТИСТИКА</span>
+              <span>ТАБЛИЦА ГОДА</span>
+            </div>
+            <div class="display-num" id="statMinutes">48 920</div>
+            <div style="font-family:var(--font-display);font-size:14px;font-weight:800;margin-top:6px;">
+              МИНУТ В НАУШНИКАХ ЗА 2026 ГОД
+            </div>
+          </div>
+
+          <div class="ruler-strip">
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10.5px;font-weight:700;">
+              <span>ЭКВИВАЛЕНТ ПОТОКА</span>
+              <span id="statDaysEquiv">33.9 СУТОК ПОДРЯД</span>
+            </div>
+            <div class="ruler-bar"><div class="ruler-fill"></div></div>
+          </div>
+
+          <div class="bento-2x2">
+            <div class="metric-tile accent">
+              <span class="metric-lbl">ПРОСЛУШИВАНИЙ</span>
+              <span class="metric-num" id="statPlays">3 840</span>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-lbl">УНИКАЛЬНЫХ ТРЕКОВ</span>
+              <span class="metric-num" id="statTracks">1 214</span>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-lbl">АРТИСТОВ</span>
+              <span class="metric-num" id="statArtists">284</span>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-lbl">МАКС. СТРИК</span>
+              <span class="metric-num" id="statStreak">41 ДН.</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- SLIDE 2: #1 TRACK GUESS + COVER ART -->
+        <article class="slide theme-cobalt" data-theme="theme-cobalt" data-index="2">
+          <div>
+            <div class="kicker">
+              <span>03 / ПРОВЕРКА ИНТУИЦИИ</span>
+              <span>ТРЕК №1</span>
+            </div>
+            <h2 class="display-lg">КАКОЙ ТРЕК ТЫ ВКЛЮЧАЛ ЧАЩЕ ВСЕГО В 2026?</h2>
+          </div>
+
+          <div class="mystery-stage">
+            <div class="vinyl-sleeve-lockup" id="mysteryLockup">
+              <div class="sleeve-box" id="mysterySleeveBox">
+                <span style="font-family:var(--font-display);font-size:48px;font-weight:900;">?</span>
+              </div>
+              <svg class="vinyl-disc-peek" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+                <circle cx="60" cy="60" r="58" fill="#0E0E10" stroke="#F7F6F2" stroke-width="2" />
+                <circle cx="60" cy="60" r="44" stroke="rgba(247,246,242,0.22)" stroke-width="1" />
+                <circle cx="60" cy="60" r="32" stroke="rgba(247,246,242,0.22)" stroke-width="1" />
+                <circle cx="60" cy="60" r="18" fill="#FFB800" />
+                <circle cx="60" cy="60" r="4.5" fill="#0E0E10" />
+              </svg>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="guess-stack" id="guessOptions"></div>
+            <div class="guess-reveal" id="guessReveal"></div>
+          </div>
+        </article>
+
+        <!-- SLIDE 3: TOP 5 MIXTAPE WITH COVERS -->
+        <article class="slide theme-sand" data-theme="theme-sand" data-index="3">
+          <div>
+            <div class="kicker">
+              <span>04 / МИКСТЕЙП</span>
+              <span>СТОРОНА А</span>
+            </div>
+            <h2 class="display-lg">ПЯТЬ ГЛАВНЫХ ТРЕКОВ 2026</h2>
+          </div>
+
+          <div class="cassette-shell">
+            <div class="cassette-head">
+              <span>RIZE C-90 MASTER</span>
+              <span>HIGH BIAS / 2026</span>
+            </div>
+            <ol class="track-list-jcard" id="topTracksList"></ol>
+          </div>
+        </article>
+
+        <!-- SLIDE 4: ANIMATED ARTIST RACE WITH COVERS -->
+        <article class="slide theme-pine" data-theme="theme-pine" data-index="4">
+          <div>
+            <div class="kicker">
+              <span>05 / ГОНКА АРТИСТОВ</span>
+              <span>ЯНВ — ДЕК</span>
+            </div>
+            <h2 class="display-lg">КТО ЛИДИРОВАЛ ПО МЕСЯЦАМ</h2>
+          </div>
+
+          <div class="race-header-bar">
+            <div class="race-month-badge" id="raceMonthLabel">ЯНВ</div>
+            <button class="flat-pill" id="raceReplayBtn">ПОВТОР</button>
+          </div>
+
+          <div class="race-bars" id="raceBars"></div>
+
+          <div class="race-footer-note">
+            <span>ЛИДЕР МЕСЯЦА:</span>
+            <strong id="raceLeaderName">SALUKI</strong>
+          </div>
+        </article>
+
+        <!-- SLIDE 5: LISTENING AGE CENTERPIECE -->
+        <article class="slide theme-vermilion" data-theme="theme-vermilion" data-index="5">
+          <div>
+            <div class="kicker">
+              <span>06 / ВОЗРАСТ ВКУСА</span>
+              <span>ИНДЕКС КАТАЛОГА</span>
+            </div>
+            <h2 class="display-lg">ТВОЙ МУЗЫКАЛЬНЫЙ ВОЗРАСТ</h2>
+          </div>
+
+          <div class="age-dial-stage">
+            <div class="age-dial-center">
+              <svg class="age-dial-svg" viewBox="0 0 240 240" fill="none" aria-hidden="true">
+                <circle cx="120" cy="120" r="114" stroke="#F5EFE4" stroke-width="2" stroke-dasharray="4 6" />
+                <circle cx="120" cy="120" r="96" stroke="#F5EFE4" stroke-width="1.5" />
+                <circle cx="120" cy="120" r="78" fill="#0E0E10" />
+              </svg>
+              <div style="position:relative;z-index:2;color:#F5EFE4;">
+                <div class="display-num" id="listeningAgeVal" style="font-size:48px;">25</div>
+                <div style="font-family:var(--font-mono);font-size:12px;font-weight:700;letter-spacing:0.1em;margin-top:4px;">ЛЕТ</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="age-block">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-family:var(--font-mono);font-size:10px;font-weight:700;background:#0E0E10;color:#F5EFE4;padding:4px 8px;" id="ageEraTag">ЭРА 2016–2026</span>
+              <span style="font-family:var(--font-mono);font-size:10px;font-weight:700;">АРХИВНАЯ ШКАЛА</span>
+            </div>
+            <p class="lead-copy" id="listeningAgeDesc">
+              Ты сочетаешь свежие ночные релизы с плотным фундаментом треков прошлых лет, не застревая в одном алгоритме.
+            </p>
+            <div class="era-bars" id="ageMetricsRow">
+              <div class="era-col"><span>ТРЕКИ</span><strong id="ageMetricTracks">0</strong></div>
+              <div class="era-col"><span>АРТИСТЫ</span><strong id="ageMetricArtists">0</strong></div>
+              <div class="era-col"><span>СТРИК</span><strong id="ageMetricStreak">0 ДН</strong></div>
+              <div class="era-col"><span>ПОВТОРЫ</span><strong id="ageMetricPlays">0</strong></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- SLIDE 6: LISTENING CLUB & 24H SPECTRUM -->
+        <article class="slide theme-obsidian" data-theme="theme-obsidian" data-index="6">
+          <div>
+            <div class="kicker">
+              <span>07 / ПРОФИЛЬ РИТМА</span>
+              <span>24 ЧАСА</span>
+            </div>
+            <div class="club-banner">
+              <div style="font-family:var(--font-mono);font-size:10px;letter-spacing:0.08em;text-transform:uppercase;">
+                ТВОЙ КЛУБ СЛУШАТЕЛЕЙ
+              </div>
+              <div class="display-lg" id="clubName" style="margin-top:4px;">ВЕЧЕРНЯЯ ВОЛНА</div>
+              <div style="font-family:var(--font-mono);font-size:11px;margin-top:6px;">
+                РОЛЬ: <strong id="clubRole">КОЛЛЕКЦИОНЕР</strong> · ПИК: <strong id="peakHourBadge">22:00</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="histogram-wrap">
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;letter-spacing:0.06em;text-transform:uppercase;">
+              <span>АКТИВНОСТЬ ПО ЧАСАМ СУТОК</span>
+              <span style="color:#D7FF3F;">МАКС: <strong id="peakHourValue">22:00</strong></span>
+            </div>
+            <div class="histogram-bars" id="hourlyHistogram"></div>
+            <div class="histo-axis">
+              <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- SLIDE 7: MUSICAL DOPPELGANGER -->
+        <article class="slide theme-burgundy" data-theme="theme-burgundy" data-index="7">
+          <div>
+            <div class="kicker">
+              <span>08 / МУЗЫКАЛЬНЫЙ ДВОЙНИК</span>
+              <span id="twinSourceBadge">ХОСТИНГ RIZE</span>
+            </div>
+            <h2 class="display-lg">ПОЧТИ ТВОЁ ОТРАЖЕНИЕ</h2>
+          </div>
+
+          <div class="twin-lockup-stage">
+            <div class="twin-circles">
+              <div class="twin-circle">
+                <span style="font-family:var(--font-mono);font-size:10px;opacity:0.7;">ТЫ</span>
+                <span id="twinSelfName" style="margin-top:4px;">EXIEEEZ</span>
+              </div>
+              <div class="twin-circle overlap">
+                <span style="font-family:var(--font-mono);font-size:10px;opacity:0.8;">ДВОЙНИК</span>
+                <span id="twinCircleMatch" style="font-size:24px;margin-top:2px;">91%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="twin-ticket">
+            <div class="twin-match-row">
+              <div>
+                <div style="font-family:var(--font-mono);font-size:10px;text-transform:uppercase;opacity:0.7;">СОВПАДЕНИЕ ВКУСА</div>
+                <div class="display-lg" id="twinName" style="margin-top:2px;">@kris_night</div>
+                <div style="font-family:var(--font-mono);font-size:11px;opacity:0.75;" id="twinHandle">@kris_night</div>
+              </div>
+              <div class="twin-match-pct" id="twinPct">91%</div>
+            </div>
+            <div class="twin-divider"></div>
+            <div style="font-family:var(--font-mono);font-size:10px;text-transform:uppercase;">ОБЩИЕ АРТИСТЫ</div>
+            <div class="twin-chips" id="twinSharedArtists"></div>
+          </div>
+        </article>
+
+        <!-- SLIDE 8: 4 SEASONS FULL-HEIGHT WITH COVERS -->
+        <article class="slide theme-seasons" data-theme="theme-seasons" data-index="8">
+          <div>
+            <div class="kicker">
+              <span>09 / 4 СЕЗОНА</span>
+              <span>ХРОНОЛОГИЯ</span>
+            </div>
+            <h2 class="display-lg">КВАРТАЛЫ ТВОЕГО 2026</h2>
+          </div>
+
+          <div class="seasons-grid" id="seasonsGrid"></div>
+        </article>
+
+        <!-- SLIDE 9: SHAREABLE POSTER + HOSTING -->
+        <article class="slide theme-poster-stage" data-theme="theme-poster-stage" data-index="9">
+          <div>
+            <div class="kicker">
+              <span>10 / ФИНАЛЬНЫЙ ПОСТЕР</span>
+              <span>ЭКСПОРТ PNG</span>
+            </div>
+          </div>
+
+          <div class="mini-poster" id="posterPreview">
+            <div class="mini-poster-head">
+              <div style="display:flex;align-items:center;gap:12px;">
+                <div id="posterHeroCover"></div>
+                <div>
+                  <strong style="font-family:var(--font-display);font-size:16px;display:block;">RIZE 2026</strong>
+                  <span style="font-family:var(--font-mono);font-size:10.5px;font-weight:700;" id="posterMin">48 920 МИН</span>
+                </div>
+              </div>
+              <span style="font-family:var(--font-mono);font-size:10px;font-weight:700;background:#E62B2B;color:#F3EFE6;padding:4px 7px;">№1 ТРЕК</span>
+            </div>
+            <div class="mini-poster-cols">
+              <div>
+                <div style="font-family:var(--font-mono);font-size:9px;opacity:0.65;margin-bottom:5px;">ТОП АРТИСТОВ</div>
+                <ol class="mini-poster-list" id="posterArtists"></ol>
+              </div>
+              <div>
+                <div style="font-family:var(--font-mono);font-size:9px;opacity:0.65;margin-bottom:5px;">ТОП ТРЕКОВ</div>
+                <ol class="mini-poster-list" id="posterTracks"></ol>
+              </div>
+            </div>
+            <div class="mini-poster-foot">
+              <span id="posterClub">ВЕЧЕРНЯЯ ВОЛНА</span>
+              <span id="posterTwin">ДВОЙНИК 91%</span>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="hosting-bar">
+              <div style="font-family:var(--font-mono);font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:#A1A1AA;">
+                ПОДКЛЮЧИТЬ СТАТИСТИКУ С ХОСТИНГА
+              </div>
+              <div class="hosting-row">
+                <input class="hosting-input" id="uidInput" type="text" placeholder="uid аккаунта (напр. demo_user)" />
+                <button class="flat-pill" id="loadHostingBtn" style="color:#D7FF3F;border-color:#D7FF3F;">ЗАГРУЗИТЬ</button>
+              </div>
+              <div class="hosting-status" id="hostingStatus">Предпросмотр с обложками. Введите UID для загрузки с /api/stats/wrapped/2026.</div>
+            </div>
+
+            <button class="btn-primary-poster" id="downloadPosterBtn">СКАЧАТЬ ПОСТЕР 1080x1920</button>
+          </div>
+        </article>
+      </section>
+
+      <footer class="bottom-nav">
+        <button class="nav-btn" id="prevBtn">НАЗАД</button>
+        <div class="slide-counter" id="slideCounter">01 / 10</div>
+        <button class="nav-btn" id="nextBtn">ДАЛЕЕ</button>
+      </footer>
+
+      <aside class="hub-drawer" id="hubDrawer">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <strong style="font-family:var(--font-display);font-size:16px;">ИНДЕКС ВЫПУСКА 2026</strong>
+          <button class="flat-pill" id="closeHubBtn">ЗАКРЫТЬ</button>
+        </div>
+        <ul class="hub-list" id="hubList"></ul>
+      </aside>
+    </main>
+  </div>
+
+  <canvas id="exportCanvas" width="1080" height="1920" style="display:none;"></canvas>
+
+  <script>
+    (function () {
+      function hashSeed(text) {
+        const str = String(text || 'rize');
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+
+      function buildCoverSvgDataUri(seedText) {
+        const h = hashSeed(seedText);
+        const palettes = [
+          { bg: '#0E0E10', fg: '#E62B2B', acc: '#F3EFE6' },
+          { bg: '#1436EB', fg: '#D7FF3F', acc: '#F7F6F2' },
+          { bg: '#0B291E', fg: '#FFBE2E', acc: '#F3EFE6' },
+          { bg: '#3D0B18', fg: '#FF4D1C', acc: '#F3DFB8' },
+          { bg: '#1C1B22', fg: '#6DE3A6', acc: '#EAE2D3' },
+          { bg: '#DF2927', fg: '#0E0E10', acc: '#F5EFE4' },
+        ];
+        const pal = palettes[h % palettes.length];
+        const variant = (h >> 4) % 4;
+        let shapes = '';
+
+        if (variant === 0) {
+          shapes = `<circle cx="75" cy="75" r="52" fill="${pal.fg}"/><rect x="18" y="68" width="114" height="14" fill="${pal.bg}"/><circle cx="75" cy="75" r="14" fill="${pal.acc}"/>`;
+        } else if (variant === 1) {
+          shapes = `<polygon points="0,150 150,0 150,150" fill="${pal.fg}"/><circle cx="46" cy="46" r="24" fill="${pal.acc}"/><rect x="82" y="88" width="44" height="44" fill="${pal.bg}"/>`;
+        } else if (variant === 2) {
+          shapes = `<rect x="20" y="20" width="110" height="110" fill="none" stroke="${pal.acc}" stroke-width="6"/><rect x="42" y="42" width="66" height="66" fill="${pal.fg}"/><circle cx="75" cy="75" r="16" fill="${pal.bg}"/>`;
+        } else {
+          shapes = `<circle cx="48" cy="75" r="36" fill="${pal.fg}"/><circle cx="102" cy="75" r="36" fill="${pal.acc}"/><rect x="18" y="122" width="114" height="8" fill="${pal.fg}"/>`;
+        }
+
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150"><rect width="150" height="150" fill="${pal.bg}"/>${shapes}</svg>`;
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      }
+
+      function renderCoverImg(coverUrl, seedTitle, sizePx) {
+        const fallbackUri = buildCoverSvgDataUri(seedTitle);
+        const safeSrc = coverUrl && /^https?:\/\//i.test(String(coverUrl)) ? coverUrl : fallbackUri;
+        return `<img class="cover-img" src="${escapeHtml(safeSrc)}" onerror="this.onerror=null;this.src='${fallbackUri}'" alt="${escapeHtml(seedTitle)}" style="width:${sizePx}px;height:${sizePx}px;" />`;
+      }
+
+      const DEFAULT_WRAPPED = {
+        year: 2026,
+        uid: 'preview',
+        displayName: 'EXIEEEZ',
+        trigger: {
+          unlockAtMs: new Date(2026, 11, 31, 12, 0, 0, 0).getTime(),
+          isUnlocked: true,
+        },
+        summary: {
+          totalMinutes: 48920,
+          totalPlays: 3840,
+          uniqueTracks: 1214,
+          uniqueArtists: 284,
+          streakDays: 41,
+        },
+        topTracks: [
+          { id: 't1', title: 'Midnight Signal', artist: 'Saluki', plays: 184, cover: buildCoverSvgDataUri('Midnight Signal Saluki') },
+          { id: 't2', title: 'Neon Asphalt', artist: 'The Weeknd', plays: 149, cover: buildCoverSvgDataUri('Neon Asphalt Weeknd') },
+          { id: 't3', title: 'Судно (Boris Ryzhy)', artist: 'Molchat Doma', plays: 126, cover: buildCoverSvgDataUri('Sudno Molchat Doma') },
+          { id: 't4', title: 'After Hours Tape', artist: 'Kavinsky', plays: 112, cover: buildCoverSvgDataUri('After Hours Kavinsky') },
+          { id: 't5', title: 'Холодный свет', artist: 'Три дня дождя', plays: 98, cover: buildCoverSvgDataUri('Cold Light TDD') },
+        ],
+        topArtists: [
+          { name: 'Saluki', plays: 462, cover: buildCoverSvgDataUri('Saluki Artist') },
+          { name: 'The Weeknd', plays: 389, cover: buildCoverSvgDataUri('The Weeknd Artist') },
+          { name: 'Molchat Doma', plays: 314, cover: buildCoverSvgDataUri('Molchat Doma Artist') },
+          { name: 'Kavinsky', plays: 256, cover: buildCoverSvgDataUri('Kavinsky Artist') },
+          { name: 'Три дня дождя', plays: 218, cover: buildCoverSvgDataUri('TDD Artist') },
+        ],
+        artistRace: [
+          { monthLabel: 'Янв', standings: [{ name: 'The Weeknd', plays: 44 }, { name: 'Saluki', plays: 38 }, { name: 'Molchat Doma', plays: 29 }, { name: 'Kavinsky', plays: 24 }, { name: 'Три дня дождя', plays: 19 }] },
+          { monthLabel: 'Фев', standings: [{ name: 'The Weeknd', plays: 88 }, { name: 'Saluki', plays: 82 }, { name: 'Molchat Doma', plays: 56 }, { name: 'Kavinsky', plays: 42 }, { name: 'Три дня дождя', plays: 35 }] },
+          { monthLabel: 'Мар', standings: [{ name: 'Saluki', plays: 134 }, { name: 'The Weeknd', plays: 128 }, { name: 'Molchat Doma', plays: 89 }, { name: 'Kavinsky', plays: 68 }, { name: 'Три дня дождя', plays: 52 }] },
+          { monthLabel: 'Апр', standings: [{ name: 'Saluki', plays: 182 }, { name: 'The Weeknd', plays: 166 }, { name: 'Molchat Doma', plays: 118 }, { name: 'Kavinsky', plays: 94 }, { name: 'Три дня дождя', plays: 76 }] },
+          { monthLabel: 'Май', standings: [{ name: 'Saluki', plays: 230 }, { name: 'The Weeknd', plays: 198 }, { name: 'Molchat Doma', plays: 144 }, { name: 'Kavinsky', plays: 118 }, { name: 'Три дня дождя', plays: 94 }] },
+          { monthLabel: 'Июн', standings: [{ name: 'Saluki', plays: 274 }, { name: 'The Weeknd', plays: 232 }, { name: 'Molchat Doma', plays: 175 }, { name: 'Kavinsky', plays: 142 }, { name: 'Три дня дождя', plays: 115 }] },
+          { monthLabel: 'Июл', standings: [{ name: 'Saluki', plays: 318 }, { name: 'The Weeknd', plays: 268 }, { name: 'Molchat Doma', plays: 204 }, { name: 'Kavinsky', plays: 165 }, { name: 'Три дня дождя', plays: 138 }] },
+          { monthLabel: 'Авг', standings: [{ name: 'Saluki', plays: 356 }, { name: 'The Weeknd', plays: 298 }, { name: 'Molchat Doma', plays: 230 }, { name: 'Kavinsky', plays: 188 }, { name: 'Три дня дождя', plays: 159 }] },
+          { monthLabel: 'Сен', standings: [{ name: 'Saluki', plays: 389 }, { name: 'The Weeknd', plays: 324 }, { name: 'Molchat Doma', plays: 254 }, { name: 'Kavinsky', plays: 207 }, { name: 'Три дня дождя', plays: 178 }] },
+          { monthLabel: 'Окт', standings: [{ name: 'Saluki', plays: 416 }, { name: 'The Weeknd', plays: 348 }, { name: 'Molchat Doma', plays: 278 }, { name: 'Kavinsky', plays: 224 }, { name: 'Три дня дождя', plays: 192 }] },
+          { monthLabel: 'Ноя', standings: [{ name: 'Saluki', plays: 441 }, { name: 'The Weeknd', plays: 370 }, { name: 'Molchat Doma', plays: 298 }, { name: 'Kavinsky', plays: 241 }, { name: 'Три дня дождя', plays: 206 }] },
+          { monthLabel: 'Дек', standings: [{ name: 'Saluki', plays: 462 }, { name: 'The Weeknd', plays: 389 }, { name: 'Molchat Doma', plays: 314 }, { name: 'Kavinsky', plays: 256 }, { name: 'Три дня дождя', plays: 218 }] },
+        ],
+        hourlyPlays: [140, 120, 92, 48, 22, 14, 18, 40, 84, 110, 130, 148, 165, 178, 162, 180, 195, 210, 240, 268, 290, 325, 348, 253],
+        peakHour: 22,
+        listeningAge: 25,
+        club: { name: 'Вечерняя волна', role: 'Коллекционер', peakHour: 22 },
+        seasons: [
+          { id: 'winter', name: 'Зима', plays: 910, topArtist: 'Molchat Doma' },
+          { id: 'spring', name: 'Весна', plays: 980, topArtist: 'Saluki' },
+          { id: 'summer', name: 'Лето', plays: 1020, topArtist: 'Kavinsky' },
+          { id: 'autumn', name: 'Осень', plays: 930, topArtist: 'The Weeknd' },
+        ],
+        doppelganger: {
+          displayName: 'kris_night',
+          handle: '@kris_night',
+          matchPercent: 91,
+          sharedArtists: ['Saluki', 'Molchat Doma', 'Kavinsky', 'The Weeknd'],
+          source: 'hosting',
+        },
+        sourceLabel: 'DEMO',
+      };
+
+      const SLIDE_NAMES = [
+        '01 / НОВОГОДНЯЯ ОБЛОЖКА',
+        '02 / ГОД В ЦИФРАХ',
+        '03 / ИНТУИЦИЯ: ТРЕК №1',
+        '04 / МИКСТЕЙП ТОП-5',
+        '05 / ГОНКА АРТИСТОВ',
+        '06 / ВОЗРАСТ ВКУСА',
+        '07 / КЛУБ И 24 ЧАСА',
+        '08 / МУЗЫКАЛЬНЫЙ ДВОЙНИК',
+        '09 / 4 СЕЗОНА ГОДА',
+        '10 / ПОСТЕР И ХОСТИНГ',
+      ];
+
+      let data = JSON.parse(JSON.stringify(DEFAULT_WRAPPED));
+      let currentSlide = 0;
+      let isPaused = false;
+      let simulatedUnlocked = true;
+      let autoTimer = null;
+      let raceTimer = null;
+      let countdownTimer = null;
+
+      const device = document.getElementById('device');
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const progressRail = document.getElementById('progressRail');
+      const slideCounter = document.getElementById('slideCounter');
+      const prevBtn = document.getElementById('prevBtn');
+      const nextBtn = document.getElementById('nextBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+      const triggerToggleBtn = document.getElementById('triggerToggleBtn');
+      const hubBtn = document.getElementById('hubBtn');
+      const closeHubBtn = document.getElementById('closeHubBtn');
+      const hubDrawer = document.getElementById('hubDrawer');
+      const hubList = document.getElementById('hubList');
+
+      function fmtNum(n) {
+        return Number(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function findArtistCover(artistName) {
+        const lower = String(artistName || '').trim().toLowerCase();
+        const found = (data.topArtists || []).find(a => String(a.name || '').trim().toLowerCase() === lower);
+        if (found && found.cover) return found.cover;
+        const foundTrack = (data.topTracks || []).find(t => String(t.artist || '').trim().toLowerCase() === lower);
+        return (foundTrack && foundTrack.cover) || '';
+      }
+
+      function buildProgress() {
+        progressRail.innerHTML = '';
+        for (let i = 0; i < slides.length; i++) {
+          const seg = document.createElement('div');
+          seg.className = 'progress-seg' + (i < currentSlide ? ' done' : i === currentSlide ? ' active' : '');
+          progressRail.appendChild(seg);
+        }
+      }
+
+      function buildHub() {
+        hubList.innerHTML = '';
+        SLIDE_NAMES.forEach((label, idx) => {
+          const li = document.createElement('li');
+          li.className = 'hub-item';
+          li.innerHTML = `<span class="hub-item-title">${label}</span><span class="hub-item-code">-></span>`;
+          li.addEventListener('click', () => {
+            hubDrawer.classList.remove('open');
+            goToSlide(idx);
+          });
+          hubList.appendChild(li);
+        });
+      }
+
+      function renderData() {
+        const userLabel = (data.displayName || 'RIZE USER').toUpperCase();
+        document.getElementById('coverUser').textContent = userLabel;
+        document.getElementById('coverSource').textContent = data.sourceLabel || 'HOSTING';
+        document.getElementById('twinSelfName').textContent = userLabel.slice(0, 12);
+
+        // Slide 0 top-3 strip with covers
+        const strip3 = document.getElementById('coverTopStrip');
+        strip3.innerHTML = (data.topTracks || []).slice(0, 3).map(t => `
+          <div class="cover-mini-card">
+            ${renderCoverImg(t.cover, t.title, 34)}
+            <div style="min-width:0;">
+              <div class="cover-mini-title">${escapeHtml(t.title)}</div>
+              <div class="cover-mini-sub">${escapeHtml(t.artist)}</div>
+            </div>
+          </div>
+        `).join('');
+
+        // Slide 1 numbers
+        const mins = Number(data.summary.totalMinutes || 0);
+        document.getElementById('statMinutes').textContent = fmtNum(mins);
+        document.getElementById('statDaysEquiv').textContent = `${(mins / 1440).toFixed(1)} СУТОК ПОДРЯД`;
+        document.getElementById('statPlays').textContent = fmtNum(data.summary.totalPlays);
+        document.getElementById('statTracks').textContent = fmtNum(data.summary.uniqueTracks);
+        document.getElementById('statArtists').textContent = fmtNum(data.summary.uniqueArtists);
+        document.getElementById('statStreak').textContent = `${data.summary.streakDays} ДН.`;
+
+        // Slide 2 Guess + Mystery Vinyl Sleeve
+        const mysteryLockup = document.getElementById('mysteryLockup');
+        const mysterySleeveBox = document.getElementById('mysterySleeveBox');
+        mysteryLockup.classList.remove('revealed');
+        mysterySleeveBox.innerHTML = '<span style="font-family:var(--font-display);font-size:48px;font-weight:900;">?</span>';
+
+        const guessWrap = document.getElementById('guessOptions');
+        const guessReveal = document.getElementById('guessReveal');
+        guessWrap.innerHTML = '';
+        guessReveal.classList.remove('visible');
+        const top1 = data.topTracks[0] || null;
+        const candidates = data.topTracks.slice(0, 3);
+        const shuffled = [candidates[1], candidates[0], candidates[2]].filter(Boolean);
+        if (shuffled.length === 0) {
+          guessWrap.innerHTML = '<div style="font-family:var(--font-mono);font-size:12px;opacity:0.8;padding:12px 0;">Пока нет прослушанных треков для викторины.</div>';
+        }
+        shuffled.forEach(item => {
+          const btn = document.createElement('button');
+          btn.className = 'guess-option';
+          btn.innerHTML = `
+            ${renderCoverImg(item.cover, item.title, 48)}
+            <div style="min-width:0;">
+              <div class="guess-title">${escapeHtml(item.title)}</div>
+              <div class="guess-artist">${escapeHtml(item.artist)}</div>
+            </div>
+            <span style="font-family:var(--font-mono);font-size:10px;font-weight:700;">ВЫБРАТЬ</span>
+          `;
+          btn.addEventListener('click', () => {
+            Array.from(guessWrap.children).forEach(ch => ch.classList.remove('correct', 'wrong'));
+            const isWin = item.title === top1.title;
+            btn.classList.add(isWin ? 'correct' : 'wrong');
+            mysterySleeveBox.innerHTML = renderCoverImg(top1.cover, top1.title, 152);
+            mysteryLockup.classList.add('revealed');
+            guessReveal.textContent = isWin
+              ? `Точно в цель: «${top1.title}» (${top1.artist}) — ${top1.plays} прослушиваний за год.`
+              : `Лидер года — «${top1.title}» от ${top1.artist} (${top1.plays} включений).`;
+            guessReveal.classList.add('visible');
+          });
+          guessWrap.appendChild(btn);
+        });
+
+        // Slide 3 Top 5 Mixtape with 48px covers
+        const tracksList = document.getElementById('topTracksList');
+        tracksList.innerHTML = '';
+        if (!data.topTracks || data.topTracks.length === 0) {
+          tracksList.innerHTML = '<li style="grid-template-columns:1fr;"><span style="font-family:var(--font-mono);font-size:12px;opacity:0.75;">Пока нет прослушанных треков.</span></li>';
+        }
+        (data.topTracks || []).slice(0, 5).forEach((t, i) => {
+          const li = document.createElement('li');
+          li.innerHTML = `
+            <span class="t-idx">0${i + 1}</span>
+            ${renderCoverImg(t.cover, t.title, 48)}
+            <div style="min-width:0;">
+              <div class="t-name">${escapeHtml(t.title)}</div>
+              <div class="t-sub">${escapeHtml(t.artist)}</div>
+            </div>
+            <span class="t-plays">${t.plays}x</span>
+          `;
+          tracksList.appendChild(li);
+        });
+
+        // Slide 5 Age (real metrics)
+        document.getElementById('listeningAgeVal').textContent = `${data.listeningAge}`;
+        document.getElementById('ageEraTag').textContent = `${data.year || 2026} · ПРОФИЛЬ`;
+        document.getElementById('ageMetricTracks').textContent = fmtNum(data.summary.uniqueTracks);
+        document.getElementById('ageMetricArtists').textContent = fmtNum(data.summary.uniqueArtists);
+        document.getElementById('ageMetricStreak').textContent = `${data.summary.streakDays} ДН`;
+        document.getElementById('ageMetricPlays').textContent = fmtNum(data.summary.totalPlays);
+
+        // Slide 6 Club & Histogram
+        const peakHourNum = typeof data.peakHour === 'number' && data.peakHour >= 0 ? data.peakHour : -1;
+        const peakHr = peakHourNum >= 0 ? `${String(peakHourNum).padStart(2, '0')}:00` : '—';
+        document.getElementById('clubName').textContent = String(data.club?.name || 'Личный эфир').toUpperCase();
+        document.getElementById('clubRole').textContent = String(data.club?.role || 'Слушатель').toUpperCase();
+        document.getElementById('peakHourBadge').textContent = peakHr;
+        document.getElementById('peakHourValue').textContent = peakHr;
+
+        const histo = document.getElementById('hourlyHistogram');
+        histo.innerHTML = '';
+        const hours = Array.isArray(data.hourlyPlays) && data.hourlyPlays.length === 24
+          ? data.hourlyPlays
+          : new Array(24).fill(0);
+        const maxHourVal = Math.max(1, ...hours);
+        hours.forEach((val, h) => {
+          const bar = document.createElement('div');
+          bar.className = 'histo-bar' + (h === peakHourNum && val > 0 ? ' peak' : '');
+          bar.style.height = val > 0 ? `${Math.max(8, Math.round((val / maxHourVal) * 100))}%` : '4%';
+          bar.title = `${String(h).padStart(2, '0')}:00 — ${val}`;
+          histo.appendChild(bar);
+        });
+
+        // Slide 7 Doppelganger (real only — never fake)
+        const twin = data.doppelganger;
+        const chipsWrap = document.getElementById('twinSharedArtists');
+        chipsWrap.innerHTML = '';
+        if (twin && twin.matchPercent) {
+          document.getElementById('twinSourceBadge').textContent =
+            twin.source === 'hosting' ? 'РЕАЛЬНЫЙ ПРОФИЛЬ ХОСТИНГА' : 'РЕАЛЬНЫЙ ПРОФИЛЬ RIZE';
+          document.getElementById('twinName').textContent = twin.displayName || twin.handle || '@rize';
+          document.getElementById('twinHandle').textContent = twin.handle || '@rize';
+          document.getElementById('twinPct').textContent = `${twin.matchPercent}%`;
+          document.getElementById('twinCircleMatch').textContent = `${twin.matchPercent}%`;
+          (twin.sharedArtists || []).forEach(name => {
+            const sp = document.createElement('span');
+            sp.className = 'twin-chip';
+            sp.textContent = name;
+            chipsWrap.appendChild(sp);
+          });
+        } else {
+          document.getElementById('twinSourceBadge').textContent = 'ПОИСК ПО ОТКРЫТЫМ ПРОФИЛЯМ';
+          document.getElementById('twinName').textContent = 'Пока не найден';
+          document.getElementById('twinHandle').textContent = 'Нет совпадений среди публичных профилей';
+          document.getElementById('twinPct').textContent = '—';
+          document.getElementById('twinCircleMatch').textContent = '—';
+          const sp = document.createElement('span');
+          sp.className = 'twin-chip';
+          sp.textContent = 'Включи публичную статистику в профиле';
+          chipsWrap.appendChild(sp);
+        }
+
+        // Slide 8 4 Seasons with covers (real only)
+        const seasonIcons = {
+          winter: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1V15M1 8H15M3 3L13 13M13 3L3 13" stroke="currentColor" stroke-width="1.6"/></svg>',
+          spring: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>',
+          summer: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="3.5" fill="currentColor"/><path d="M8 1V3M8 13V15M1 8H3M13 8H15" stroke="currentColor" stroke-width="1.6"/></svg>',
+          autumn: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="3" y="3" width="10" height="10" stroke="currentColor" stroke-width="1.6" transform="rotate(45 8 8)"/></svg>',
+        };
+        const seasonsGrid = document.getElementById('seasonsGrid');
+        seasonsGrid.innerHTML = '';
+        (Array.isArray(data.seasons) ? data.seasons : []).forEach(s => {
+          const card = document.createElement('div');
+          card.className = `season-block season-${s.id}`;
+          const artCover = s.plays > 0 ? findArtistCover(s.topArtist) : '';
+          card.innerHTML = `
+            <div class="season-top">
+              <span>${escapeHtml(s.name)}</span>
+              ${seasonIcons[s.id] || ''}
+            </div>
+            <div class="season-bottom">
+              ${s.plays > 0 ? renderCoverImg(artCover, s.topArtist, 48) : ''}
+              <div>
+                <div class="season-artist">${escapeHtml(s.topArtist)}</div>
+                <div class="season-plays">${fmtNum(s.plays)} ПОВТОРОВ</div>
+              </div>
+            </div>
+          `;
+          seasonsGrid.appendChild(card);
+        });
+
+        // Slide 9 Final Poster with #1 Cover
+        const heroTrack = (data.topTracks && data.topTracks[0]) || { title: 'RIZE', cover: '' };
+        document.getElementById('posterHeroCover').innerHTML = renderCoverImg(heroTrack.cover, heroTrack.title, 68);
+        document.getElementById('posterMin').textContent = `${fmtNum(data.summary.totalMinutes)} МИН`;
+        document.getElementById('posterClub').textContent = String(data.club?.name || 'ЛИЧНЫЙ ЭФИР').toUpperCase();
+        document.getElementById('posterTwin').textContent = twin && twin.matchPercent ? `ДВОЙНИК ${twin.matchPercent}%` : 'RIZE 2026';
+        document.getElementById('posterArtists').innerHTML = (data.topArtists || [])
+          .slice(0, 5)
+          .map((a, i) => `<li>${i + 1}. ${escapeHtml(a.name)}</li>`)
+          .join('');
+        document.getElementById('posterTracks').innerHTML = (data.topTracks || [])
+          .slice(0, 5)
+          .map((t, i) => `<li>${i + 1}. ${escapeHtml(t.title)}</li>`)
+          .join('');
+      }
+
+      function playArtistRace() {
+        clearInterval(raceTimer);
+        const frames = Array.isArray(data.artistRace) ? data.artistRace : [];
+        const container = document.getElementById('raceBars');
+        const monthEl = document.getElementById('raceMonthLabel');
+        const leaderEl = document.getElementById('raceLeaderName');
+        if (frames.length === 0) {
+          monthEl.textContent = 'НЕТ ДАННЫХ';
+          leaderEl.textContent = '—';
+          container.innerHTML = '<div style="font-family:var(--font-mono);font-size:12px;opacity:0.75;padding:24px 0;">Помесячная история начнёт собираться с первых прослушиваний в этой версии.</div>';
+          return;
+        }
+        let step = 0;
+
+        function drawFrame(frame) {
+          monthEl.textContent = frame.monthLabel.toUpperCase();
+          const standings = frame.standings || [];
+          if (standings[0]) leaderEl.textContent = standings[0].name.toUpperCase();
+          const maxVal = Math.max(1, ...standings.map(s => s.plays));
+          container.innerHTML = standings
+            .map(item => {
+              const pct = Math.max(8, Math.round((item.plays / maxVal) * 100));
+              const artCover = findArtistCover(item.name);
+              return `
+                <div class="race-item">
+                  ${renderCoverImg(artCover, item.name, 38)}
+                  <div class="race-col">
+                    <div class="race-meta">
+                      <span>${escapeHtml(item.name)}</span>
+                      <span class="race-count">${item.plays}</span>
+                    </div>
+                    <div class="race-track">
+                      <div class="race-fill" style="width:${pct}%"></div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        }
+
+        drawFrame(frames[0]);
+        raceTimer = setInterval(() => {
+          step++;
+          if (step >= frames.length) {
+            clearInterval(raceTimer);
+            return;
+          }
+          drawFrame(frames[step]);
+        }, 420);
+      }
+
+      function updateTriggerMode() {
+        const countdownBox = document.getElementById('countdownBox');
+        const badge = document.getElementById('triggerDateBadge');
+        const statusLabel = document.getElementById('triggerStatusLabel');
+        const copy = document.getElementById('coverCopy');
+        const btn = document.getElementById('startStoryBtn');
+
+        if (simulatedUnlocked) {
+          triggerToggleBtn.textContent = '31 ДЕК 12:00';
+          badge.textContent = '31.12 · 12:00';
+          statusLabel.textContent = 'ОТКРЫТО ПЕРЕД НОВОГОДНЕЙ НОЧЬЮ';
+          copy.textContent = 'Итоги года активируются автоматически 31 декабря в 12:00 — ровно к началу новогоднего дня.';
+          countdownBox.style.display = 'none';
+          btn.querySelector('span').textContent = 'ОТКРЫТЬ ВЫПУСК 2026';
+          clearInterval(countdownTimer);
+        } else {
+          triggerToggleBtn.textContent = 'ДО 31 ДЕК';
+          badge.textContent = 'СКОРО ОТКРЫТИЕ';
+          statusLabel.textContent = 'ЗАПУСК 31 ДЕКАБРЯ В 12:00';
+          copy.textContent = 'До полудня 31 декабря система собирает последние прослушивания года и держит выпуск заблокированным.';
+          countdownBox.style.display = 'flex';
+          btn.querySelector('span').textContent = 'ПРЕДПРОСМОТР (АДМИН)';
+          tickCountdown();
+          clearInterval(countdownTimer);
+          countdownTimer = setInterval(tickCountdown, 1000);
+        }
+      }
+
+      function tickCountdown() {
+        const target = new Date(2026, 11, 31, 12, 0, 0, 0).getTime();
+        const diff = Math.max(0, target - Date.now());
+        const d = Math.floor(diff / 86400000);
+        const h = Math.floor((diff % 86400000) / 3600000);
+        const m = Math.floor((diff % 3600000) / 60000);
+        const s = Math.floor((diff % 60000) / 1000);
+        document.getElementById('cdDays').textContent = String(d).padStart(2, '0');
+        document.getElementById('cdHours').textContent = String(h).padStart(2, '0');
+        document.getElementById('cdMins').textContent = String(m).padStart(2, '0');
+        document.getElementById('cdSecs').textContent = String(s).padStart(2, '0');
+      }
+
+      function goToSlide(index) {
+        currentSlide = Math.max(0, Math.min(slides.length - 1, index));
+        slides.forEach((s, i) => s.classList.toggle('active', i === currentSlide));
+        const themeClass = slides[currentSlide].dataset.theme;
+        device.className = `poster-device ${themeClass}` + (isPaused ? ' paused' : '');
+        slideCounter.textContent = `${String(currentSlide + 1).padStart(2, '0')} / ${slides.length}`;
+        prevBtn.disabled = currentSlide === 0;
+        nextBtn.disabled = currentSlide === slides.length - 1;
+        buildProgress();
+
+        if (currentSlide === 4) {
+          playArtistRace();
+        } else {
+          clearInterval(raceTimer);
+        }
+        scheduleAutoAdvance();
+      }
+
+      function scheduleAutoAdvance() {
+        clearTimeout(autoTimer);
+        if (isPaused || currentSlide >= slides.length - 1) return;
+        autoTimer = setTimeout(() => goToSlide(currentSlide + 1), 9000);
+      }
+
+      async function loadFromHosting() {
+        const uid = document.getElementById('uidInput').value.trim();
+        const statusEl = document.getElementById('hostingStatus');
+        if (!uid) {
+          statusEl.textContent = 'Введите UID пользователя (например: demo_user).';
+          return;
+        }
+        statusEl.textContent = `Запрос /api/stats/wrapped/2026?uid=${uid} ...`;
+        try {
+          const origin = window.location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:17217';
+          const res = await fetch(`${origin}/api/stats/wrapped/2026?uid=${encodeURIComponent(uid)}`);
+          const payload = await res.json();
+          if (!res.ok || !payload.wrapped) {
+            throw new Error(payload.error || `HTTP ${res.status}`);
+          }
+          const w = payload.wrapped;
+          data = {
+            ...DEFAULT_WRAPPED,
+            ...w,
+            summary: { ...DEFAULT_WRAPPED.summary, ...(w.summary || {}) },
+            topTracks: (w.topTracks && w.topTracks.length) ? w.topTracks : DEFAULT_WRAPPED.topTracks,
+            topArtists: (w.topArtists && w.topArtists.length) ? w.topArtists : DEFAULT_WRAPPED.topArtists,
+            artistRace: (w.artistRace && w.artistRace.length) ? w.artistRace : DEFAULT_WRAPPED.artistRace,
+            hourlyPlays: (w.hourlyPlays && w.hourlyPlays.some(x => x > 0)) ? w.hourlyPlays : DEFAULT_WRAPPED.hourlyPlays,
+            seasons: (w.seasons && w.seasons.length) ? w.seasons : DEFAULT_WRAPPED.seasons,
+            doppelganger: w.doppelganger || DEFAULT_WRAPPED.doppelganger,
+            sourceLabel: 'HOSTING',
+          };
+          renderData();
+          statusEl.textContent = `Загружено с хостинга (${uid}): ${data.summary.totalPlays} прослушиваний, двойник ${data.doppelganger.matchPercent}%.`;
+        } catch (err) {
+          statusEl.textContent = `Не удалось подключиться к хостингу (${err.message}). Оставлен предпросмотр.`;
+        }
+      }
+
+      function downloadSwissPoster() {
+        const canvas = document.getElementById('exportCanvas');
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#F3EFE6';
+        ctx.fillRect(0, 0, 1080, 1920);
+        ctx.fillStyle = '#E62B2B';
+        ctx.fillRect(0, 0, 44, 1920);
+
+        ctx.fillStyle = '#0E0E10';
+        ctx.font = 'bold 28px monospace';
+        ctx.fillText('RIZE // ИЗДАНИЕ ИТОГОВ ГОДА', 96, 120);
+        ctx.font = '900 108px sans-serif';
+        ctx.fillText('RIZE 2026', 96, 250);
+        ctx.fillRect(96, 290, 888, 6);
+
+        // Draw #1 Track cover block onto poster
+        const top1 = data.topTracks[0] || DEFAULT_WRAPPED.topTracks[0];
+        const coverImg = new Image();
+        coverImg.crossOrigin = 'anonymous';
+        coverImg.onload = () => {
+          ctx.drawImage(coverImg, 784, 340, 200, 200);
+          finalizeCanvas();
+        };
+        coverImg.onerror = finalizeCanvas;
+        coverImg.src = top1.cover || buildCoverSvgDataUri(top1.title);
+
+        function finalizeCanvas() {
+          ctx.fillStyle = '#0E0E10';
+          ctx.font = 'bold 30px monospace';
+          ctx.fillText('ВСЕГО ВРЕМЕНИ В ЗВУКЕ', 96, 370);
+          ctx.font = '900 106px sans-serif';
+          ctx.fillText(`${fmtNum(data.summary.totalMinutes)} МИН`, 96, 490);
+          ctx.fillRect(96, 565, 888, 3);
+
+          ctx.font = 'bold 32px monospace';
+          ctx.fillText('ТОП-5 АРТИСТОВ', 96, 635);
+          ctx.fillText('ТОП-5 ТРЕКОВ', 560, 635);
+
+          ctx.font = 'bold 34px sans-serif';
+          data.topArtists.slice(0, 5).forEach((a, i) => {
+            ctx.fillText(`${i + 1}. ${a.name.slice(0, 18)}`, 96, 715 + i * 74);
+          });
+          data.topTracks.slice(0, 5).forEach((t, i) => {
+            ctx.fillText(`${i + 1}. ${t.title.slice(0, 18)}`, 560, 715 + i * 74);
+          });
+
+          ctx.fillStyle = '#0E0E10';
+          ctx.fillRect(96, 1220, 888, 520);
+          ctx.fillStyle = '#D7FF3F';
+          ctx.font = 'bold 30px monospace';
+          ctx.fillText('МУЗЫКАЛЬНЫЙ ДВОЙНИК И КЛУБ', 144, 1300);
+
+          ctx.fillStyle = '#F3EFE6';
+          ctx.font = '900 66px sans-serif';
+          const twin = data.doppelganger || DEFAULT_WRAPPED.doppelganger;
+          ctx.fillText(`${twin.handle || twin.displayName} (${twin.matchPercent}%)`, 144, 1410);
+          ctx.font = 'bold 42px sans-serif';
+          ctx.fillText(`КЛУБ: ${(data.club?.name || 'ВЕЧЕРНЯЯ ВОЛНА').toUpperCase()}`, 144, 1510);
+          ctx.fillText(`ВОЗРАСТ ВКУСА: ${data.listeningAge} ЛЕТ`, 144, 1590);
+
+          ctx.fillStyle = '#E62B2B';
+          ctx.font = 'bold 28px monospace';
+          ctx.fillText('31 ДЕКАБРЯ 12:00 // RIZE.MUSIC', 144, 1685);
+
+          const dataUrl = canvas.toDataURL('image/png');
+          if (window.RizeWrappedBridge && typeof window.RizeWrappedBridge.sharePoster === 'function') {
+            window.RizeWrappedBridge.sharePoster(dataUrl);
+            return;
+          }
+          const link = document.createElement('a');
+          link.download = `rize-wrapped-${data.year || 2026}.png`;
+          link.href = dataUrl;
+          link.click();
+        }
+      }
+
+      window.applyRizeWrappedData = function (wrappedObj, sourceLabel) {
+        if (!wrappedObj || typeof wrappedObj !== 'object') return;
+        const w = wrappedObj;
+        const nextTracks = Array.isArray(w.topTracks)
+          ? w.topTracks.map(t => ({ ...t, cover: t.cover || buildCoverSvgDataUri(t.title || t.artist || 'track') }))
+          : [];
+        const nextArtists = Array.isArray(w.topArtists)
+          ? w.topArtists.map(a => ({ ...a, cover: a.cover || buildCoverSvgDataUri(a.name || 'artist') }))
+          : [];
+
+        data = {
+          ...w,
+          summary: {
+            totalMinutes: 0,
+            totalPlays: 0,
+            uniqueTracks: 0,
+            uniqueArtists: 0,
+            streakDays: 0,
+            ...(w.summary || {}),
+          },
+          topTracks: nextTracks,
+          topArtists: nextArtists,
+          artistRace: Array.isArray(w.artistRace) ? w.artistRace : [],
+          hourlyPlays: Array.isArray(w.hourlyPlays) && w.hourlyPlays.length === 24 ? w.hourlyPlays : new Array(24).fill(0),
+          seasons: Array.isArray(w.seasons) ? w.seasons : [],
+          doppelganger: w.doppelganger || null,
+          sourceLabel: sourceLabel || w.sourceLabel || 'REAL',
+        };
+        renderData();
+        if (currentSlide === 4) playArtistRace();
+      };
+
+      if (window.RizeWrappedBridge) {
+        if (triggerToggleBtn) triggerToggleBtn.style.display = 'none';
+        const hostingBar = document.querySelector('.hosting-bar');
+        if (hostingBar) hostingBar.style.display = 'none';
+        const topBar = document.querySelector('.top-bar');
+        if (topBar) topBar.style.paddingRight = '46px';
+      }
+
+      prevBtn.addEventListener('click', () => goToSlide(currentSlide - 1));
+      nextBtn.addEventListener('click', () => goToSlide(currentSlide + 1));
+      document.getElementById('startStoryBtn').addEventListener('click', () => goToSlide(1));
+      document.getElementById('raceReplayBtn').addEventListener('click', playArtistRace);
+      document.getElementById('loadHostingBtn').addEventListener('click', loadFromHosting);
+      document.getElementById('downloadPosterBtn').addEventListener('click', downloadSwissPoster);
+
+      pauseBtn.addEventListener('click', () => {
+        isPaused = !isPaused;
+        pauseBtn.textContent = isPaused ? 'ПУСК' : 'ПАУЗА';
+        device.classList.toggle('paused', isPaused);
+        if (isPaused) clearTimeout(autoTimer);
+        else scheduleAutoAdvance();
+      });
+
+      triggerToggleBtn.addEventListener('click', () => {
+        simulatedUnlocked = !simulatedUnlocked;
+        updateTriggerMode();
+      });
+
+      hubBtn.addEventListener('click', () => hubDrawer.classList.add('open'));
+      closeHubBtn.addEventListener('click', () => hubDrawer.classList.remove('open'));
+
+      document.addEventListener('keydown', e => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (e.key === 'ArrowRight' || e.key === ' ') goToSlide(currentSlide + 1);
+        else if (e.key === 'ArrowLeft') goToSlide(currentSlide - 1);
+      });
+
+      buildHub();
+      renderData();
+      updateTriggerMode();
+      goToSlide(0);
+    })();
+  </script>
+</body>
+</html>

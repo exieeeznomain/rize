@@ -20,21 +20,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.FormatSize
-import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CropFree
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,15 +50,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.votify.mobile.R
+import app.votify.mobile.ui.components.LocalLiquidGlass
+import app.votify.mobile.ui.components.rememberGlassSpec
+import app.votify.mobile.ui.components.rememberVotifyHaptic
+import app.votify.mobile.ui.components.votifyGlass
 import app.votify.mobile.ui.theme.VotifyColors
 
-/** «Интерфейс»: режим темы, тема, вкладки, акцент под обложку, прозрачность, текст. */
+/**
+ * Redesigned «Внешний вид» (Appearance) screen matching Screenshot 1.
+ * Mode cards (System / Dark / Light), AMOLED toggle, Tab Style selector, and Transparency sliders.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InterfaceSettingsScreen(
@@ -59,394 +75,527 @@ fun InterfaceSettingsScreen(
     onBack: () -> Unit,
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
-    var showThemeModal by remember { mutableStateOf(false) }
+    val haptic = rememberVotifyHaptic()
 
-    if (showThemeModal) {
-        ThemeModeBottomSheet(
-            currentTheme = prefs.themeName,
-            accentFromArt = prefs.accentFromArt,
-            onThemeSelect = { name ->
-                viewModel.updatePrefs { it.copy(themeName = name, themeMode = "dark") }
-            },
-            onAccentFromArtToggle = { enabled ->
-                viewModel.updatePrefs { it.copy(accentFromArt = enabled) }
-            },
-            onDismiss = { showThemeModal = false },
-        )
-    }
+    val glassTypeOptions = listOf(
+        "balance" to "Баланс",
+        "frosted" to "Матовое",
+        "vivid" to "Яркое",
+        "clear" to "Чистое",
+    )
+    val currentGlassLabel = glassTypeOptions.firstOrNull { it.first == prefs.glassType }?.second ?: "Баланс"
 
-    SettingsScaffold(stringResource(R.string.settings_interface), contentPadding, onBack) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    SettingsScaffold(title = "Внешний вид", contentPadding = contentPadding, onBack = onBack) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+        ) {
+            Spacer(Modifier.height(8.dp))
 
-            SettingsSectionLabel(stringResource(R.string.settings_theme))
-            SettingsCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showThemeModal = true }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Тема",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = themeDisplayName(prefs.themeName),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VotifyColors.TextSecondary,
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(width = 38.dp, height = 22.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(themeColor(prefs.themeName))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(11.dp)),
-                    )
-
-                    Spacer(Modifier.width(10.dp))
-
-                    Icon(
-                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = VotifyColors.TextSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
-            SettingsSectionLabel(stringResource(R.string.settings_navigation))
-            SettingsCard {
-                SettingsToggleRow(
-                    title = stringResource(R.string.island_style),
-                    subtitle = stringResource(R.string.island_sub),
-                    checked = prefs.navBarIsland,
-                    onChange = { v -> viewModel.updatePrefs { it.copy(navBarIsland = v) } },
-                )
-                SettingsDivider()
-                SettingsSliderRow(
-                    title = stringResource(R.string.dock_height),
-                    value = prefs.navBarHeight.toFloat(),
-                    range = 48f..80f,
-                    unit = " dp",
-                    onValueChange = { v -> viewModel.updatePrefs { it.copy(navBarHeight = v.toInt()) } },
-                )
-            }
-
-            SettingsSectionLabel(stringResource(R.string.settings_accent))
-            SettingsCard {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_accent_art),
-                    subtitle = stringResource(R.string.settings_accent_art_sub),
-                    checked = prefs.accentFromArt,
-                    onChange = { v -> viewModel.updatePrefs { it.copy(accentFromArt = v) } },
-                )
-            }
-
-            // Блок «Цвета интерфейса» убран по просьбе: он был источником кринжовой
-            // смены акцента и ломал вид интерфейса. Тема берётся из списка «Тема» выше,
-            // а акцент под обложку остаётся тумблером выше.
-
-            SettingsSectionLabel(stringResource(R.string.settings_transparency))
-            SettingsCard {
-                SettingsToggleRow(
-                    title = "Liquid Glass",
-                    subtitle = stringResource(R.string.glass_sub),
-                    checked = prefs.glassEnabled,
-                    onChange = { v -> viewModel.updatePrefs { it.copy(glassEnabled = v) } },
-                )
-                SettingsDivider()
-                SettingsSliderRow(
-                    title = stringResource(R.string.settings_transparency),
-                    value = prefs.glassAlpha.toFloat(),
-                    range = 0f..100f,
-                    unit = "%",
-                    onValueChange = { v -> viewModel.updatePrefs { it.copy(glassAlpha = v.toInt()) } },
-                )
-                SettingsDivider()
-                SettingsSliderRow(
-                    title = stringResource(R.string.settings_effect_blur),
-                    value = prefs.glassBlur.toFloat(),
-                    range = 0f..60f,
-                    unit = " dp",
-                    onValueChange = { v -> viewModel.updatePrefs { it.copy(glassBlur = v.toInt()) } },
-                )
-            }
-
-            SettingsSectionLabel(stringResource(R.string.settings_text))
-            SettingsCard {
-                SettingsValueRow(
-                    title = stringResource(R.string.settings_font),
-                    subtitle = null,
-                    value = fontFamilyLabel(prefs.fontFamily),
-                    trailing = Icons.Outlined.TextFields,
-                    options = listOf(
-                        "system" to stringResource(R.string.settings_font_system),
-                        "serif" to stringResource(R.string.settings_font_serif),
-                        "mono" to stringResource(R.string.settings_font_mono),
-                        "rounded" to stringResource(R.string.settings_font_rounded),
-                    ),
-                    onPick = { v -> viewModel.updatePrefs { it.copy(fontFamily = v) } },
-                )
-                SettingsDivider()
-                SettingsValueRow(
-                    title = stringResource(R.string.settings_font_size),
-                    subtitle = null,
-                    value = fontScaleLabel(prefs.fontScale),
-                    trailing = Icons.Outlined.FormatSize,
-                    options = listOf(
-                        "small" to stringResource(R.string.settings_font_small),
-                        "normal" to stringResource(R.string.settings_font_normal),
-                        "large" to stringResource(R.string.settings_font_large),
-                    ),
-                    onPick = { v -> viewModel.updatePrefs { it.copy(fontScale = v) } },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun themeModeLabel(v: String): String = stringResource(
-    when (v) {
-        "light" -> R.string.settings_theme_mode_light
-        "system" -> R.string.settings_theme_mode_system
-        else -> R.string.settings_theme_mode_dark
-    },
-)
-
-@Composable
-private fun themeNameLabel(v: String): String = stringResource(
-    when (v) {
-        "graphite" -> R.string.settings_theme_graphite
-        "violet" -> R.string.settings_theme_violet
-        "azure" -> R.string.settings_theme_azure
-        "emerald" -> R.string.settings_theme_emerald
-        "amber" -> R.string.settings_theme_amber
-        "rose" -> R.string.settings_theme_rose
-        "workshop" -> R.string.settings_theme_workshop
-        else -> R.string.settings_theme_neutral
-    },
-)
-
-@Composable
-private fun fontFamilyLabel(v: String): String = stringResource(
-    when (v) {
-        "serif" -> R.string.settings_font_serif
-        "mono" -> R.string.settings_font_mono
-        "rounded" -> R.string.settings_font_rounded
-        else -> R.string.settings_font_system
-    },
-)
-
-@Composable
-private fun fontScaleLabel(v: String): String = stringResource(
-    when (v) {
-        "small" -> R.string.settings_font_small
-        "large" -> R.string.settings_font_large
-        else -> R.string.settings_font_normal
-    },
-)
-
-private data class ThemeOption(
-    val key: String,
-    val title: String,
-    val color: Color,
-)
-
-private val THEME_OPTIONS = listOf(
-    ThemeOption("neutral", "Neutral", Color(0xFFE5E7EB)),
-    ThemeOption("amoled", "AMOLED", Color(0xFF000000)),
-    ThemeOption("sky", "Sky", Color(0xFF3B82F6)),
-    ThemeOption("mint", "Mint", Color(0xFF10B981)),
-    ThemeOption("violet", "Violet", Color(0xFF8B5CF6)),
-    ThemeOption("blossom", "Blossom", Color(0xFFF43F5E)),
-    ThemeOption("sand", "Sand", Color(0xFFF5A623)),
-    ThemeOption("aqua", "Aqua", Color(0xFF06B6D4)),
-)
-
-private fun themeDisplayName(key: String): String = when (key.lowercase()) {
-    "amoled", "graphite" -> "AMOLED"
-    "sky", "azure" -> "Sky"
-    "mint", "emerald" -> "Mint"
-    "violet" -> "Violet"
-    "blossom", "rose" -> "Blossom"
-    "sand", "amber" -> "Sand"
-    "aqua" -> "Aqua"
-    "workshop" -> "Workshop"
-    else -> "Neutral"
-}
-
-private fun themeColor(key: String): Color = when (key.lowercase()) {
-    "amoled", "graphite" -> Color(0xFF000000)
-    "sky", "azure" -> Color(0xFF3B82F6)
-    "mint", "emerald" -> Color(0xFF10B981)
-    "violet" -> Color(0xFF8B5CF6)
-    "blossom", "rose" -> Color(0xFFF43F5E)
-    "sand", "amber" -> Color(0xFFF5A623)
-    "aqua" -> Color(0xFF06B6D4)
-    "workshop" -> Color(0xFFF5A623)
-    else -> Color(0xFFE5E7EB)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ThemeModeBottomSheet(
-    currentTheme: String,
-    accentFromArt: Boolean,
-    onThemeSelect: (String) -> Unit,
-    onAccentFromArtToggle: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xFF141416),
-        scrimColor = Color.Black.copy(alpha = 0.65f),
-        dragHandle = {
-            Box(
-                Modifier
-                    .padding(top = 10.dp, bottom = 12.dp)
-                    .size(width = 38.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f)),
-            )
-        },
-    ) {
+        // 1. РЕЖИМ ТЕМЫ
+        AppearanceSectionLabel(title = "Режим темы")
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "Режим темы",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+            ThemeModeCard(
+                icon = Icons.Outlined.Settings,
+                title = "Системная",
+                subtitle = "Следовать настройкам системы",
+                selected = prefs.themeMode == "system",
+                onClick = {
+                    haptic()
+                    viewModel.updatePrefs { it.copy(themeMode = "system") }
+                },
             )
+            ThemeModeCard(
+                icon = Icons.Outlined.DarkMode,
+                title = "Тёмная",
+                subtitle = "Тёмная тема интерфейса",
+                selected = prefs.themeMode == "dark",
+                onClick = {
+                    haptic()
+                    viewModel.updatePrefs { it.copy(themeMode = "dark") }
+                },
+            )
+            ThemeModeCard(
+                icon = Icons.Outlined.LightMode,
+                title = "Светлая",
+                subtitle = "Светлая тема интерфейса (чистый белый)",
+                selected = prefs.themeMode == "light",
+                onClick = {
+                    haptic()
+                    viewModel.updatePrefs { it.copy(themeMode = "light") }
+                },
+            )
+        }
 
-            Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
 
-            // Dynamic accent toggle row
+        // 2. ТЕМА (AMOLED)
+        AppearanceSectionLabel(title = "Тема")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = VotifyColors.SurfaceContainer,
+            tonalElevation = 0.dp,
+        ) {
+            val isAmoled = prefs.themeMode == "dark" && (
+                prefs.themeName.equals("amoled", ignoreCase = true) ||
+                    prefs.themeName.equals("trueblack", ignoreCase = true) ||
+                    prefs.themeName.equals("oled", ignoreCase = true)
+                )
+            var localAmoled by remember(isAmoled) { mutableStateOf(isAmoled) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF1C1C1F))
-                    .clickable { onAccentFromArtToggle(!accentFromArt) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .clickable {
+                        haptic()
+                        val nextChecked = !localAmoled
+                        localAmoled = nextChecked
+                        val next = if (nextChecked) "amoled" else "neutral"
+                        viewModel.updatePrefs { it.copy(themeMode = "dark", themeName = next) }
+                    }
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "Под обложку трека",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "AMOLED",
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
-                        color = Color.White,
+                        color = VotifyColors.TextPrimary,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Динамический цвет элементов плеера",
+                        text = if (localAmoled) "Истинный глубокий чёрный (#000000)" else "Тёмно-графитовый фон",
                         style = MaterialTheme.typography.bodySmall,
-                        color = VotifyColors.TextSecondary,
+                        color = VotifyColors.TextMuted,
                     )
                 }
                 Switch(
-                    checked = accentFromArt,
-                    onCheckedChange = onAccentFromArtToggle,
+                    checked = localAmoled,
+                    onCheckedChange = { checked ->
+                        haptic()
+                        localAmoled = checked
+                        val next = if (checked) "amoled" else "neutral"
+                        viewModel.updatePrefs { it.copy(themeMode = "dark", themeName = next) }
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = Color(0xFF3B82F6),
-                        uncheckedThumbColor = Color(0xFF9E9E9E),
-                        uncheckedTrackColor = Color(0xFF2C2C2E),
+                        checkedTrackColor = Color(0xFF4A4A50),
+                        uncheckedThumbColor = Color(0xFFB0B0B6),
+                        uncheckedTrackColor = Color(0xFF26262A),
+                        uncheckedBorderColor = Color.Transparent,
                     ),
                 )
             }
+        }
 
-            Spacer(Modifier.height(18.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-            Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(20.dp))
 
-            Text(
-                text = "Цветовые темы",
-                style = MaterialTheme.typography.labelMedium,
-                color = VotifyColors.TextMuted,
-            )
-
-            Spacer(Modifier.height(8.dp))
-
+        // 3. ПРОЗРАЧНОСТЬ И СТЕКЛО
+        AppearanceSectionLabel(title = "Прозрачность и размытие")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = VotifyColors.SurfaceContainer,
+            tonalElevation = 0.dp,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF1C1C1F)),
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
-                THEME_OPTIONS.forEachIndexed { index, opt ->
-                    val isSelected = currentTheme.equals(opt.key, ignoreCase = true) ||
-                            (opt.key == "amoled" && currentTheme.equals("graphite", ignoreCase = true)) ||
-                            (opt.key == "sky" && currentTheme.equals("azure", ignoreCase = true)) ||
-                            (opt.key == "mint" && currentTheme.equals("emerald", ignoreCase = true)) ||
-                            (opt.key == "blossom" && currentTheme.equals("rose", ignoreCase = true)) ||
-                            (opt.key == "sand" && currentTheme.equals("amber", ignoreCase = true))
+                // Row 1: Прозрачность Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Liquid Glass",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (prefs.glassEnabled) "Включено (${prefs.glassAlpha}%)" else "Выключено (плотные панели и поверхности)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    var localGlass by remember(prefs.glassEnabled) { mutableStateOf(prefs.glassEnabled) }
+                    Switch(
+                        checked = localGlass,
+                        onCheckedChange = { checked ->
+                            haptic()
+                            localGlass = checked
+                            viewModel.updatePrefs { it.copy(glassEnabled = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF4A4A50),
+                            uncheckedThumbColor = Color(0xFFB0B0B6),
+                            uncheckedTrackColor = Color(0xFF26262A),
+                            uncheckedBorderColor = Color.Transparent,
+                        ),
+                    )
+                }
 
+                if (prefs.glassEnabled) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                    )
+
+                    // Row 2: Тип стекла
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                onThemeSelect(opt.key)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                haptic()
+                                val curIdx = glassTypeOptions.indexOfFirst { it.first == prefs.glassType }
+                                val nextIdx = (if (curIdx >= 0) curIdx + 1 else 0) % glassTypeOptions.size
+                                viewModel.updatePrefs { it.copy(glassType = glassTypeOptions[nextIdx].first) }
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(opt.color)
-                                .border(
-                                    width = if (opt.key == "amoled") 1.dp else 0.5.dp,
-                                    color = Color.White.copy(alpha = 0.25f),
-                                    shape = CircleShape,
-                                ),
-                        )
-
-                        Spacer(Modifier.width(14.dp))
-
-                        Text(
-                            text = opt.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f),
-                        )
-
-                        if (isSelected) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Тип стекла",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = currentGlassLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
 
-                    if (index < THEME_OPTIONS.size - 1) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = Color.White.copy(alpha = 0.05f),
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                    )
+
+                    // Row 3: Уровень прозрачности
+                    var draftAlpha by remember(prefs.glassAlpha) { mutableFloatStateOf(prefs.glassAlpha.coerceIn(0, 100).toFloat()) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Уровень прозрачности",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${draftAlpha.toInt()}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Slider(
+                        value = draftAlpha,
+                        onValueChange = { draftAlpha = it },
+                        onValueChangeFinished = {
+                            val v = draftAlpha.toInt()
+                            viewModel.updatePrefs { it.copy(glassAlpha = v) }
+                        },
+                        valueRange = 0f..100f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.onSurface,
+                            activeTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                            inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                    )
+
+                    // Row 4: Уровень размытия (Блюр)
+                    var draftBlur by remember(prefs.glassBlur) { mutableFloatStateOf(prefs.glassBlur.coerceIn(0, 60).toFloat()) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Уровень размытия",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${draftBlur.toInt()} dp",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Slider(
+                        value = draftBlur,
+                        onValueChange = { draftBlur = it },
+                        onValueChangeFinished = {
+                            val v = draftBlur.toInt()
+                            viewModel.updatePrefs { it.copy(glassBlur = v) }
+                        },
+                        valueRange = 0f..60f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.onSurface,
+                            activeTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                            inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        // 4. НИЖНИЙ ДОК (скругление, затемнение 0..100%, блюр)
+        AppearanceSectionLabel(title = "Нижний док")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = VotifyColors.SurfaceContainer,
+            tonalElevation = 0.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                // Скругление краёв дока
+                var draftCorner by remember(prefs.dockCornerRadius) { mutableFloatStateOf(prefs.dockCornerRadius.coerceIn(0, 32).toFloat()) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Скругление краёв",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "${draftCorner.toInt()} dp",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Slider(
+                    value = draftCorner,
+                    onValueChange = { draftCorner = it },
+                    onValueChangeFinished = {
+                        val v = draftCorner.toInt()
+                        viewModel.updatePrefs { it.copy(dockCornerRadius = v) }
+                    },
+                    valueRange = 0f..32f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onSurface,
+                        activeTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                )
+
+                // Затемнение дока (0..100% — до полного непрозрачного чёрного)
+                var draftDim by remember(prefs.dockDim) { mutableFloatStateOf(prefs.dockDim.coerceIn(0, 100).toFloat()) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Затемнение",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (draftDim.toInt() >= 100) "100% (полное)" else "${draftDim.toInt()}%",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Slider(
+                    value = draftDim,
+                    onValueChange = { draftDim = it },
+                    onValueChangeFinished = {
+                        val v = draftDim.toInt()
+                        viewModel.updatePrefs { it.copy(dockDim = v) }
+                    },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onSurface,
+                        activeTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                )
+
+                // Блюр дока (0..60 dp)
+                var draftDockBlur by remember(prefs.dockBlur) { mutableFloatStateOf(prefs.dockBlur.coerceIn(0, 60).toFloat()) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Размытие (Блюр)",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "${draftDockBlur.toInt()} dp",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Slider(
+                    value = draftDockBlur,
+                    onValueChange = { draftDockBlur = it },
+                    onValueChangeFinished = {
+                        val v = draftDockBlur.toInt()
+                        viewModel.updatePrefs { it.copy(dockBlur = v) }
+                    },
+                    valueRange = 0f..60f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onSurface,
+                        activeTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun AppearanceSectionLabel(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+        fontWeight = FontWeight.SemiBold,
+        color = VotifyColors.TextMuted,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun ThemeModeCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) VotifyColors.SurfaceContainerHigh else VotifyColors.SurfaceContainer,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }

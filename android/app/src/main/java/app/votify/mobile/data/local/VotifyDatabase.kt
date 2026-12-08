@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class VotifyDatabase : RoomDatabase() {
@@ -31,9 +31,15 @@ abstract class VotifyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlists ADD COLUMN userId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun create(context: Context): VotifyDatabase =
             Room.databaseBuilder(context.applicationContext, VotifyDatabase::class.java, "votify.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration()
                 .build()
     }

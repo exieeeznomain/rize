@@ -86,16 +86,16 @@ fun UpdateBanner(
         modifier = modifier,
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF1E261E),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xF218191E),
             contentColor = Color.White,
-            shadowElevation = 8.dp,
+            border = androidx.compose.foundation.BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
+            shadowElevation = 12.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF1DB954).copy(alpha = 0.08f))
                     .padding(14.dp)
             ) {
                 when (val s = state) {
@@ -108,13 +108,13 @@ fun UpdateBanner(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF1DB954).copy(alpha = 0.2f)),
+                                    .background(Color(0xFF282932)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Download,
                                     contentDescription = null,
-                                    tint = Color(0xFF1DB954),
+                                    tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -129,7 +129,7 @@ fun UpdateBanner(
                                 Text(
                                     text = if (s.info.versionName.isNotBlank()) stringResource(R.string.settings_version, s.info.versionName) else stringResource(R.string.update_build_fresh),
                                     fontSize = 12.sp,
-                                    color = Color.White.copy(alpha = 0.7f),
+                                    color = Color(0xFF9E9EA8),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -138,7 +138,7 @@ fun UpdateBanner(
                             Button(
                                 onClick = { updateManager.startDownload(s.info) },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF1DB954),
+                                    containerColor = Color.White,
                                     contentColor = Color.Black
                                 ),
                                 shape = RoundedCornerShape(20.dp),
@@ -171,13 +171,13 @@ fun UpdateBanner(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF1DB954).copy(alpha = 0.2f)),
+                                    .background(Color(0xFF282932)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Download,
                                         contentDescription = null,
-                                        tint = Color(0xFF1DB954),
+                                        tint = Color.White,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -197,7 +197,7 @@ fun UpdateBanner(
                                     Text(
                                         text = percent,
                                         fontSize = 12.sp,
-                                        color = Color.White.copy(alpha = 0.7f)
+                                        color = Color(0xFF9E9EA8)
                                     )
                                 }
                             }
@@ -206,14 +206,14 @@ fun UpdateBanner(
                                 LinearProgressIndicator(
                                     progress = { s.progress },
                                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                                    color = Color(0xFF1DB954),
-                                    trackColor = Color.White.copy(alpha = 0.15f),
+                                    color = Color.White,
+                                    trackColor = Color(0xFF2C2D38),
                                 )
                             } else {
                                 LinearProgressIndicator(
                                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                                    color = Color(0xFF1DB954),
-                                    trackColor = Color.White.copy(alpha = 0.15f),
+                                    color = Color.White,
+                                    trackColor = Color(0xFF2C2D38),
                                 )
                             }
                         }
@@ -228,13 +228,13 @@ fun UpdateBanner(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF1DB954)),
+                                    .background(Color(0xFF282932)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.DownloadDone,
                                     contentDescription = null,
-                                    tint = Color.Black,
+                                    tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -249,7 +249,7 @@ fun UpdateBanner(
                                 Text(
                                     text = if (canInstall) stringResource(R.string.update_ready_can_install) else stringResource(R.string.update_ready_permission),
                                     fontSize = 12.sp,
-                                    color = Color.White.copy(alpha = 0.7f),
+                                    color = Color(0xFF9E9EA8),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -258,7 +258,7 @@ fun UpdateBanner(
                             Button(
                                 onClick = { updateManager.installUpdate(s.apkFile) },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF1DB954),
+                                    containerColor = Color.White,
                                     contentColor = Color.Black
                                 ),
                                 shape = RoundedCornerShape(20.dp),

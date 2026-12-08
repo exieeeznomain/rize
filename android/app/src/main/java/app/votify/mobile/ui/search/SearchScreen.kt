@@ -2,7 +2,6 @@ package app.votify.mobile.ui.search
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,12 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -32,18 +29,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,10 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -86,40 +80,121 @@ fun SearchScreen(
     onMore: (Track) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenArtist: (String) -> Unit = {},
+    onOpenDeezerCollection: (kind: String, id: Long, title: String, cover: String) -> Unit = { _, _, _, _ -> },
+    onBack: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
 
-    val searchBarBottom = (contentPadding.calculateBottomPadding() - 24.dp).coerceAtLeast(0.dp) + 6.dp
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(VotifyColors.SurfaceBase)
+            .statusBarsPadding(),
+    ) {
+        // Editorial Header matching Library & Settings
+        Text(
+            text = "Поиск",
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            color = VotifyColors.TextPrimary,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+        )
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Content list: Only shown when searching (query is not blank)
-        if (state.query.isNotBlank()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = contentPadding.calculateTopPadding() + 8.dp,
-                    bottom = searchBarBottom + 68.dp,
-                ),
-            ) {
-                // Filter Chips
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(SearchFilter.values()) { f ->
-                            PillChip(
-                                text = f.label,
-                                selected = state.filter == f,
-                                onClick = { viewModel.setFilter(f) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
+        // Sleek borderless tonal Search bar
+        var isFocused by remember { mutableStateOf(false) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (isFocused) VotifyColors.SurfaceContainerHigh else VotifyColors.SurfaceContainer)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = null,
+                tint = if (isFocused) MaterialTheme.colorScheme.primary else VotifyColors.TextMuted,
+                modifier = Modifier.size(20.dp),
+            )
+
+            Box(modifier = Modifier.weight(1f)) {
+                if (state.query.isEmpty()) {
+                    Text(
+                        text = "Треки, авторы, альбомы...",
+                        color = VotifyColors.TextMuted,
+                        fontSize = 15.sp,
+                    )
                 }
-            // === SEARCH RESULTS STATE ===
+                BasicTextField(
+                    value = state.query,
+                    onValueChange = viewModel::onQueryChange,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        keyboard?.hide()
+                        viewModel.submit()
+                    }),
+                    textStyle = TextStyle(
+                        color = VotifyColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isFocused = it.isFocused },
+                )
+            }
+
+            if (state.query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(VotifyColors.SurfaceContainerHighest)
+                        .clickable { viewModel.clear() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.search_clear),
+                        tint = VotifyColors.TextPrimary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Filter chips row when searching
+        AnimatedVisibility(visible = state.query.isNotEmpty() || state.searched) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 10.dp),
+            ) {
+                items(SearchFilter.values()) { f ->
+                    PillChip(
+                        text = f.label,
+                        selected = state.filter == f,
+                        onClick = { viewModel.setFilter(f) },
+                    )
+                }
+            }
+        }
+
+        // Search Content / Results
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
+        ) {
             when {
                 state.isLoading -> item {
                     Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
@@ -136,6 +211,316 @@ fun SearchScreen(
                     )
                 }
 
+                state.query.isBlank() && !state.searched -> {
+                    // 1. Recent queries / history
+                    if (state.historyItems.isNotEmpty() || state.recent.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "Недавние запросы",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                        }
+                        if (state.historyItems.isNotEmpty()) {
+                            items(state.historyItems.take(5)) { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (item.track != null) {
+                                                onPlay(listOf(item.track), 0)
+                                            } else {
+                                                viewModel.onQueryChange(item.query)
+                                                viewModel.submit()
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    if (item.cover.isNotBlank()) {
+                                        Artwork(
+                                            url = item.cover,
+                                            size = 44.dp,
+                                            shape = RoundedCornerShape(10.dp),
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(VotifyColors.SurfaceContainer),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.History,
+                                                contentDescription = null,
+                                                tint = VotifyColors.TextMuted,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title.ifBlank { item.query },
+                                            color = VotifyColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (item.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = item.subtitle,
+                                                color = VotifyColors.TextMuted,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            items(state.recent.take(5)) { q ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.onQueryChange(q)
+                                            viewModel.submit()
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.History,
+                                        contentDescription = null,
+                                        tint = VotifyColors.TextMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = q,
+                                        color = VotifyColors.TextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        item { Spacer(Modifier.height(10.dp)) }
+                    }
+
+                    // 2. Deezer Editorial Playlists ("Подборки")
+                    if (state.chartPlaylists.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "Подборки",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(state.chartPlaylists) { pl ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(152.dp)
+                                            .clickable {
+                                                onOpenDeezerCollection("playlist", pl.id, pl.title, pl.picture)
+                                            },
+                                    ) {
+                                        Artwork(
+                                            url = pl.picture,
+                                            size = 152.dp,
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentDescription = pl.title,
+                                        )
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(
+                                            text = pl.title,
+                                            color = VotifyColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (pl.nbTracks > 0) {
+                                            Text(
+                                                text = "${pl.nbTracks} треков",
+                                                color = VotifyColors.TextMuted,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(18.dp))
+                        }
+                    }
+
+                    // 3. Chart Albums ("Альбомы недели")
+                    if (state.chartAlbums.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "Альбомы недели",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(state.chartAlbums) { album ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(152.dp)
+                                            .clickable {
+                                                onOpenDeezerCollection(
+                                                    "album",
+                                                    album.id,
+                                                    album.title,
+                                                    album.coverBig.ifBlank { album.cover },
+                                                )
+                                            },
+                                    ) {
+                                        Artwork(
+                                            url = album.coverBig.ifBlank { album.cover },
+                                            size = 152.dp,
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentDescription = album.title,
+                                        )
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(
+                                            text = album.title,
+                                            color = VotifyColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = album.artistName,
+                                            color = VotifyColors.TextMuted,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(18.dp))
+                        }
+                    }
+
+                    // 4. Fresh Editorial Releases ("Самые свежие релизы")
+                    if (state.editorialReleases.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "Самые свежие релизы",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(state.editorialReleases) { rel ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(152.dp)
+                                            .clickable {
+                                                onOpenDeezerCollection(
+                                                    "album",
+                                                    rel.id,
+                                                    rel.title,
+                                                    rel.coverBig.ifBlank { rel.cover },
+                                                )
+                                            },
+                                    ) {
+                                        Artwork(
+                                            url = rel.coverBig.ifBlank { rel.cover },
+                                            size = 152.dp,
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentDescription = rel.title,
+                                        )
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(
+                                            text = rel.title,
+                                            color = VotifyColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = rel.artistName,
+                                            color = VotifyColors.TextMuted,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(18.dp))
+                        }
+                    }
+
+                    // 5. Today's Hits ("Сегодняшние хиты")
+                    if (state.popularItems.isNotEmpty()) {
+                        item {
+                            SectionHeader(
+                                title = "Сегодняшние хиты",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(state.popularItems) { pop ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(152.dp)
+                                            .clickable {
+                                                if (pop.track != null) {
+                                                    onPlay(listOf(pop.track), 0)
+                                                } else if (pop.artistName.isNotBlank()) {
+                                                    onOpenArtist(pop.artistName)
+                                                }
+                                            },
+                                    ) {
+                                        Artwork(
+                                            url = pop.cover,
+                                            size = 152.dp,
+                                            shape = RoundedCornerShape(14.dp),
+                                            contentDescription = pop.title,
+                                        )
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(
+                                            text = pop.title,
+                                            color = VotifyColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = pop.subtitle,
+                                            color = VotifyColors.TextMuted,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                    }
+                }
+
                 state.searched && state.results.isEmpty() && state.artistResults.isEmpty() && state.albumResults.isEmpty() -> item {
                     StatusBlock(
                         title = stringResource(R.string.search_empty),
@@ -144,7 +529,7 @@ fun SearchScreen(
                 }
 
                 else -> {
-                    // 1. Artist Matches (if filter is All or Artists)
+                    // Artist results
                     if (state.artistResults.isNotEmpty() && (state.filter == SearchFilter.All || state.filter == SearchFilter.Artists)) {
                         item {
                             SectionHeader(
@@ -166,7 +551,7 @@ fun SearchScreen(
                         }
                     }
 
-                    // 2. Album Matches (if filter is All or Albums)
+                    // Album results
                     if (state.albumResults.isNotEmpty() && (state.filter == SearchFilter.All || state.filter == SearchFilter.Albums)) {
                         item {
                             SectionHeader(
@@ -188,7 +573,7 @@ fun SearchScreen(
                         }
                     }
 
-                    // 3. Track Results (if filter is All or Tracks)
+                    // Track results
                     if (state.results.isNotEmpty() && (state.filter == SearchFilter.All || state.filter == SearchFilter.Tracks)) {
                         item {
                             SectionHeader(
@@ -214,221 +599,6 @@ fun SearchScreen(
             }
         }
     }
-
-    // Floating Search Bar at the bottom matching media_1792070867694.jpg
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                bottom = searchBarBottom,
-            ),
-    ) {
-        SearchBar(
-            query = state.query,
-            onQueryChange = viewModel::onQueryChange,
-            onSubmit = { keyboard?.hide(); viewModel.submit() },
-            onClear = viewModel::clear,
-        )
-    }
-}
-}
-
-@Composable
-private fun SearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var focused by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF141416))
-            .border(
-                width = 0.5.dp,
-                color = if (focused) VotifyColors.Primary.copy(alpha = 0.8f) else Color(0xFF27272A),
-                shape = RoundedCornerShape(26.dp),
-            )
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Search,
-            contentDescription = null,
-            tint = if (focused) VotifyColors.Primary else Color.White.copy(alpha = 0.75f),
-            modifier = Modifier.size(20.dp),
-        )
-
-        Spacer(Modifier.width(10.dp))
-
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
-            cursorBrush = SolidColor(VotifyColors.Primary),
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { focused = it.isFocused },
-            decorationBox = { inner ->
-                if (query.isEmpty()) {
-                    Text(
-                        text = "Поиск",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = VotifyColors.TextMuted,
-                    )
-                }
-                inner()
-            },
-        )
-
-        if (query.isNotEmpty()) {
-            IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.search_clear),
-                    tint = VotifyColors.TextSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PopularItemCard(
-    item: PopularItem,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF18181B),
-        border = BorderStroke(0.5.dp, Color(0xFF27272A)),
-        modifier = Modifier.width(220.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Artwork(
-                url = item.cover,
-                size = 54.dp,
-                shape = RoundedCornerShape(10.dp),
-                contentDescription = item.title,
-            )
-
-            Spacer(Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                // Flat matte badge
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFF141416),
-                    modifier = Modifier.padding(bottom = 3.dp),
-                ) {
-                    Text(
-                        text = item.type,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = VotifyColors.Primary,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Text(
-                    text = item.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VotifyColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HistoryCard(
-    item: HistoryItem,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF18181B),
-        border = BorderStroke(0.5.dp, Color(0xFF27272A)),
-        modifier = Modifier.width(180.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (item.cover.isNotBlank()) {
-                Artwork(
-                    url = item.cover,
-                    size = 38.dp,
-                    shape = RoundedCornerShape(8.dp),
-                    contentDescription = item.title,
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF202024)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.History,
-                        contentDescription = null,
-                        tint = VotifyColors.TextMuted,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title.ifBlank { item.query },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (item.subtitle.isNotBlank()) {
-                    Text(
-                        text = item.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VotifyColors.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -446,8 +616,7 @@ private fun ArtistSearchResultCard(
             modifier = Modifier
                 .size(90.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF18181B))
-                .border(0.5.dp, Color(0xFF27272A), CircleShape),
+                .background(VotifyColors.SurfaceContainer),
             contentAlignment = Alignment.Center,
         ) {
             Artwork(
@@ -464,7 +633,7 @@ private fun ArtistSearchResultCard(
             text = artist.name,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = VotifyColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -506,7 +675,7 @@ private fun AlbumSearchResultCard(
             text = album.title,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = VotifyColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -538,7 +707,7 @@ private fun StatusBlock(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = VotifyColors.TextPrimary,
             textAlign = TextAlign.Center,
         )
         if (subtitle.isNotBlank()) {

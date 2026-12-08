@@ -141,6 +141,7 @@ class PlayerController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            app.votify.mobile.data.DiagnosticLogger.logPlay("onPlayerError: ${error.errorCodeName} (${error.message})")
             // Один неоткрывшийся трек не должен обрывать всю очередь: переходим
             // к следующему. Раньше здесь только записывалась ошибка, и воспроизведение
             // останавливалось насмерть.
@@ -299,6 +300,7 @@ class PlayerController(
     /** Replace the queue with [tracks] and start from [startIndex]. */
     fun play(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
+        tracks.forEach { app.votify.mobile.data.EmbeddedMusicSource.rememberTrackMeta(it) }
         baseOrder = tracks
         // Новая очередь — история прослушанного начинается заново, иначе треки
         // из другого списка считались бы «уже игравшими».
@@ -315,6 +317,10 @@ class PlayerController(
         } else tracks
         queueTracks = order
         val index = if (shuffleOn) 0 else startIndex
+        val startTrack = order.getOrNull(index)
+        app.votify.mobile.data.DiagnosticLogger.logPlay(
+            "play: id=${startTrack?.id}, title=${startTrack?.artist} - ${startTrack?.title}, queue=${order.size}, shuffle=$shuffleOn"
+        )
         lastReportedId = null // a fresh start always counts as a new listen
         _state.update { it.copy(error = null, isBuffering = true) }
         val c = controller
@@ -540,6 +546,18 @@ class PlayerController(
         }
     }
 
+    fun playQueueTrack(id: String) {
+        val idx = queueTracks.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            skipToQueueItem(idx)
+        } else {
+            val t = _state.value.queue.firstOrNull { it.id == id }
+            if (t != null) {
+                playTrack(t)
+            }
+        }
+    }
+
     private fun reportStartedIfNeeded(p: Player) {
         if (!p.isPlaying) return
         val id = p.currentMediaItem?.mediaId ?: return
@@ -615,12 +633,13 @@ class PlayerController(
                     cover = mi.mediaMetadata.artworkUri?.toString() ?: "",
                 )
             }
+        val isCurrentlyPlaying = p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)
         _state.update {
             it.copy(
                 current = current,
                 queue = queueTracks,
                 currentIndex = p.currentMediaItemIndex,
-                isPlaying = p.isPlaying,
+                isPlaying = isCurrentlyPlaying,
                 isBuffering = p.playbackState == Player.STATE_BUFFERING,
                 positionMs = p.currentPosition.coerceAtLeast(0),
                 durationMs = p.duration.coerceAtLeast(0),

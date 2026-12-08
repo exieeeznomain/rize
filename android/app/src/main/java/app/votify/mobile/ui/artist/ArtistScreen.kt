@@ -120,7 +120,10 @@ data class ArtistUiState(
 /**
  * Artist profile data powered by Deezer API (with graceful NewPipe fallback).
  */
-class ArtistViewModel(private val music: MusicRepository) : ViewModel() {
+class ArtistViewModel(
+    private val music: MusicRepository,
+    private val library: app.votify.mobile.data.LibraryRepository? = null,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(ArtistUiState())
     val state: StateFlow<ArtistUiState> = _state
@@ -130,17 +133,42 @@ class ArtistViewModel(private val music: MusicRepository) : ViewModel() {
     fun load(name: String, force: Boolean = false) {
         if (!force && name == _state.value.name && (_state.value.tracks.isNotEmpty() || _state.value.isLoading)) return
         job?.cancel()
-        _state.value = ArtistUiState(name = name, isLoading = true)
+        _state.value = ArtistUiState(
+            name = name,
+            isLoading = true,
+            isFollowing = library?.isArtistFollowed(name) == true,
+        )
 
         job = viewModelScope.launch {
             try {
                 // 1. Fetch artist details from Deezer API
                 val deezerArtist = DeezerApi.getArtistByName(name)
                 if (deezerArtist != null) {
+                    val ytTracks = runCatching { music.artist(name, limit = 40) }.getOrDefault(emptyList())
                     val topDeezerTracks = DeezerApi.getArtistTopTracks(deezerArtist.id, limit = 40)
-                    val topTracks = topDeezerTracks.map { it.toVotifyTrack() }.ifEmpty {
-                        music.artist(name, limit = 40)
-                    }
+
+                    // Match Deezer tracks with full-length YouTube tracks so they play completely without 30s preview limit
+                    val topTracks = topDeezerTracks.map { dzTrack ->
+                        val dzTitleClean = dzTrack.title.lowercase()
+                            .replace(Regex("""(?i)\s*[\(\[](?:feat\.|ft\.|bonus|remaster(?:ed)?|version|deluxe|explicit|edition|mix|anniversary|prod\.)[^\)\]]*[\)\]]"""), "")
+                            .trim()
+                        val match = ytTracks.firstOrNull { yt ->
+                            val ytTitleClean = yt.title.lowercase().trim()
+                            ytTitleClean == dzTitleClean ||
+                            ytTitleClean.contains(dzTitleClean) ||
+                            dzTitleClean.contains(ytTitleClean)
+                        }
+                        if (match != null && !match.id.startsWith("dz_")) {
+                            app.votify.mobile.data.EmbeddedMusicSource.cacheDeezerToYt("dz_${dzTrack.id}", match.id)
+                            match.copy(
+                                cover = dzTrack.albumCover.ifBlank { match.cover },
+                                artist = dzTrack.artistName.ifBlank { match.artist },
+                                title = dzTrack.title.ifBlank { match.title },
+                            )
+                        } else {
+                            dzTrack.toVotifyTrack()
+                        }
+                    }.ifEmpty { ytTracks }
 
                     val allAlbums = DeezerApi.getArtistAlbums(deezerArtist.id, limit = 60)
                     val studioAlbums = allAlbums.filter { it.recordType.equals("album", ignoreCase = true) }
@@ -158,6 +186,20 @@ class ArtistViewModel(private val music: MusicRepository) : ViewModel() {
                             isLoading = false,
                             error = null,
                         )
+                    }
+
+                    // Pre-warm audio resolvers for any remaining Deezer-ID tracks
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        topDeezerTracks.take(15).forEach { dzTrack ->
+                            runCatching {
+                                val cleanT = dzTrack.title.replace(Regex("""(?i)\s*[\(\[](?:feat\.|ft\.|bonus|remaster(?:ed)?|version|deluxe|explicit|edition|mix|anniversary|prod\.)[^\)\]]*[\)\]]"""), "").trim()
+                                val query = "${dzTrack.artistName} $cleanT".trim()
+                                val ytMatch = app.votify.mobile.data.EmbeddedMusicSource.search(query, limit = 3).firstOrNull()
+                                if (ytMatch != null && !ytMatch.id.startsWith("dz_")) {
+                                    app.votify.mobile.data.EmbeddedMusicSource.cacheDeezerToYt("dz_${dzTrack.id}", ytMatch.id)
+                                }
+                            }
+                        }
                     }
                 } else {
                     // Fallback to internal search
@@ -185,6 +227,20 @@ class ArtistViewModel(private val music: MusicRepository) : ViewModel() {
         albumJob = viewModelScope.launch {
             val tracks = DeezerApi.getAlbumTracks(album.id)
             _state.update { it.copy(albumTracks = tracks, isLoadingAlbumTracks = false) }
+
+            // Pre-warm full-length stream mappings for album tracks in background
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                tracks.take(12).forEach { dzTrack ->
+                    runCatching {
+                        val cleanT = dzTrack.title.replace(Regex("""(?i)\s*[\(\[](?:feat\.|ft\.|bonus|remaster(?:ed)?|version|deluxe|explicit|edition|mix|anniversary|prod\.)[^\)\]]*[\)\]]"""), "").trim()
+                        val query = "${dzTrack.artistName} $cleanT".trim()
+                        val ytMatch = app.votify.mobile.data.EmbeddedMusicSource.search(query, limit = 3).firstOrNull()
+                        if (ytMatch != null && !ytMatch.id.startsWith("dz_")) {
+                            app.votify.mobile.data.EmbeddedMusicSource.cacheDeezerToYt("dz_${dzTrack.id}", ytMatch.id)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -194,7 +250,11 @@ class ArtistViewModel(private val music: MusicRepository) : ViewModel() {
     }
 
     fun toggleFollow() {
-        _state.update { it.copy(isFollowing = !it.isFollowing) }
+        val current = _state.value
+        val artistName = current.artist?.name ?: current.name
+        val photoUrl = current.artist?.pictureBig ?: current.artist?.picture.orEmpty()
+        val nowFollowed = library?.toggleFollowArtist(artistName, photoUrl) ?: !current.isFollowing
+        _state.update { it.copy(isFollowing = nowFollowed) }
     }
 }
 
@@ -253,7 +313,7 @@ fun ArtistScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(VotifyColors.SurfaceBase),
         contentPadding = PaddingValues(
             top = 0.dp,
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
@@ -511,7 +571,7 @@ private fun ArtistHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.Black),
+            .background(VotifyColors.SurfaceBase),
     ) {
         // Hero Artwork Area: large edge-to-edge square reaching the screen boundaries
         Box(
@@ -530,21 +590,24 @@ private fun ArtistHeader(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF141416)),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 )
             }
 
-            // Smooth vertical gradient to solid black
+            // Smooth vertical gradient to solid surface
+            val baseColor = VotifyColors.SurfaceBase
+            val isDarkTheme = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark
+            val overlayStart = if (isDarkTheme) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.05f)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to Color.Black.copy(alpha = 0.35f),
+                                0.0f to overlayStart,
                                 0.35f to Color.Transparent,
-                                0.70f to Color.Black.copy(alpha = 0.65f),
-                                1.0f to Color.Black,
+                                0.70f to baseColor.copy(alpha = 0.65f),
+                                1.0f to baseColor,
                             )
                         )
                     )
@@ -563,12 +626,12 @@ private fun ArtistHeader(
                     onClick = onBack,
                     shape = CircleShape,
                     color = Color.Transparent,
-                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f)),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                     modifier = Modifier
                         .size(44.dp)
                         .votifyGlass(
                             shape = CircleShape,
-                            baseColor = if (isGlass) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
+                            baseColor = if (isGlass) GlassBaseColor else MaterialTheme.colorScheme.surfaceContainerHigh,
                             spec = spec,
                         ),
                 ) {
@@ -576,7 +639,7 @@ private fun ArtistHeader(
                         Icon(
                             Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.nav_back),
-                            tint = Color.White,
+                            tint = VotifyColors.TextPrimary,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -586,12 +649,12 @@ private fun ArtistHeader(
                     onClick = onToggleFollow,
                     shape = CircleShape,
                     color = Color.Transparent,
-                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f)),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                     modifier = Modifier
                         .size(44.dp)
                         .votifyGlass(
                             shape = CircleShape,
-                            baseColor = if (isGlass) GlassBaseColor else Color.Black.copy(alpha = 0.35f),
+                            baseColor = if (isGlass) GlassBaseColor else MaterialTheme.colorScheme.surfaceContainerHigh,
                             spec = spec,
                         ),
                 ) {
@@ -599,7 +662,7 @@ private fun ArtistHeader(
                         Icon(
                             Icons.Outlined.MoreHoriz,
                             contentDescription = "Опции",
-                            tint = Color.White,
+                            tint = VotifyColors.TextPrimary,
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -607,11 +670,11 @@ private fun ArtistHeader(
             }
         }
 
-        // Header Content on Pure Solid Black Background
+        // Header Content on Surface Background
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.Black)
+                .background(VotifyColors.SurfaceBase)
                 .padding(horizontal = 20.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.Start,
         ) {
@@ -620,7 +683,7 @@ private fun ArtistHeader(
                 text = artist?.name ?: name,
                 style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = VotifyColors.TextPrimary,
                 textAlign = TextAlign.Start,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -647,7 +710,7 @@ private fun ArtistHeader(
                     text = artist?.name ?: name,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = VotifyColors.TextPrimary,
                 )
             }
 
@@ -659,7 +722,7 @@ private fun ArtistHeader(
                 Text(
                     text = "$formattedListeners слушателей в месяц",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                    color = Color(0xFFB3B3B3),
+                    color = VotifyColors.TextMuted,
                     fontWeight = FontWeight.Normal,
                 )
             }
@@ -672,12 +735,12 @@ private fun ArtistHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Wide White Play Pill Button
+                // Wide Play Pill Button
                 Surface(
                     onClick = onPlayTop,
                     shape = CircleShape,
-                    color = Color.White,
-                    contentColor = Color.Black,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
@@ -690,7 +753,7 @@ private fun ArtistHeader(
                         Icon(
                             Icons.Filled.PlayArrow,
                             contentDescription = null,
-                            tint = Color.Black,
+                            tint = MaterialTheme.colorScheme.surface,
                             modifier = Modifier.size(24.dp),
                         )
                         Spacer(Modifier.width(6.dp))
@@ -698,7 +761,7 @@ private fun ArtistHeader(
                             text = "Play",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.Black,
+                            color = MaterialTheme.colorScheme.surface,
                         )
                     }
                 }
@@ -708,12 +771,12 @@ private fun ArtistHeader(
                     onClick = onShuffleTop,
                     shape = CircleShape,
                     color = Color.Transparent,
-                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f)),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                     modifier = Modifier
                         .size(48.dp)
                         .votifyGlass(
                             shape = CircleShape,
-                            baseColor = if (isGlass) GlassBaseColor else Color(0xFF222226),
+                            baseColor = if (isGlass) GlassBaseColor else MaterialTheme.colorScheme.surfaceContainerHigh,
                             spec = spec,
                         ),
                 ) {
@@ -721,31 +784,31 @@ private fun ArtistHeader(
                         Icon(
                             Icons.Outlined.Shuffle,
                             contentDescription = "Перемешать",
-                            tint = Color.White,
+                            tint = VotifyColors.TextPrimary,
                             modifier = Modifier.size(22.dp),
                         )
                     }
                 }
 
-                // Circular Glass Add / Follow Button
+                // Circular Glass Heart / Follow Button (Saves artist to Library under Авторы)
                 Surface(
                     onClick = onToggleFollow,
                     shape = CircleShape,
                     color = Color.Transparent,
-                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f)),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                     modifier = Modifier
                         .size(48.dp)
                         .votifyGlass(
                             shape = CircleShape,
-                            baseColor = if (isGlass) GlassBaseColor else Color(0xFF222226),
+                            baseColor = if (isGlass) GlassBaseColor else MaterialTheme.colorScheme.surfaceContainerHigh,
                             spec = spec,
                         ),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (isFollowing) Icons.Filled.Favorite else Icons.Outlined.Add,
-                            contentDescription = "Добавить",
-                            tint = if (isFollowing) VotifyColors.Primary else Color.White,
+                            imageVector = if (isFollowing) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = if (isFollowing) "В избранном" else "Сохранить автора",
+                            tint = if (isFollowing) Color(0xFFFF3B5C) else VotifyColors.TextPrimary,
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -808,7 +871,7 @@ private fun ArtistTrackRow(
                 text = track.title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
                 fontWeight = FontWeight.SemiBold,
-                color = if (isCurrent) VotifyColors.Primary else Color.White,
+                color = VotifyColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -816,7 +879,7 @@ private fun ArtistTrackRow(
             Text(
                 text = formatPlayCount(index, track),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = Color(0xFF8E8E93),
+                color = VotifyColors.TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1174,7 +1237,7 @@ private fun AlbumTracksSheetContent(
                         Text(
                             text = (index + 1).toString(),
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                            color = if (isCurrent) VotifyColors.Primary else Color(0xFF8E8E93),
+                            color = if (isCurrent) VotifyColors.TextPrimary else VotifyColors.TextMuted,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.width(28.dp),
                         )
@@ -1183,7 +1246,7 @@ private fun AlbumTracksSheetContent(
                                 text = t.title,
                                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isCurrent) VotifyColors.Primary else Color.White,
+                                color = VotifyColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1191,7 +1254,7 @@ private fun AlbumTracksSheetContent(
                             Text(
                                 text = t.artistName,
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                                color = Color(0xFF8E8E93),
+                                color = VotifyColors.TextMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

@@ -241,6 +241,7 @@
     <string name="settings_language">Язык</string>
     <string name="settings_language_ru">Русский</string>
     <string name="settings_language_en">English</string>
+    <string name="settings_language_uk">Українська</string>
     <string name="settings_sync">Синхронизация</string>
     <string name="sync_push">Сохранить в облако</string>
     <string name="sync_push_sub">Избранное, плейлисты и настройки — в аккаунт (или на ваш сервер)</string>
@@ -776,4 +777,37 @@
     <string name="pair_jet_black">Чёрный (алый)</string>
     <string name="pair_obsidian">Обсидиан</string>
     <string name="pair_espresso">Тёмный кофе</string>
+
+    <!-- Главная и навигация -->
+    <string name="home_section_recent">Недавнее</string>
+    <string name="home_section_for_you">Для вас</string>
+    <string name="home_section_playlists">Плейлисты</string>
+    <string name="home_section_artists">Артисты</string>
+    <string name="home_section_releases">Релизы</string>
+    <string name="home_continue">Продолжить</string>
+    <string name="home_personal_flow">Персональный поток</string>
+    <string name="home_wave_title">Моя волна</string>
+    <string name="home_wave_sub">Под ваше настроение • Без остановки</string>
+    <string name="home_listen_wave">Слушать волну</string>
+    <string name="home_play_btn">Играть</string>
+    <string name="home_pause_btn">Пауза</string>
+    <string name="home_author_label">Автор</string>
+
+    <!-- Настройки -->
+    <string name="settings_app_section">Приложение</string>
+    <string name="settings_interface_section">Интерфейс</string>
+    <string name="settings_nav_general">Основные</string>
+    <string name="settings_nav_audio">Аудио</string>
+    <string name="settings_nav_cache">Кэш</string>
+    <string name="settings_nav_language">Язык</string>
+    <string name="settings_nav_version">Версия</string>
+    <string name="settings_nav_appearance">Внешний вид</string>
+    <string name="settings_nav_player">Плеер</string>
+    <string name="settings_player_design_section">Дизайн плеера</string>
+    <string name="player_design_rize_title">RIZE</string>
+    <string name="player_design_rize_desc">Стоковый плеер RIZE по умолчанию</string>
+    <string name="player_design_spotisy_title">Spotisy</string>
+    <string name="player_design_spotisy_desc">Стиль Spotify с адаптивным градиентом и синхронным текстом</string>
+    <string name="player_design_pixel_title">Pixel player</string>
+    <string name="player_design_pixel_desc">Material 3 Expressive с волнистой шкалой и морфингом кнопок</string>
 </resources>

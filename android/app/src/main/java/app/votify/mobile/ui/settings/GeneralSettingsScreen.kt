@@ -69,18 +69,21 @@ fun GeneralSettingsScreen(
                     title = stringResource(R.string.settings_language),
                     subtitle = null,
                     value = stringResource(
-                        if (language == AppLocale.EN) R.string.settings_language_en
-                        else R.string.settings_language_ru,
+                        when (language) {
+                            AppLocale.EN -> R.string.settings_language_en
+                            AppLocale.UK -> R.string.settings_language_uk
+                            else -> R.string.settings_language_ru
+                        },
                     ),
                     trailing = Icons.Outlined.Language,
                     options = listOf(
                         "ru" to stringResource(R.string.settings_language_ru),
                         "en" to stringResource(R.string.settings_language_en),
+                        "uk" to stringResource(R.string.settings_language_uk),
                     ),
                     onPick = {
                         if (it != language) {
                             viewModel.setLanguage(it)
-                            (context as? android.app.Activity)?.recreate()
                         }
                     },
                 )
@@ -147,22 +150,19 @@ fun GeneralSettingsScreen(
                         }
                     }
                 }
-                SettingsDivider()
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_notifications),
-                    subtitle = stringResource(R.string.settings_notifications_sub),
-                    checked = prefs.notifications,
-                    onChange = { v -> viewModel.updatePrefs { it.copy(notifications = v) } },
-                )
             }
 
-            SettingsSectionLabel(stringResource(R.string.settings_extra))
+            SettingsSectionLabel("Приватность и статистика")
             SettingsCard {
                 SettingsToggleRow(
-                    title = stringResource(R.string.settings_canvas),
-                    subtitle = stringResource(R.string.settings_canvas_sub),
-                    checked = prefs.canvas,
-                    onChange = { v -> viewModel.updatePrefs { it.copy(canvas = v) } },
+                    title = "Публичная статистика",
+                    subtitle = if (prefs.statsPublic) {
+                        "Прослушивания, время и топ исполнителей видны всем в профиле"
+                    } else {
+                        "Статистика прослушиваний видна только вам"
+                    },
+                    checked = prefs.statsPublic,
+                    onChange = viewModel::setStatsPublic,
                 )
             }
 

@@ -70,11 +70,13 @@ class AccountViewModel(
     val account = settingsRepo.account
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    /** Sign out and drop the stored session. */
+    /** Sign out and drop the stored session + wipe cached user data. */
     fun logout() {
         viewModelScope.launch {
             settingsRepo.clearAccount()
             api.authToken = null
+            app.votify.mobile.VotifyApp.instance.library.setCurrentUserId("")
+            app.votify.mobile.VotifyApp.instance.library.clearUserSessionData()
             _events.tryEmit(AccountEvent.LoggedOut)
         }
     }
@@ -193,6 +195,41 @@ class AccountViewModel(
         return runCatching {
             val acct = client.register(trimmedEmail, trimmedUname, password)
             onFirebaseAccount(acct.email, acct.username, acct.idToken, acct.uid, acct.refreshToken)
+        }
+    }
+
+    suspend fun loginAsync(email: String, password: String): Result<Unit> {
+        val trimmedEmail = email.trim()
+        return when (_state.value.backend) {
+            AccountBackend.Server -> runCatching {
+                val res = api.login(trimmedEmail, password)
+                onAuthenticated(res)
+            }
+            else -> {
+                val client = firebase ?: FirebaseRest.effectiveConfig("")?.let { FirebaseRest(it) }
+                    ?: return Result.failure(IllegalStateException("Сервис авторизации недоступен"))
+                runCatching {
+                    val acct = client.login(trimmedEmail, password)
+                    onFirebaseAccount(acct.email, acct.username, acct.idToken, acct.uid, acct.refreshToken)
+                }
+            }
+        }
+    }
+
+    suspend fun sendPasswordResetAsync(email: String): Result<Unit> {
+        val trimmedEmail = email.trim()
+        return when (_state.value.backend) {
+            AccountBackend.Server -> runCatching {
+                api.requestPasswordReset(trimmedEmail)
+                Unit
+            }
+            else -> {
+                val client = firebase ?: FirebaseRest.effectiveConfig("")?.let { FirebaseRest(it) }
+                    ?: return Result.failure(IllegalStateException("Сервис авторизации недоступен"))
+                runCatching {
+                    client.sendPasswordReset(trimmedEmail)
+                }
+            }
         }
     }
 

@@ -45,19 +45,29 @@ data class GlassSpec(
     val enabled: Boolean,
     val alphaFraction: Float,
     val blurDp: Int,
+    val glassType: String = "balance",
 ) {
-    /** Тон матового стекла поверх размытого фона. */
-    val tintAlpha: Float get() = ((1f - alphaFraction) * 0.45f).coerceIn(0.10f, 0.50f)
+    /** Тон матового стекла поверх размытого фона с учётом типа стекла. */
+    val tintAlpha: Float
+        get() = when {
+            !enabled -> 1f
+            glassType == "frosted" -> (0.32f + (1f - alphaFraction) * 0.42f).coerceIn(0.25f, 0.75f)
+            glassType == "vivid" -> (0.22f + (1f - alphaFraction) * 0.35f).coerceIn(0.18f, 0.60f)
+            glassType == "clear" -> ((1f - alphaFraction) * 0.28f).coerceIn(0.08f, 0.35f)
+            else -> ((1f - alphaFraction) * 0.45f).coerceIn(0.10f, 0.50f)
+        }
 
     /**
-     * Прозрачное стекло без блюра вырождается в плоскую заливку цветом — именно так
-     * это и выглядело. Поэтому при включённом стекле минимальные 20 dp остаются всегда.
+     * Прозрачное стекло без блюра вырождается в плоскую заливку цветом.
+     * Сила размытия адаптируется под запрошенный тип стекла и ползунок.
      */
     val effectiveBlurDp: Int
         get() = when {
             !enabled -> 0
-            blurDp > 0 -> blurDp
-            alphaFraction > 0f -> 20
+            glassType == "frosted" -> (blurDp * 1.35f).toInt().coerceIn(18, 24)
+            glassType == "clear" -> (blurDp * 0.9f).toInt().coerceIn(12, 22)
+            blurDp > 0 -> blurDp.coerceAtMost(24)
+            alphaFraction > 0f -> 18
             else -> 0
         }
 
@@ -68,8 +78,9 @@ data class GlassSpec(
 /** Собирает [GlassSpec] из переданных настроек (без чтения CompositionLocal). */
 fun CustomPrefs.toGlassSpec(): GlassSpec = GlassSpec(
     enabled = glassEnabled,
-    alphaFraction = glassAlpha.coerceIn(0, 100) / 100f,
+    alphaFraction = if (glassEnabled) (glassAlpha.coerceIn(0, 100) / 100f) else 0f,
     blurDp = glassBlur.coerceIn(0, 60),
+    glassType = glassType,
 )
 
 /**
@@ -98,24 +109,29 @@ fun Modifier.votifyGlass(
     spec: GlassSpec = rememberGlassSpec(),
     hazeState: HazeState? = LocalHazeState.current,
 ): Modifier {
+    val isDark = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark
+    val resolvedBase = if (!isDark && baseColor == GlassBaseColor) Color(0xFFF2F2F7) else baseColor
+    val resolvedTintAlpha = if (isDark) spec.tintAlpha else spec.tintAlpha.coerceAtLeast(0.86f)
+    val resolvedFallbackAlpha = if (isDark) (if (spec.enabled) spec.alphaFraction else 1f) else 0.96f
     val blurDp = spec.effectiveBlurDp
     return if (spec.enabled && hazeState != null && blurDp > 0) {
+        val style = androidx.compose.runtime.remember(resolvedBase, resolvedTintAlpha, blurDp) {
+            HazeStyle(
+                tint = resolvedBase.copy(alpha = resolvedTintAlpha),
+                blurRadius = blurDp.dp,
+                noiseFactor = 0f,
+            )
+        }
         this
             .clip(shape)
             .hazeChild(
                 state = hazeState,
                 shape = shape,
-                style = HazeStyle(
-                    tint = baseColor.copy(alpha = spec.tintAlpha),
-                    blurRadius = blurDp.dp,
-                    // Иначе haze берёт значение по умолчанию 0.15 и поверх стекла появляется
-                    // заметное зерно — те самые «шумы». 0f убирает зернистость полностью.
-                    noiseFactor = 0f,
-                ),
+                style = style,
             )
     } else {
         this
             .clip(shape)
-            .background(baseColor.copy(alpha = if (spec.enabled) spec.alphaFraction else 1f))
+            .background(resolvedBase.copy(alpha = resolvedFallbackAlpha))
     }
 }

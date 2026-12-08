@@ -47,10 +47,10 @@ class PlayerViewModel(
     private var lyricsForId: String? = null
 
     init {
-        // Refetch lyrics whenever the current track changes while the panel is open.
+        // Automatically fetch synchronized lyrics whenever the current track changes
         viewModelScope.launch {
             player.state.map { it.current?.id }.distinctUntilChanged().collect { id ->
-                if (_lyricsVisible.value) loadLyrics(id)
+                loadLyrics(id)
             }
         }
     }
@@ -58,14 +58,14 @@ class PlayerViewModel(
     fun toggleLyrics() {
         val show = !_lyricsVisible.value
         _lyricsVisible.value = show
-        if (show) loadLyrics(player.state.value.current?.id) else _lyrics.value = LyricsState.Hidden
+        if (show) loadLyrics(player.state.value.current?.id)
     }
 
     fun toggleFavorite(track: Track) {
         viewModelScope.launch { library.toggleFavorite(track) }
     }
 
-    private fun loadLyrics(id: String?) {
+    fun loadLyrics(id: String?) {
         val track = player.state.value.current
         if (id == null || track == null) {
             _lyrics.value = LyricsState.NotFound

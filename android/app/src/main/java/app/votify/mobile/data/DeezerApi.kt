@@ -1,6 +1,9 @@
 package app.votify.mobile.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -32,6 +35,14 @@ data class DeezerAlbum(
     val trackCount: Int = 0,
     val artistName: String = "",
     val artistId: Long = 0,
+)
+
+data class DeezerPlaylist(
+    val id: Long,
+    val title: String,
+    val picture: String = "",
+    val nbTracks: Int = 0,
+    val userName: String = "",
 )
 
 data class DeezerTrackMeta(
@@ -270,24 +281,54 @@ object DeezerApi {
         parseAlbumList(data)
     }
 
-    /** Curated genre top artists for onboarding (e.g. Pop, Rap, Rock, Electronic, Phonk). */
-    suspend fun getCuratedArtists(genre: String = "pop", limit: Int = 24): List<DeezerArtist> = withContext(Dispatchers.IO) {
+    /** Chart editorial playlists. */
+    suspend fun getChartPlaylists(limit: Int = 20): List<DeezerPlaylist> = withContext(Dispatchers.IO) {
+        val json = getJson("/chart/0/playlists", mapOf("limit" to limit.toString())) ?: return@withContext emptyList()
+        val data = json.optJSONArray("data") ?: return@withContext emptyList()
+        parsePlaylistList(data)
+    }
+
+    /** New editorial releases. */
+    suspend fun getEditorialReleases(limit: Int = 20): List<DeezerAlbum> = withContext(Dispatchers.IO) {
+        val json = getJson("/editorial/0/releases", mapOf("limit" to limit.toString())) ?: return@withContext emptyList()
+        val data = json.optJSONArray("data") ?: return@withContext emptyList()
+        parseAlbumList(data)
+    }
+
+    /** Tracks inside a Deezer playlist. */
+    suspend fun getPlaylistTracks(playlistId: Long, limit: Int = 50): List<DeezerTrack> = withContext(Dispatchers.IO) {
+        val json = getJson("/playlist/$playlistId/tracks", mapOf("limit" to limit.toString())) ?: return@withContext emptyList()
+        val data = json.optJSONArray("data") ?: return@withContext emptyList()
+        parseTrackList(data)
+    }
+
+    /** Curated genre top artists for onboarding (e.g. All, Pop, Rap, Indie, Rock, Electronic, Phonk). */
+    suspend fun getCuratedArtists(genre: String = "all", limit: Int = 24): List<DeezerArtist> = withContext(Dispatchers.IO) {
         val seeds = when (genre.lowercase()) {
+            "all" -> listOf(
+                "The Weeknd", "Billie Eilish", "Travis Scott", "Arctic Monkeys",
+                "Drake", "Dua Lipa", "Miyagi", "Tame Impala",
+                "Linkin Park", "SZA", "Kanye West", "Daft Punk",
+                "Playboi Carti", "Radiohead", "Post Malone", "Lana Del Rey"
+            )
             "rap", "hip-hop" -> listOf("Drake", "Travis Scott", "Eminem", "Kendrick Lamar", "Kanye West", "Playboi Carti", "Big Baby Tape", "OG Buda", "Kizaru", "Miyagi")
-            "rock" -> listOf("Queen", "Nirvana", "Linkin Park", "Rammstein", "Arctic Monkeys", "The Weeknd", "Imagine Dragons", "Король и Шут", "Би-2", "Сплин")
+            "indie" -> listOf("Arctic Monkeys", "Tame Impala", "The Neighbourhood", "Cigarettes After Sex", "Mac DeMarco", "Lana Del Rey", "Radiohead", "Mitski", "Clairo", "Gorillaz")
+            "rock" -> listOf("Queen", "Nirvana", "Linkin Park", "Rammstein", "Arctic Monkeys", "Imagine Dragons", "Deftones", "Король и Шут", "Би-2", "Сплин")
             "phonk" -> listOf("Kordhell", "DVRST", "SXMPRA", "Ghostface Playa", "Pharmacist", "Hensonn", "INTERWORLD", "RAVE", "Pradaaslife", "Kaito Shoma")
             "r&b", "soul" -> listOf("The Weeknd", "SZA", "Frank Ocean", "Brent Faiyaz", "Daniel Caesar", "Joji", "Giveon", "Steve Lacy", "Childish Gambino", "Summer Walker")
             "electronic", "edm" -> listOf("Daft Punk", "Avicii", "David Guetta", "Calvin Harris", "Skrillex", "Marshmello", "Martin Garrix", "Kygo", "Alan Walker", "Swedish House Mafia")
             else -> listOf("Taylor Swift", "Billie Eilish", "Dua Lipa", "Ed Sheeran", "Ariana Grande", "Harry Styles", "Bruno Mars", "Adele", "Rihanna", "Post Malone", "Lady Gaga", "Coldplay")
         }
-        val result = mutableListOf<DeezerArtist>()
-        for (name in seeds.take(limit)) {
-            val a = getArtistByName(name)
-            if (a != null && a.picture.isNotBlank()) {
-                result.add(a)
-            }
+        coroutineScope {
+            seeds.take(limit).map { name ->
+                async {
+                    runCatching { getArtistByName(name) }.getOrNull()
+                }
+            }.awaitAll()
+                .filterNotNull()
+                .filter { it.picture.isNotBlank() }
+                .distinctBy { it.id }
         }
-        result
     }
 
     // --- JSON Parsing Helpers ---
@@ -343,6 +384,27 @@ object DeezerApi {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             list.add(parseAlbum(o))
+        }
+        return list
+    }
+
+    private fun parsePlaylistList(arr: JSONArray): List<DeezerPlaylist> {
+        val list = mutableListOf<DeezerPlaylist>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val pic = o.optString("picture_xl")
+                .ifBlank { o.optString("picture_big") }
+                .ifBlank { o.optString("picture_medium") }
+                .ifBlank { o.optString("picture") }
+            list.add(
+                DeezerPlaylist(
+                    id = o.optLong("id"),
+                    title = o.optString("title"),
+                    picture = pic,
+                    nbTracks = o.optInt("nb_tracks"),
+                    userName = o.optJSONObject("user")?.optString("name").orEmpty(),
+                ),
+            )
         }
         return list
     }

@@ -2,8 +2,9 @@ package app.votify.mobile.ui.library
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,44 +12,45 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.QueueMusic
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.votify.mobile.ui.theme.VotifyColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,29 +60,18 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.votify.mobile.R
 import app.votify.mobile.data.Track
-import app.votify.mobile.data.local.PlaylistSummary
 import app.votify.mobile.ui.components.Artwork
-import app.votify.mobile.ui.components.CircleIconButton
-import app.votify.mobile.ui.components.PillChip
 import app.votify.mobile.ui.components.PlaylistNameDialog
-import app.votify.mobile.ui.components.SectionHeader
-import app.votify.mobile.ui.components.TrackRow
-import app.votify.mobile.ui.components.VotifyCard
-import app.votify.mobile.ui.components.pluralTracks
-import app.votify.mobile.ui.theme.VotifyColors
+import app.votify.mobile.ui.components.rememberVotifyHaptic
+import app.votify.mobile.ui.components.pressBounce
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
-private enum class LibraryFilter(val title: String) {
-    All("Все"),
-    Playlists("Плейлисты"),
-    History("История"),
-    Tracks("Треки"),
-    Artists("Артисты"),
+enum class LibraryTab(val label: String) {
+    ALL("Все"),
+    PLAYLISTS("Плейлисты"),
+    ARTISTS("Авторы")
 }
 
-/**
- * «Моя Медиатека»: Favourites hero (live count + play), playlists grid with "new playlist",
- * recent history preview. All data comes from Room via [LibraryViewModel].
- */
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
@@ -88,221 +79,422 @@ fun LibraryScreen(
     contentPadding: PaddingValues,
     onPlay: (List<Track>, Int) -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenDownloaded: () -> Unit = onOpenFavorites,
     onOpenHistory: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onImport: () -> Unit,
+    onOpenAccount: () -> Unit = onOpenSettings,
+    onOpenSearch: () -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
 ) {
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val downloadedTracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val recent by viewModel.recent.collectAsStateWithLifecycle()
     val downloadedIds by viewModel.downloadedIds.collectAsStateWithLifecycle()
-    val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
+    val followedArtists by viewModel.followedArtists.collectAsStateWithLifecycle()
+    val haptic = rememberVotifyHaptic()
 
-    var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
+    val favCovers = remember(favorites) {
+        favorites.mapNotNull { it.cover.takeIf { c -> c.isNotBlank() } }.distinct().take(4)
+    }
+    val downloadedCovers = remember(downloadedTracks) {
+        downloadedTracks.mapNotNull { it.cover.takeIf { c -> c.isNotBlank() } }
+            .distinct()
+            .take(4)
+    }
+
+    val pagerState = rememberPagerState(pageCount = { LibraryTab.entries.size })
+    val coroutineScope = rememberCoroutineScope()
+    val activeTab = LibraryTab.entries[pagerState.currentPage]
     var creating by rememberSaveable { mutableStateOf(false) }
+    var sortAlpha by rememberSaveable { mutableStateOf(false) }
+    var sortReverse by rememberSaveable { mutableStateOf(false) }
+    var addMenuExpanded by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            top = contentPadding.calculateTopPadding() + 8.dp,
-            bottom = contentPadding.calculateBottomPadding() + 16.dp,
-        ),
+    val sortedPlaylists = remember(playlists, sortAlpha, sortReverse) {
+        val base = if (sortAlpha) playlists.sortedBy { it.name.lowercase() } else playlists
+        if (sortReverse) base.reversed() else base
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(VotifyColors.SurfaceBase),
     ) {
-        item {
+        // 1. TOP HEADER: Unified Sort/Filter pill on left, Search & Add(+) on right
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(72.dp)
-                    .padding(horizontal = 20.dp),
+                modifier = Modifier
+                    .height(42.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = "Моя медиатека",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.8).sp,
-                    ),
-                    color = Color.White,
-                )
-                Surface(
-                    onClick = onOpenSettings,
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-                    modifier = Modifier.size(44.dp),
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptic()
+                            sortAlpha = !sortAlpha
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.nav_settings),
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = "Сортировка",
+                        tint = if (sortAlpha) MaterialTheme.colorScheme.primary else VotifyColors.TextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptic()
+                            sortReverse = !sortReverse
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapVert,
+                        contentDescription = "Порядок",
+                        tint = if (sortReverse) MaterialTheme.colorScheme.primary else VotifyColors.TextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircleIconBtn(
+                    icon = Icons.Outlined.Search,
+                    desc = "Поиск",
+                    onClick = {
+                        haptic()
+                        onOpenSearch()
+                    },
+                )
+                Box {
+                    CircleIconBtn(
+                        icon = Icons.Outlined.Add,
+                        desc = "Добавить",
+                        onClick = {
+                            haptic()
+                            addMenuExpanded = true
+                        },
+                    )
+                    DropdownMenu(
+                        expanded = addMenuExpanded,
+                        onDismissRequest = { addMenuExpanded = false },
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = VotifyColors.SurfaceContainerHigh,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 12.dp,
+                        border = BorderStroke(1.dp, VotifyColors.BorderSubtle),
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Создать плейлист",
+                                    color = VotifyColors.TextPrimary,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.Add,
+                                    contentDescription = null,
+                                    tint = VotifyColors.TextPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            onClick = {
+                                addMenuExpanded = false
+                                creating = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Импорт по ссылке или из файла",
+                                    color = VotifyColors.TextPrimary,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.Link,
+                                    contentDescription = null,
+                                    tint = VotifyColors.TextPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            onClick = {
+                                addMenuExpanded = false
+                                onImport()
+                            },
                         )
                     }
                 }
             }
         }
 
-        item {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+        // 2. BIG EDITORIAL TABS: Все / Плейлисты / Авторы
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            LibraryTab.entries.forEachIndexed { idx, tab ->
+                val selected = activeTab == tab
+                Text(
+                    text = tab.label,
+                    color = if (selected) VotifyColors.TextPrimary else VotifyColors.TextMuted.copy(alpha = 0.6f),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.clickable {
+                        haptic()
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(idx)
+                        }
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        // 3. SWIPEABLE PAGER ACROSS ALL / PLAYLISTS / ARTISTS
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) { pageIndex ->
+            val pageTab = LibraryTab.entries[pageIndex]
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = 0.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                ),
             ) {
-                items(LibraryFilter.entries) { f ->
-                    val isSelected = f == filter
-                    Surface(
-                        onClick = { filter = f },
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (isSelected) Color.White.copy(alpha = 0.20f) else Color.Transparent,
-                        border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                        modifier = Modifier.height(40.dp),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 20.dp),
+                if (pageTab == LibraryTab.ALL || pageTab == LibraryTab.PLAYLISTS) {
+                    val gridItems = buildList<@Composable (Modifier) -> Unit> {
+                        add { mod ->
+                            LibraryCard(
+                                title = "Любимые",
+                                sub = "${favorites.size} треков",
+                                modifier = mod,
+                                onClick = {
+                                    haptic()
+                                    onOpenFavorites()
+                                },
+                            ) {
+                                SmartCollectionArt(
+                                    covers = favCovers,
+                                    emptyIcon = {
+                                        Icon(
+                                            imageVector = Icons.Filled.Favorite,
+                                            contentDescription = null,
+                                            tint = VotifyColors.TextPrimary,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                        add { mod ->
+                            LibraryCard(
+                                title = "Скачанные",
+                                sub = "${downloadedTracks.size} треков",
+                                modifier = mod,
+                                onClick = {
+                                    haptic()
+                                    onOpenDownloaded()
+                                },
+                            ) {
+                                SmartCollectionArt(
+                                    covers = downloadedCovers,
+                                    emptyIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.FileDownload,
+                                            contentDescription = null,
+                                            tint = VotifyColors.TextPrimary,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                        sortedPlaylists.forEach { pl ->
+                            add { mod ->
+                                LibraryCard(
+                                    title = pl.name,
+                                    sub = "${pl.trackCount} треков",
+                                    modifier = mod,
+                                    onClick = {
+                                        haptic()
+                                        onOpenPlaylist(pl.id)
+                                    },
+                                ) {
+                                    if (!pl.cover.isNullOrBlank()) {
+                                        Artwork(
+                                            url = pl.cover,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentDescription = pl.name,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = pl.name.take(1).uppercase(),
+                                            color = VotifyColors.TextPrimary,
+                                            fontSize = 32.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val rows = gridItems.chunked(2)
+                    items(rows.size) { rowIdx ->
+                        val row = rows[rowIdx]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            row[0](Modifier.weight(1f))
+                            if (row.size > 1) {
+                                row[1](Modifier.weight(1f))
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(14.dp)) }
+                }
+
+                if (pageTab == LibraryTab.ALL || pageTab == LibraryTab.ARTISTS) {
+                    if (pageTab == LibraryTab.ALL && followedArtists.isNotEmpty()) {
+                        item {
                             Text(
-                                text = f.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                ),
-                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.65f),
+                                text = "Авторы",
+                                color = VotifyColors.TextMuted,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
                         }
                     }
-                }
-            }
-        }
 
-        if (filter == LibraryFilter.All) {
-            item {
-                FavoritesHero(
-                    favorites = favorites,
-                    onOpen = onOpenFavorites,
-                    onPlay = { if (favorites.isNotEmpty()) onPlay(favorites, 0) },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                Spacer(Modifier.height(12.dp))
-                ImportServiceCard(onImport = onImport, modifier = Modifier.padding(horizontal = 16.dp))
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-
-        if (filter == LibraryFilter.All) {
-            item {
-                SectionHeader(
-                    title = stringResource(R.string.library_playlists),
-                    action = stringResource(R.string.library_new_playlist),
-                    onAction = { creating = true },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
-            if (playlists.isEmpty()) {
-                item {
-                    EmptyHint(
-                        text = stringResource(R.string.library_playlists_empty),
-                        icon = Icons.Outlined.QueueMusic,
-                        actionLabel = stringResource(R.string.action_create),
-                        onAction = { creating = true },
-                    )
-                }
-            } else {
-                item {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                    ) {
-                        items(playlists, key = { it.id }) { p ->
-                            PlaylistCard(p, onClick = { onOpenPlaylist(p.id) })
-                        }
-                        item {
-                            NewPlaylistCard(onClick = { creating = true })
-                        }
-                    }
-                }
-            }
-            item { Spacer(Modifier.height(16.dp)) }
-        }
-
-        if (filter == LibraryFilter.Playlists) {
-            item {
-                SectionHeader(
-                    title = stringResource(R.string.library_playlists),
-                    action = stringResource(R.string.library_new_playlist),
-                    onAction = { creating = true },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
-            if (playlists.isEmpty()) {
-                item {
-                    EmptyHint(
-                        text = stringResource(R.string.library_playlists_empty),
-                        icon = Icons.Outlined.QueueMusic,
-                        actionLabel = stringResource(R.string.action_create),
-                        onAction = { creating = true },
-                    )
-                }
-            } else {
-                val gridItems: List<LibraryPlaylistItem> = listOf(LibraryPlaylistItem.Create) + playlists.map { LibraryPlaylistItem.Playlist(it) }
-                items(gridItems.chunked(2)) { rowItems ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        rowItems.forEach { item ->
-                            when (item) {
-                                is LibraryPlaylistItem.Create -> {
-                                    NewPlaylistGridCard(
-                                        onClick = { creating = true },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                is LibraryPlaylistItem.Playlist -> {
-                                    PlaylistGridCard(
-                                        p = item.summary,
-                                        onClick = { onOpenPlaylist(item.summary.id) },
-                                        modifier = Modifier.weight(1f),
+                    if (followedArtists.isEmpty()) {
+                        if (pageTab == LibraryTab.ARTISTS) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "У вас пока нет сохранённых авторов.\nНажмите на сердечко на странице автора, чтобы сохранить его в медиатеку.",
+                                        color = VotifyColors.TextMuted,
+                                        fontSize = 14.sp,
+                                        textAlign = TextAlign.Center,
                                     )
                                 }
                             }
                         }
-                        if (rowItems.size == 1) {
-                            Spacer(Modifier.weight(1f))
+                    } else {
+                        val chunked = followedArtists.chunked(2)
+                        items(chunked.size) { rowIndex ->
+                            val row = chunked[rowIndex]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                row.forEach { artistItem ->
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                haptic()
+                                                onOpenArtist(artistItem.name)
+                                            },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.85f)
+                                                .aspectRatio(1f)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (artistItem.photoUrl.isNotBlank()) {
+                                                Artwork(
+                                                    url = artistItem.photoUrl,
+                                                    contentDescription = artistItem.name,
+                                                    shape = CircleShape,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = artistItem.name.take(1).uppercase(),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontSize = 28.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            text = artistItem.name,
+                                            color = VotifyColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Автор",
+                                            color = VotifyColors.TextMuted,
+                                            fontSize = 12.sp,
+                                        )
+                                    }
+                                }
+                                if (row.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
-                }
-            }
-            item { Spacer(Modifier.height(16.dp)) }
-        }
-
-        if (filter == LibraryFilter.All || filter == LibraryFilter.History) {
-            item {
-                SectionHeader(
-                    title = stringResource(R.string.library_history),
-                    action = if (recent.isNotEmpty()) stringResource(R.string.action_more) else null,
-                    onAction = onOpenHistory,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
-            if (recent.isEmpty()) {
-                item { EmptyHint(text = stringResource(R.string.library_history_empty), icon = Icons.Outlined.History) }
-            } else {
-                val shown = if (filter == LibraryFilter.History) recent else recent.take(6)
-                items(shown, key = { it.id }) { t ->
-                    TrackRow(
-                        track = t,
-                        isCurrent = t.id == currentTrackId,
-                        onClick = { onPlay(shown, shown.indexOf(t)) },
-                        onMore = { viewModel.openMenu(t) },
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        downloaded = t.id in downloadedIds,
-                        downloadFraction = downloadProgress[t.id]?.fraction,
-                    )
                 }
             }
         }
@@ -321,310 +513,112 @@ fun LibraryScreen(
     }
 }
 
-/** «Импортировать из сервиса» card: opens the import screen. */
 @Composable
-private fun ImportServiceCard(onImport: () -> Unit, modifier: Modifier = Modifier) {
-    val cardBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    val iconCircleBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-    val iconTint = MaterialTheme.colorScheme.primary
-    val titleColor = MaterialTheme.colorScheme.onSurface
-    val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(cardBg)
-            .clickable(onClick = onImport)
-            .padding(12.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(iconCircleBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Outlined.Download,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Импортировать из сервиса",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "Spotify, YouTube, SoundCloud",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 13.sp,
-                    ),
-                    color = subtitleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(
-                text = "›",
-                fontSize = 24.sp,
-                color = subtitleColor,
-                modifier = Modifier.padding(end = 6.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun FavoritesHero(favorites: List<Track>, onOpen: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) {
-    val accent = MaterialTheme.colorScheme.primary
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color.White.copy(alpha = 0.08f),
-        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Favorite,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Любимые",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = Color.White,
-                )
-                Text(
-                    text = pluralTracks(favorites.size),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 13.sp,
-                    ),
-                    color = Color.White.copy(alpha = 0.65f),
-                )
-            }
-            IconButton(
-                onClick = onPlay,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = stringResource(R.string.player_play),
-                    tint = accent,
-                    modifier = Modifier.size(40.dp),
-                )
-            }
-        }
-    }
-}
-
-private sealed interface LibraryPlaylistItem {
-    data object Create : LibraryPlaylistItem
-    data class Playlist(val summary: PlaylistSummary) : LibraryPlaylistItem
-}
-
-@Composable
-private fun PlaylistGridCard(
-    p: PlaylistSummary,
+private fun CircleIconBtn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    desc: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.clickable(onClick = onClick),
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
     ) {
-        Artwork(
-            url = p.cover,
-            size = 150.dp,
-            shape = RoundedCornerShape(20.dp),
+        Icon(icon, desc, tint = VotifyColors.TextPrimary, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun SmartCollectionArt(
+    covers: List<String>,
+    emptyIcon: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        when {
+            covers.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(16.dp),
+                ) {
+                    emptyIcon()
+                }
+            }
+            covers.size < 4 -> {
+                Artwork(
+                    url = covers.first(),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            else -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(modifier = Modifier.weight(1f)) {
+                        Artwork(url = covers[0], shape = RoundedCornerShape(0.dp), modifier = Modifier.weight(1f).fillMaxHeight())
+                        Artwork(url = covers[1], shape = RoundedCornerShape(0.dp), modifier = Modifier.weight(1f).fillMaxHeight())
+                    }
+                    Row(modifier = Modifier.weight(1f)) {
+                        Artwork(url = covers[2], shape = RoundedCornerShape(0.dp), modifier = Modifier.weight(1f).fillMaxHeight())
+                        Artwork(url = covers[3], shape = RoundedCornerShape(0.dp), modifier = Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryCard(
+    title: String,
+    sub: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .pressBounce(interactionSource, pressedScale = 0.94f)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f),
-        )
-        Text(
-            text = p.name,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            text = pluralTracks(p.trackCount),
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.sp,
-            ),
-            color = Color.White.copy(alpha = 0.65f),
-        )
-    }
-}
-
-@Composable
-private fun NewPlaylistGridCard(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.clickable(onClick = onClick),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.08f)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                Icons.Outlined.Add,
-                null,
-                tint = Color.White.copy(alpha = 0.65f),
-                modifier = Modifier.size(36.dp),
-            )
+            content()
         }
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = "Новый",
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = Color.White,
+            text = title,
+            color = VotifyColors.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
         )
         Text(
-            text = "Создать",
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.sp,
-            ),
-            color = Color.White.copy(alpha = 0.65f),
-        )
-    }
-}
-
-@Composable
-private fun PlaylistCard(p: PlaylistSummary, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .width(150.dp)
-            .clickable(onClick = onClick),
-    ) {
-        Artwork(
-            url = p.cover,
-            size = 150.dp,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.size(150.dp),
-        )
-        Text(
-            text = p.name,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = Color.White,
+            text = sub,
+            color = VotifyColors.TextMuted,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
         )
-        Text(
-            text = pluralTracks(p.trackCount),
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.sp,
-            ),
-            color = Color.White.copy(alpha = 0.65f),
-        )
-    }
-}
-
-@Composable
-private fun NewPlaylistCard(onClick: () -> Unit) {
-    Column(
-        Modifier
-            .width(150.dp)
-            .clickable(onClick = onClick),
-    ) {
-        Box(
-            Modifier
-                .size(150.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.08f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Outlined.Add, null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(36.dp))
-        }
-        Text(
-            text = "Новый",
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            text = "Создать",
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.sp,
-            ),
-            color = Color.White.copy(alpha = 0.65f),
-        )
-    }
-}
-
-@Composable
-private fun EmptyHint(
-    text: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    VotifyCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = VotifyColors.TextMuted, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.height(8.dp))
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = VotifyColors.TextMuted, textAlign = TextAlign.Center)
-            if (actionLabel != null && onAction != null) {
-                Spacer(Modifier.height(12.dp))
-                PillChip(text = actionLabel, selected = true, onClick = onAction)
-            }
-        }
     }
 }

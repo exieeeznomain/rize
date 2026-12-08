@@ -147,7 +147,12 @@ class SettingsRepository(context: Context) {
         )
     }
 
-    suspend fun setTheme(v: AppTheme) = store.edit { it[Keys.theme] = v.key }
+    suspend fun setTheme(v: AppTheme) = store.edit { p ->
+        p[Keys.theme] = v.key
+        val cur = parseCustomPrefs(p[Keys.customPrefs] ?: "")
+        val (mode, name) = v.toPrefsPair()
+        p[Keys.customPrefs] = cur.copy(themeMode = mode, themeName = name).toJson()
+    }
     suspend fun setArtworkStyle(v: ArtworkStyle) = store.edit { it[Keys.artwork] = v.key }
     suspend fun setAudioQuality(v: AudioQuality) = store.edit { it[Keys.quality] = v.key }
     suspend fun setShowLyricsOverArtwork(v: Boolean) = store.edit { it[Keys.lyricsOverArt] = v }
@@ -157,7 +162,41 @@ class SettingsRepository(context: Context) {
     suspend fun setPlayerBackground(v: PlayerBackground) = store.edit { it[Keys.playerBackground] = v.key }
     suspend fun setCustomTheme(json: String) = store.edit { it[Keys.customTheme] = json.trim() }
     suspend fun setBackgroundUrl(url: String) = store.edit { it[Keys.backgroundUrl] = url.trim() }
-    suspend fun setCustomPrefs(json: String) = store.edit { it[Keys.customPrefs] = json.trim() }
+    suspend fun setCustomPrefs(json: String) = store.edit { p ->
+        val trimmed = json.trim()
+        p[Keys.customPrefs] = trimmed
+        if (trimmed.isNotBlank()) {
+            p[Keys.theme] = parseCustomPrefs(trimmed).toAppTheme().key
+        }
+    }
+    suspend fun updateCustomPrefs(transform: (CustomPrefs) -> CustomPrefs) = store.edit { p ->
+        val cur = parseCustomPrefs(p[Keys.customPrefs] ?: "")
+        val next = transform(cur)
+        p[Keys.customPrefs] = next.toJson()
+        p[Keys.theme] = next.toAppTheme().key
+    }
+    suspend fun importCloudSettings(
+        themeKey: String,
+        customTheme: String,
+        customPrefsJson: String,
+        backgroundUrl: String,
+    ) = store.edit { p ->
+        p[Keys.backgroundUrl] = backgroundUrl.trim()
+        if (customTheme.isNotBlank()) p[Keys.customTheme] = customTheme.trim()
+        val resolvedTheme = when {
+            themeKey.isNotBlank() -> AppTheme.fromKey(themeKey)
+            customPrefsJson.isNotBlank() -> parseCustomPrefs(customPrefsJson).toAppTheme()
+            else -> AppTheme.fromKey(p[Keys.theme])
+        }
+        p[Keys.theme] = resolvedTheme.key
+        val basePrefs = if (customPrefsJson.isNotBlank()) {
+            parseCustomPrefs(customPrefsJson)
+        } else {
+            parseCustomPrefs(p[Keys.customPrefs] ?: "")
+        }
+        val (mode, name) = resolvedTheme.toPrefsPair()
+        p[Keys.customPrefs] = basePrefs.copy(themeMode = mode, themeName = name).toJson()
+    }
     suspend fun setFirebaseConfig(json: String) = store.edit { it[Keys.firebaseConfig] = json.trim() }
 
     suspend fun setAccount(

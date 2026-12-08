@@ -160,6 +160,42 @@ class VotifyApi(
 
     suspend fun pullSync(): SyncData = get("api/sync/get")
 
+    // ---- Listening statistics sync on hosting ----
+
+    suspend fun pushAccountStats(
+        uid: String,
+        displayName: String,
+        handle: String,
+        statsPublic: Boolean,
+        snapshot: CloudStatsSnapshot,
+    ): CloudStatsSnapshot? = runCatching {
+        if (uid.isBlank()) return@runCatching null
+        val snapObj = json.parseToJsonElement(snapshot.toJson())
+        val payload = buildJsonObject {
+            put("uid", uid)
+            put("displayName", displayName)
+            put("handle", handle)
+            put("statsPublic", statsPublic)
+            put("snapshot", snapObj)
+        }
+        val text = execute(
+            Request.Builder()
+                .url(url("api/stats/sync"))
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build(),
+        )
+        json.decodeFromString<StatsSyncResponse>(text).stats
+    }.getOrNull()
+
+    suspend fun pullAccountStats(uid: String): CloudStatsSnapshot? = runCatching {
+        if (uid.isBlank()) return@runCatching null
+        get<StatsSyncResponse>("api/stats/me", "uid" to uid).stats
+    }.getOrNull()
+
+    suspend fun fetchWrappedRawJson(year: Int, uid: String): String? = runCatching {
+        if (uid.isBlank()) null else getRaw("api/stats/wrapped/$year", "uid" to uid)
+    }.getOrNull()
+
     suspend fun setAudioQuality(quality: String): NetworkSettings {
         val body = """{"audioQuality":"$quality"}""".toRequestBody(JSON_MEDIA)
         val req = Request.Builder().url(url("api/network/settings")).post(body).build()
@@ -171,6 +207,9 @@ class VotifyApi(
 
     @kotlinx.serialization.Serializable
     private data class NetworkSettingsUpdate(val updated: Boolean = false, val config: NetworkSettings = NetworkSettings())
+
+    @kotlinx.serialization.Serializable
+    private data class StatsSyncResponse(val ok: Boolean = false, val stats: CloudStatsSnapshot? = null)
 
 
     private fun url(path: String, vararg params: Pair<String, String>): HttpUrl {

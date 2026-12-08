@@ -48,6 +48,10 @@ object DownloadTracker {
         if (success) _downloaded.value = _downloaded.value + trackId
     }
 
+    fun clearAllProgress() {
+        _progress.value = emptyMap()
+    }
+
     fun removeDownloaded(trackId: String) {
         _downloaded.value = _downloaded.value - trackId
     }

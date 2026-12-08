@@ -20,6 +20,8 @@ data class CustomPrefs(
     // ---- Основные ----
     val notifications: Boolean = true,
     val canvas: Boolean = false,
+    /** Показывать статистику прослушиваний всем пользователям в публичном профиле. */
+    val statsPublic: Boolean = false,
 
     // ---- Аудио ----
     val audioEngine: String = "ytdlp", // ytdlp | audius
@@ -60,6 +62,8 @@ data class CustomPrefs(
     val glassAlpha: Int = 60,
     /** Сила размытия под стеклом, 0..60 dp. Работает и у панели, и у интерфейса. */
     val glassBlur: Int = 20,
+    /** Тип стекла: balance | frosted | vivid | clear */
+    val glassType: String = "balance",
     /** Служебный флаг: старые поля прозрачности уже перенесены в glass*. */
     val glassMigrated: Boolean = false,
     @Deprecated("Заменено на glassEnabled/glassAlpha/glassBlur — одно стекло на всю тему")
@@ -82,9 +86,15 @@ data class CustomPrefs(
     val navBarLiquidGlass: Boolean = false,
     val navBarHeight: Int = 64, // 48..80 (dp)
     val navBarIsland: Boolean = false,
+    /** Скругление верхних краёв нижнего дока, 0..32 dp. */
+    val dockCornerRadius: Int = 20,
+    /** Затемнение нижнего дока, 0..100 % (100 % — полностью непрозрачный тёмный). */
+    val dockDim: Int = 55,
+    /** Размытие (блюр) нижнего дока, 0..60 dp. */
+    val dockBlur: Int = 20,
 
     // ---- Плеер ----
-    val playerDesign: String = "bitchord", // bitchord (BitChord / С текстами на фото) | new (New player) | old (Old player)
+    val playerDesign: String = PlayerDesign.Rize.key, // rize (default) | spotisy | pixel
     val playerStyle: String = "vinyl", // vinyl | square | blur  (maps ArtworkStyle)
     val titleAlign: String = "center", // center | left
     val sliderStyle: String = "ios", // ios | classic
@@ -142,6 +152,7 @@ data class CustomPrefs(
 
     // ---- Первый запуск ----
     val welcomeDone: Boolean = false,
+    val preferredArtists: List<String> = emptyList(),
 
     // ---- Пресеты ----
     val presets: List<NamedPreset> = emptyList(),
@@ -191,7 +202,8 @@ fun CustomPrefs.toAppTheme(): AppTheme = when (themeMode) {
     "light" -> AppTheme.Light
     "system" -> AppTheme.System
     else -> when (themeName.lowercase()) {
-        "graphite", "amoled" -> AppTheme.Graphite
+        "amoled", "oled", "trueblack" -> AppTheme.OledBlack
+        "graphite", "neutral", "dark" -> AppTheme.Graphite
         "violet" -> AppTheme.Violet
         "azure", "sky", "aqua" -> AppTheme.Azure
         "emerald", "mint" -> AppTheme.Emerald
@@ -206,12 +218,30 @@ fun CustomPrefs.toAppTheme(): AppTheme = when (themeMode) {
 fun AppTheme.toPrefsPair(): Pair<String, String> = when (this) {
     AppTheme.Light -> "light" to "neutral"
     AppTheme.System -> "system" to "neutral"
-    AppTheme.Graphite -> "dark" to "graphite"
+    AppTheme.OledBlack -> "dark" to "amoled"
+    AppTheme.Graphite -> "dark" to "neutral"
     AppTheme.Violet -> "dark" to "violet"
     AppTheme.Azure -> "dark" to "azure"
     AppTheme.Emerald -> "dark" to "emerald"
     AppTheme.Amber -> "dark" to "amber"
     AppTheme.Rose -> "dark" to "rose"
     AppTheme.Workshop -> "dark" to "workshop"
-    AppTheme.OledBlack -> "dark" to "neutral"
+}
+
+/**
+ * Selectable full-screen player UI designs rendered in [app.votify.mobile.ui.player.PlayerScreen].
+ * Defaults to stock [Rize] for new installs and legacy values ("new", "old", "classic").
+ */
+enum class PlayerDesign(val key: String, val assetUrl: String) {
+    Rize("rize", "file:///android_asset/rize-web/player.html"),
+    Spotisy("spotisy", "file:///android_asset/rize-web/player-spotisy.html"),
+    Pixel("pixel", "file:///android_asset/rize-web/player-pixel.html");
+
+    companion object {
+        fun fromKey(key: String?): PlayerDesign = when (key?.trim()?.lowercase()) {
+            Spotisy.key -> Spotisy
+            Pixel.key -> Pixel
+            else -> Rize
+        }
+    }
 }

@@ -95,15 +95,26 @@ class HomeViewModel(
      *  - exclude       = the recent tracks themselves, so the wave brings *new* music
      * Falls back to the generic /api/recommendations when there is no history yet.
      */
-    fun refresh() {
+    fun refresh(extraArtistSeeds: List<String> = emptyList()) {
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, error = null) }
             val recentTracks = runCatching { library.recent(limit = 30).first() }.getOrDefault(emptyList())
             val playlistArtists = runCatching { library.playlistArtists(limit = 8) }.getOrDefault(emptyList())
-            // Wave seeds: what the user PLAYS (history) + what they COLLECT (playlists, favorites).
-            val artistSeeds = (runCatching { library.topArtists(limit = 6) }.getOrDefault(emptyList()) + playlistArtists)
+            val onboardingArtists = runCatching {
+                app.votify.mobile.data.parseCustomPrefs(
+                    app.votify.mobile.VotifyApp.instance.settings.settings.first().customPrefs
+                ).preferredArtists
+            }.getOrDefault(emptyList())
+            // Wave seeds: what the user PLAYS (history) + COLLECTS (playlists) + CHOSE during onboarding.
+            val artistSeeds = (
+                runCatching { library.topArtists(limit = 6) }.getOrDefault(emptyList()) +
+                    playlistArtists +
+                    extraArtistSeeds +
+                    onboardingArtists
+                )
+                .filter { it.isNotBlank() }
                 .distinct()
-                .take(6)
+                .take(8)
             val favorites = runCatching { library.favorites.first() }.getOrDefault(emptyList())
 
             // Якоря — то, что человек реально слушал/любит: по ним ищем похожее.
@@ -152,17 +163,16 @@ class HomeViewModel(
                         )
                     }
 
-                    // Artists: user top artists + underground favorites
-                    val userArtists = artistSeeds.map { name ->
+                    // Artists: only real artists from user's history, playlists, or onboarding picks
+                    val allArtists = artistSeeds.map { name ->
                         HomeArtistItem(
                             name = name,
                             followers = appContext.getString(R.string.home_library_subtitle),
                             avatarUrl = wave.firstOrNull { it.artist.contains(name, true) }?.cover,
                         )
-                    }
-                    val allArtists = (userArtists + curatedArtists()).distinctBy { it.name.lowercase() }
+                    }.distinctBy { it.name.lowercase() }
 
-                    // Releases: derive from wave tracks or curated
+                    // Releases: derive only from real wave tracks
                     val releaseItems = wave.take(6).map { t ->
                         HomeReleaseItem(
                             title = t.title,
@@ -170,7 +180,7 @@ class HomeViewModel(
                             cover = t.cover,
                             track = t,
                         )
-                    }.ifEmpty { curatedReleases }
+                    }
 
                     _state.update {
                         it.copy(
@@ -192,8 +202,8 @@ class HomeViewModel(
                             isLoading = false,
                             error = e.message ?: "error",
                             forYouPlaylists = emptyList(),
-                            forYouArtists = curatedArtists(),
-                            forYouReleases = curatedReleases,
+                            forYouArtists = emptyList(),
+                            forYouReleases = emptyList(),
                         )
                     }
                 }
@@ -207,74 +217,5 @@ class HomeViewModel(
                 onPlay(tracks, 0)
             }
         }
-    }
-
-    private fun curatedArtists(): List<HomeArtistItem> = listOf(
-        HomeArtistItem(
-            name = "ONDA ANDAR",
-            followers = appContext.getString(R.string.followers_count, "59.8K"),
-                avatarUrl = "https://i.scdn.co/image/ab6761610000e5ebc1fbf0465a3c1a851bb8d929",
-            ),
-            HomeArtistItem(
-                name = "zhanulka",
-                followers = appContext.getString(R.string.followers_count, "48.1K"),
-                avatarUrl = "https://i.scdn.co/image/ab6761610000e5eb1d279cfbb6e300170a75d506",
-            ),
-            HomeArtistItem(
-                name = "madk1d",
-                followers = appContext.getString(R.string.followers_count, "72.4K"),
-                avatarUrl = "https://i.scdn.co/image/ab6761610000e5ebb6b95b8d0cbbcfcb92a2a01d",
-            ),
-            HomeArtistItem(
-                name = "ICEGERGERT",
-                followers = appContext.getString(R.string.followers_count, "125K"),
-                avatarUrl = "https://i.scdn.co/image/ab6761610000e5ebff2dbe2cfa3065a319409893",
-            ),
-            HomeArtistItem(
-                name = "Friendly Thug 52",
-                followers = appContext.getString(R.string.followers_count, "210K"),
-                avatarUrl = "https://i.scdn.co/image/ab6761610000e5ebcb53aeb3f76023253b27b9ef",
-            ),
-            HomeArtistItem(
-                name = "Toxi$",
-                followers = appContext.getString(R.string.followers_count, "315K"),
-                avatarUrl = "https://i.scdn.co/image/ab6761610000e5ebd74f514b7410313a96898d9a",
-            ),
-            HomeArtistItem(
-                name = "VILLIAN",
-                followers = appContext.getString(R.string.followers_count, "38.2K"),
-                avatarUrl = "https://i.scdn.co/image/ab6761610000e5eb6046e7f77f0d0ecceb6e147e",
-            ),
-        )
-
-    companion object {
-
-        private val curatedReleases = listOf(
-            HomeReleaseItem(
-                title = "Мало",
-                artist = "AVICH",
-                cover = "https://i.scdn.co/image/ab67616d0000b273ba95a32ec484dfce047c32e5",
-            ),
-            HomeReleaseItem(
-                title = "БУНКЕР",
-                artist = "ktsukoma",
-                cover = "https://i.scdn.co/image/ab67616d0000b273f608f654b4231b2682976d8b",
-            ),
-            HomeReleaseItem(
-                title = "VIP",
-                artist = "ARTEM SHILOVETS",
-                cover = "https://i.scdn.co/image/ab67616d0000b273415cf2aeaf5513fa096dfc8e",
-            ),
-            HomeReleaseItem(
-                title = "HEAVY METAL 2",
-                artist = "163ONMYNECK",
-                cover = "https://i.scdn.co/image/ab67616d0000b2734e56598586f1eef811559ee5",
-            ),
-            HomeReleaseItem(
-                title = "GLORY HILL",
-                artist = "Bushido Zho",
-                cover = "https://i.scdn.co/image/ab67616d0000b273ef3ec3a06ad3776602c114f0",
-            ),
-        )
     }
 }

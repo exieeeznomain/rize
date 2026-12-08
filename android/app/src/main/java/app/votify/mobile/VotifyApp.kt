@@ -39,6 +39,9 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
     lateinit var library: LibraryRepository
         private set
 
+    lateinit var accountStats: app.votify.mobile.data.AccountStatsRepository
+        private set
+
     lateinit var settings: SettingsRepository
         private set
 
@@ -50,6 +53,10 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
         private set
 
     lateinit var updateManager: app.votify.mobile.data.AppUpdateManager
+        private set
+
+    @Volatile
+    var initialSettings: app.votify.mobile.data.Settings = app.votify.mobile.data.Settings()
         private set
 
     @Volatile
@@ -77,6 +84,8 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
         // the first API call (home screen) must already point at the user's PC, not 10.0.2.2.
         // An empty address means standalone mode (no server needed at all).
         val boot = bootstrap()
+        initialSettings = boot.settings
+        currentPrefs = app.votify.mobile.data.parseCustomPrefs(boot.settings.customPrefs)
         api = VotifyApi(boot.serverUrl.ifBlank { BuildConfig.API_BASE_URL })
         api.authToken = boot.account?.token
 
@@ -84,7 +93,9 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
         app.votify.mobile.data.EmbeddedMusicSource.downloadsDir = java.io.File(filesDir, "downloads")
 
         database = VotifyDatabase.create(this)
-        library = LibraryRepository(database)
+        library = LibraryRepository(database, this)
+        library.setCurrentUserId(boot.account?.let { it.uid.ifBlank { it.email } } ?: "")
+        accountStats = app.votify.mobile.data.AccountStatsRepository(this, database, settings, appScope, api)
         music = MusicRepository(api, settings, appScope)
         // Automatic account cloud backup: every change (favorites, playlists, settings)
         // is pushed to the signed-in user's private Firestore document a few seconds later.
@@ -92,7 +103,10 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
         player = PlayerController(
             context = this,
             scope = appScope,
-            onTrackStarted = { track -> library.recordPlay(track) },
+            onTrackStarted = { track ->
+                library.recordPlay(track)
+                accountStats.recordPlay(track)
+            },
         )
         appScope.launch {
             settings.settings.collect { s ->
@@ -101,24 +115,10 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
         }
         updateManager = app.votify.mobile.data.AppUpdateManager(this, appScope)
         updateManager.checkForUpdate()
+        app.votify.mobile.data.DiagnosticLogger.logCountry(
+            "init country=${java.util.Locale.getDefault().country}, lang=${java.util.Locale.getDefault().language}, tz=${java.util.TimeZone.getDefault().id}"
+        )
         app.votify.mobile.widget.WidgetUpdateHelper.updateAll(this)
-
-        // Initial restore check if signed in and local library is empty
-        appScope.launch(Dispatchers.IO) {
-            val acct = boot.account ?: settings.account.first() ?: return@launch
-            if (!acct.isFirebase) return@launch
-            val sync = app.votify.mobile.data.CloudSync(database, settings)
-            if (!sync.hasLocalData()) {
-                val cfg = app.votify.mobile.data.FirebaseRest.effectiveConfig(settings.settings.first().firebaseConfig) ?: return@launch
-                val client = app.votify.mobile.data.FirebaseRest(cfg)
-                val token = runCatching { client.refreshIdToken(acct.refreshToken) }.getOrNull() ?: acct.token
-                val cloud = client.pullFullCloudSync(token, acct.uid)
-                if (cloud != null && (cloud.favorites.isNotEmpty() || cloud.playlists.isNotEmpty())) {
-                    CloudSyncAuto.suppressFor(20000)
-                    sync.importBlob(cloud)
-                }
-            }
-        }
     }
 
     /**
@@ -128,14 +128,20 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
      */
     private fun bootstrap(): BootConfig = runBlocking {
         withTimeoutOrNull(2_000) {
+            val s = settings.settings.first()
             BootConfig(
-                serverUrl = settings.settings.first().serverUrl,
+                serverUrl = s.serverUrl,
                 account = settings.account.first(),
+                settings = s,
             )
-        } ?: BootConfig(serverUrl = "", account = null)
+        } ?: BootConfig(serverUrl = "", account = null, settings = app.votify.mobile.data.Settings())
     }
 
-    private data class BootConfig(val serverUrl: String, val account: Account?)
+    private data class BootConfig(
+        val serverUrl: String,
+        val account: Account?,
+        val settings: app.votify.mobile.data.Settings,
+    )
 
     companion object {
         lateinit var instance: VotifyApp

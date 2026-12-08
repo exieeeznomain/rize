@@ -50,11 +50,29 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         enableHighRefreshRate()
         requestNotificationPermissionIfNeeded()
+        restoreAliasesCompatibility()
         setContent {
             // VotifyRoot applies VotifyTheme itself (the palette comes from user settings).
             VotifyRoot()
         }
-        reconcileAppIcon()
+    }
+
+    /**
+     * Resets any previously disabled legacy alias states to DEFAULT so any existing home screen
+     * shortcuts from older versions can cleanly resolve to MainActivity without being redirected
+     * to system App Info.
+     */
+    private fun restoreAliasesCompatibility() {
+        val legacy = listOf("Current", "Crimson", "Mono", "Mint", "Lime", "Violet", "Bw", "Glass", "Classic", "Custom")
+        legacy.forEach { suffix ->
+            runCatching {
+                packageManager.setComponentEnabledSetting(
+                    android.content.ComponentName(this, "app.votify.mobile.VotifyLauncher.$suffix"),
+                    PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        }
     }
 
     /**

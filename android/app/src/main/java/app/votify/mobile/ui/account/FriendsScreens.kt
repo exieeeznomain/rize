@@ -336,18 +336,18 @@ fun UserScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF141414))
+                .background(VotifyColors.SurfaceBase)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringRes(R.string.nav_back), tint = Color.White)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringRes(R.string.nav_back), tint = VotifyColors.TextPrimary)
             }
             Spacer(Modifier.width(8.dp))
             Text(
                 stringRes(R.string.friend_profile),
                 style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
+                color = VotifyColors.TextPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
             )
@@ -365,10 +365,10 @@ fun UserScreen(
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // 1. Hero Card
+                // 1. Hero Card (unified with ProfileScreen)
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF181818),
+                    shape = RoundedCornerShape(24.dp),
+                    color = VotifyColors.SurfaceContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Box(Modifier.fillMaxWidth()) {
@@ -394,7 +394,7 @@ fun UserScreen(
                                 p.name,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
+                                color = VotifyColors.TextPrimary,
                                 textAlign = TextAlign.Center,
                                 fontSize = 20.sp,
                                 maxLines = 1,
@@ -405,7 +405,7 @@ fun UserScreen(
                                 "@" + p.handle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontFamily = FontFamily.Monospace,
-                                color = Color(0xFFA3A3A3),
+                                color = VotifyColors.TextMuted,
                                 fontSize = 13.sp,
                                 modifier = Modifier
                                     .clickable {
@@ -416,7 +416,7 @@ fun UserScreen(
                             Text(
                                 stringRes(R.string.profile_role_user),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF737373),
+                                color = VotifyColors.TextMuted,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
                             )
@@ -424,7 +424,7 @@ fun UserScreen(
                                 Text(
                                     p.about,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFA3A3A3),
+                                    color = VotifyColors.TextSecondary,
                                     textAlign = TextAlign.Center,
                                     fontSize = 13.sp,
                                     modifier = Modifier.padding(bottom = 12.dp),
@@ -480,7 +480,23 @@ fun UserScreen(
                     }
                 }
 
-                // 2. Favorite track
+                // 2. Listening Stats (blurred with lock overlay when private)
+                val pubStats = p.publicStats
+                if (!p.statsPublic) {
+                    ListeningStatsSection(
+                        stats = app.votify.mobile.data.ListeningStats(),
+                        isOwnProfile = false,
+                        isLocked = true,
+                    )
+                } else if (pubStats != null && pubStats.totalPlays > 0) {
+                    ListeningStatsSection(
+                        stats = pubStats,
+                        isOwnProfile = false,
+                        onPlayTrack = onPlayFav,
+                    )
+                }
+
+                // 3. Favorite track
                 val fav = p.favTrack
                 if (fav != null) {
                     FavoriteTrackCard(
@@ -492,8 +508,8 @@ fun UserScreen(
                 // 3. Playlists
                 if (p.playlists.isNotEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFF181818),
+                        shape = RoundedCornerShape(24.dp),
+                        color = VotifyColors.SurfaceContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(16.dp)) {
@@ -506,14 +522,14 @@ fun UserScreen(
                                         stringRes(R.string.profile_playlists),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        color = VotifyColors.TextPrimary,
                                         fontSize = 17.sp,
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         stringRes(R.string.profile_tracks_count, p.playlists.size),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF737373),
+                                        color = VotifyColors.TextMuted,
                                         fontSize = 12.sp,
                                     )
                                 }
@@ -535,7 +551,7 @@ fun UserScreen(
                                             pl.name,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
+                                            color = VotifyColors.TextPrimary,
                                             fontSize = 15.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -543,7 +559,7 @@ fun UserScreen(
                                         Text(
                                             stringRes(R.string.profile_tracks_count, pl.count),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF737373),
+                                            color = VotifyColors.TextMuted,
                                             fontSize = 12.sp,
                                         )
                                     }

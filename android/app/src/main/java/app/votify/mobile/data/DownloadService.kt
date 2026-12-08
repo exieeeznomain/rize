@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class DownloadService : Service() {
 
-    private data class QueuedTrack(val id: String, val title: String)
+    private data class QueuedTrack(val id: String, val title: String, val artist: String = "", val cover: String = "")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = ArrayDeque<QueuedTrack>()
@@ -50,6 +50,8 @@ class DownloadService : Service() {
     private val done = AtomicInteger(0)
     private val failed = AtomicInteger(0)
     private var cancelled = false
+    private var exportToDevice = false
+    private var targetTreeUri: android.net.Uri? = null
     private var lastPercent = -1
     private var lastPush = 0L
 
@@ -62,11 +64,23 @@ class DownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
+            DiagnosticLogger.logDownload("DownloadService: CANCEL requested")
             cancelled = true
+            queue.clear()
             stopWorker()
+            DownloadTracker.clearAllProgress()
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
             return START_NOT_STICKY
+        }
+
+        if (intent?.action == ACTION_DOWNLOAD_PLAYLIST) {
+            queue.clear()
+            done.set(0)
+            failed.set(0)
+            exportToDevice = intent.getBooleanExtra(EXTRA_EXPORT_TO_DEVICE, false)
+            val treeStr = intent.getStringExtra(EXTRA_TARGET_TREE_URI).orEmpty()
+            targetTreeUri = if (treeStr.isNotBlank()) android.net.Uri.parse(treeStr) else null
         }
 
         val ids = intent?.getStringArrayListExtra(EXTRA_IDS).orEmpty()
@@ -75,7 +89,12 @@ class DownloadService : Service() {
             return START_NOT_STICKY
         }
         val titles = intent?.getStringArrayListExtra(EXTRA_TITLES).orEmpty()
-        ids.forEachIndexed { i, id -> queue.add(QueuedTrack(id, titles.getOrElse(i) { "" })) }
+        val artists = intent?.getStringArrayListExtra(EXTRA_ARTISTS).orEmpty()
+        val covers = intent?.getStringArrayListExtra(EXTRA_COVERS).orEmpty()
+        DiagnosticLogger.logDownload("DownloadService: queued=${ids.size}, exportToDevice=$exportToDevice, customFolder=${targetTreeUri != null}")
+        ids.forEachIndexed { i, id ->
+            queue.add(QueuedTrack(id, titles.getOrElse(i) { "" }, artists.getOrElse(i) { "" }, covers.getOrElse(i) { "" }))
+        }
 
         // A fresh batch restarts the counters; extra tracks queued mid-run extend the total
         // (it is recomputed from done + failed + queue size on every track).
@@ -123,6 +142,15 @@ class DownloadService : Service() {
                             val percent = (((index + fraction) / total) * 100).toInt().coerceIn(0, 100)
                             throttledPush(index, total, item.title, percent, known = bytes > 0)
                         }
+                        if (ok && !cancelled && exportToDevice) {
+                            val fmt = VotifyApp.instance.getCurrentCustomPrefs().downloadFormat
+                            val tree = targetTreeUri
+                            if (tree != null) {
+                                music.exportTrackToTreeUri(this@DownloadService, tree, item.id, item.title, item.artist, fmt, item.cover)
+                            } else {
+                                music.exportTrack(this@DownloadService, item.id, item.title, item.artist, fmt, item.cover)
+                            }
+                        }
                         if (ok) done.incrementAndGet() else failed.incrementAndGet()
                     }
                 }
@@ -167,6 +195,7 @@ class DownloadService : Service() {
         val ok = done.get()
         val bad = failed.get()
         val total = ok + bad
+        DiagnosticLogger.logDownload("DownloadService: finish ok=$ok, failed=$bad, cancelled=$cancelled")
         val text = when {
             cancelled -> getString(R.string.notif_download_cancelled)
             bad == 0 && total == 1 -> getString(R.string.notif_download_done_one)
@@ -234,12 +263,50 @@ class DownloadService : Service() {
     companion object {
 
         private const val ACTION_CANCEL = "app.votify.mobile.action.CANCEL_DOWNLOADS"
+        const val ACTION_DOWNLOAD_PLAYLIST = "app.votify.mobile.action.DOWNLOAD_PLAYLIST"
         private const val EXTRA_IDS = "ids"
         private const val EXTRA_TITLES = "titles"
+        private const val EXTRA_ARTISTS = "artists"
+        private const val EXTRA_COVERS = "covers"
+        private const val EXTRA_EXPORT_TO_DEVICE = "export_to_device"
+        private const val EXTRA_TARGET_TREE_URI = "target_tree_uri"
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 4201
         /** Сколько треков качаем одновременно (плейлист перестал уходить в часы). */
         private const val PARALLEL = 4
+
+        fun startPlaylist(
+            context: Context,
+            ids: List<String>,
+            titles: List<String> = emptyList(),
+            artists: List<String> = emptyList(),
+            covers: List<String> = emptyList(),
+            exportToDevice: Boolean = false,
+            targetTreeUri: android.net.Uri? = null,
+        ) {
+            if (ids.isEmpty()) return
+            val intent = Intent(context, DownloadService::class.java).apply {
+                action = ACTION_DOWNLOAD_PLAYLIST
+                putStringArrayListExtra(EXTRA_IDS, ArrayList(ids))
+                putStringArrayListExtra(EXTRA_TITLES, ArrayList(titles))
+                putStringArrayListExtra(EXTRA_ARTISTS, ArrayList(artists))
+                putStringArrayListExtra(EXTRA_COVERS, ArrayList(covers))
+                putExtra(EXTRA_EXPORT_TO_DEVICE, exportToDevice)
+                if (targetTreeUri != null) {
+                    putExtra(EXTRA_TARGET_TREE_URI, targetTreeUri.toString())
+                }
+            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+                .onFailure { startBestEffort(context, intent) }
+        }
+
+        fun cancel(context: Context) {
+            DownloadTracker.clearAllProgress()
+            val intent = Intent(context, DownloadService::class.java).apply {
+                action = ACTION_CANCEL
+            }
+            runCatching { context.startService(intent) }
+        }
 
         /**
          * Queue [ids] for offline download. [titles] is optional and only used for the

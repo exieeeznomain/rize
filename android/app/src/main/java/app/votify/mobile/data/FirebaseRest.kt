@@ -104,6 +104,8 @@ data class ProfileInfo(
     val ds: String = "",
     val site: String = "",
     val color: String = "",
+    val statsPublic: Boolean = false,
+    val publicStats: ListeningStats? = null,
 )
 
 
@@ -564,8 +566,12 @@ class FirebaseRest(private val config: FirebaseConfig) {
     private fun fInt(fields: JsonObject?, key: String): Int =
         fields?.get(key)?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toIntOrNull() ?: 0
 
+    private fun fBool(fields: JsonObject?, key: String): Boolean? =
+        fields?.get(key)?.jsonObject?.get("booleanValue")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+
     private fun str(v: String) = buildJsonObject { put("stringValue", v) }
     private fun int(v: Int) = buildJsonObject { put("integerValue", v.toString()) }
+    private fun bool(v: Boolean) = buildJsonObject { put("booleanValue", v) }
     // Клиентское время в ISO-формате. Сентинел "serverTimestamp" REST API
     // отклоняет в документ-записях («Invalid value at ...timestampValue»),
     // а client time для updatedAt/createdAt/addedAt равноценен.
@@ -651,6 +657,9 @@ class FirebaseRest(private val config: FirebaseConfig) {
         val banner = fStr(fields, "banner").ifBlank {
             fStr(secondaryFields, "banner")
         }
+        val statsPublic = fBool(fields, "statsPublic") ?: fBool(secondaryFields, "statsPublic") ?: false
+        val rawStats = fStr(fields, "publicStats").ifBlank { fStr(secondaryFields, "publicStats") }
+        val publicStats = if (statsPublic) ListeningStats.fromPublicJson(rawStats) else null
         return ProfileInfo(
             uid = uid,
             name = name,
@@ -666,6 +675,8 @@ class FirebaseRest(private val config: FirebaseConfig) {
             ds = fStr(fields, "ds").ifBlank { fStr(secondaryFields, "ds") },
             site = fStr(fields, "site").ifBlank { fStr(secondaryFields, "site") },
             color = fStr(fields, "color").ifBlank { fStr(secondaryFields, "color") },
+            statsPublic = statsPublic,
+            publicStats = publicStats,
         )
     }
 
@@ -680,19 +691,10 @@ class FirebaseRest(private val config: FirebaseConfig) {
                 profDoc?.let { pr -> pr.keys.forEach { k -> put(k, pr.getValue(k)) } }
             }
             var info = profileFromFields(uid, profDoc, userDoc)
-            if (info.playlists.isEmpty()) {
+            if (info.playlists.isEmpty() && profDoc?.containsKey("playlists") != true) {
                 val webLib = httpGetJsonOrNull(docUrl("users/$uid/sync/library"), idToken)
                     ?.jsonObject?.get("fields")?.jsonObject
                 val pl = playlistsFromWebLibrary(webLib)
-                if (pl.isNotEmpty()) info = info.copy(playlists = pl)
-            }
-            if (info.playlists.isEmpty()) {
-                // Android-формат: blob в users/{uid}.sync (тот же SyncBlob, что в CloudSync)
-                val blob = runCatching {
-                    Json { ignoreUnknownKeys = true }.decodeFromString(SyncBlob.serializer(), fStr(userDoc, "sync"))
-                }.getOrNull()
-                val pl = blob?.playlists?.map { PlaylistInfo(it.name, it.tracks.size, it.tracks.firstOrNull()?.c ?: "") }
-                    ?: emptyList()
                 if (pl.isNotEmpty()) info = info.copy(playlists = pl)
             }
             info
@@ -704,14 +706,18 @@ class FirebaseRest(private val config: FirebaseConfig) {
         runCatching {
             var blob: SyncBlob? = null
             // 1. Android sync blob from users/$uid
-            val userDoc = httpGetJsonOrNull(docUrl("users/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
+            val userDocRaw = httpGetJsonOrNull(docUrl("users/$uid"), idToken)?.jsonObject
+            val userDoc = userDocRaw?.get("fields")?.jsonObject
+            val androidUpdateTime = (userDocRaw?.get("updateTime") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
             val syncStr = fStr(userDoc, "sync")
             if (syncStr.isNotBlank()) {
                 blob = runCatching { json.decodeFromString(SyncBlob.serializer(), syncStr) }.getOrNull()
             }
 
             // 2. PC sync library from users/$uid/sync/library
-            val libDoc = httpGetJsonOrNull(docUrl("users/$uid/sync/library"), idToken)?.jsonObject?.get("fields")?.jsonObject
+            val libDocRaw = httpGetJsonOrNull(docUrl("users/$uid/sync/library"), idToken)?.jsonObject
+            val libDoc = libDocRaw?.get("fields")?.jsonObject
+            val pcUpdateTime = (libDocRaw?.get("updateTime") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
             val pcPlaylistsMap = libDoc?.get("playlists")?.jsonObject?.get("mapValue")?.jsonObject?.get("fields")?.jsonObject
 
             val favs = mutableListOf<SyncFavorite>()
@@ -768,8 +774,28 @@ class FirebaseRest(private val config: FirebaseConfig) {
             val mergedHistory = (baseHistory + pcHistory).distinctBy { it.track.id }.sortedByDescending { it.playedAt }
 
             if (blob != null) {
-                val mergedFavs = (blob.favorites + favs).distinctBy { it.track.id }
-                val mergedPls = (blob.playlists + pls).distinctBy { it.name }
+                val pcIsNewer = pcUpdateTime.isNotBlank() && (androidUpdateTime.isBlank() || pcUpdateTime > androidUpdateTime)
+                val mergedFavs = if (pcIsNewer) (blob.favorites + favs).distinctBy { it.track.id } else blob.favorites
+                val mergedPls = if (pcIsNewer && pls.isNotEmpty()) {
+                    val allPlsMap = LinkedHashMap<String, SyncPlaylist>()
+                    for (p in (blob.playlists + pls)) {
+                        val existing = allPlsMap[p.name]
+                        if (existing == null) {
+                            allPlsMap[p.name] = p
+                        } else {
+                            val mergedTracks = (existing.tracks + p.tracks).distinctBy { it.id.ifBlank { "${it.t}_${it.a}" } }
+                            allPlsMap[p.name] = existing.copy(
+                                tracks = mergedTracks,
+                                cover = existing.cover ?: p.cover,
+                                createdAt = minOf(existing.createdAt, p.createdAt),
+                            )
+                        }
+                    }
+                    allPlsMap.values.toList()
+                } else {
+                    // Android blob is newer/authoritative: do not resurrect deleted playlists from old PC doc
+                    blob.playlists
+                }
                 SyncBlob(
                     v = blob.v,
                     theme = themeStr.ifBlank { blob.theme },
@@ -812,6 +838,8 @@ class FirebaseRest(private val config: FirebaseConfig) {
         ds: String? = null,
         site: String? = null,
         color: String? = null,
+        statsPublic: Boolean? = null,
+        publicStats: ListeningStats? = null,
     ): Unit = withContext(Dispatchers.IO) {
         val handleLower = handle.trim().lowercase().removePrefix("@")
         val existingDoc = httpGetJsonOrNull(docUrl("profiles/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
@@ -854,6 +882,14 @@ class FirebaseRest(private val config: FirebaseConfig) {
             ds?.let { put("ds", str(it)) }
             site?.let { put("site", str(it)) }
             color?.let { put("color", str(it)) }
+            statsPublic?.let { pub ->
+                put("statsPublic", bool(pub))
+                if (pub && publicStats != null) {
+                    put("publicStats", str(publicStats.toPublicJson()))
+                } else if (!pub) {
+                    put("publicStats", str(""))
+                }
+            }
             put("updatedAt", serverTs())
 
             if (favTrack != null) {
@@ -879,6 +915,10 @@ class FirebaseRest(private val config: FirebaseConfig) {
         if (ds != null) maskFields.add("ds")
         if (site != null) maskFields.add("site")
         if (color != null) maskFields.add("color")
+        if (statsPublic != null) {
+            maskFields.add("statsPublic")
+            maskFields.add("publicStats")
+        }
         if (favTrack != null || clearFavTrack) {
             maskFields.add("favTrack")
         }
@@ -1068,6 +1108,32 @@ class FirebaseRest(private val config: FirebaseConfig) {
             http.newCall(histRequest).execute().use { }
         }
 
+    /** Сохранить накопительную статистику прослушиваний в приватный документ аккаунта users/{uid}/sync/stats. */
+    suspend fun pushAccountStats(idToken: String, uid: String, snapshot: CloudStatsSnapshot): Unit =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("fields", buildJsonObject {
+                    put("statsJson", str(snapshot.toJson()))
+                    put("updatedAt", serverTs())
+                })
+            }
+            val request = Request.Builder().url(docUrl("users/$uid/sync/stats"))
+                .header("Authorization", "Bearer $idToken")
+                .patch(body.toString().toRequestBody(JSON))
+                .build()
+            http.newCall(request).execute().use { }
+        }
+
+    /** Прочитать накопительную статистику прослушиваний из users/{uid}/sync/stats. */
+    suspend fun pullAccountStats(idToken: String, uid: String): CloudStatsSnapshot? =
+        withContext(Dispatchers.IO) {
+            val fields = httpGetJsonOrNull(docUrl("users/$uid/sync/stats"), idToken)
+                ?.jsonObject?.get("fields")?.jsonObject
+                ?: return@withContext null
+            val raw = fStr(fields, "statsJson")
+            CloudStatsSnapshot.fromJson(raw)
+        }
+
     /** Returns the updateTime string of the user's sync library or user document to detect external changes. */
     suspend fun fetchCloudLibraryUpdateTime(idToken: String, uid: String): String? = withContext(Dispatchers.IO) {
         val url = "https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/users/$uid/sync/library?mask.fieldPaths=updatedAt&key=${config.apiKey}"
@@ -1120,6 +1186,15 @@ class FirebaseRest(private val config: FirebaseConfig) {
                 runCatching { getProfile(idToken, handleUid) }.getOrNull()?.let { found[handleUid] = it }
             }
             found.values.filter { it.uid != excludeUid }.toList()
+        }
+
+    /** Публичные профили пользователей из Firestore для подбора музыкального двойника. */
+    suspend fun listPublicProfiles(idToken: String, excludeUid: String, limit: Int = 80): List<ProfileInfo> =
+        withContext(Dispatchers.IO) {
+            listDocs(idToken, "profiles", limit)
+                .mapNotNull { (uid, fields) ->
+                    if (uid == excludeUid) null else profileFromFields(uid, fields)
+                }
         }
 
     /** Список друзей: users/{me}/friends + публичные профили каждого. */

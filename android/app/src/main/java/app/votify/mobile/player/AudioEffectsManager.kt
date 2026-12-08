@@ -63,18 +63,39 @@ object AudioEffectsManager {
     }
 
     fun setReverb(preset: String) {
+        if (_reverbPreset.value == preset) return
         _reverbPreset.value = preset
         applyReverb()
+        updateSafeOutputVolume()
     }
 
     fun setBassBoost(enabled: Boolean) {
+        if (_bassBoostEnabled.value == enabled) return
         _bassBoostEnabled.value = enabled
         applyBassBoost()
+        updateSafeOutputVolume()
     }
 
     fun setEqualizerBands(bands: List<Float>) {
-        _equalizerBands.value = bands.take(10)
+        val clamped = bands.take(10).map { it.coerceIn(-12f, 12f) }
+        if (_equalizerBands.value == clamped) return
+        _equalizerBands.value = clamped
         applyEqualizer()
+        updateSafeOutputVolume()
+    }
+
+    /**
+     * Prevents sudden loudness jumps when BassBoost / Reverb / heavy EQ are toggled
+     * by gently keeping headroom on ExoPlayer's output gain.
+     */
+    private fun updateSafeOutputVolume() {
+        val p = player ?: return
+        val targetVol = computeSafePlayerVolume(
+            bands = _equalizerBands.value,
+            bassBoost = _bassBoostEnabled.value,
+            reverbPreset = _reverbPreset.value,
+        )
+        runCatching { p.volume = targetVol }
     }
 
     /**
@@ -109,6 +130,7 @@ object AudioEffectsManager {
         applyBassBoost()
         applyEqualizer()
         applyNormalization()
+        updateSafeOutputVolume()
     }
 
     private fun applyReverb() {
@@ -124,19 +146,19 @@ object AudioEffectsManager {
 
         runCatching {
             if (presetReverb == null) {
-                // Priority 0, Audio Session 0 for auxiliary effects
                 presetReverb = PresetReverb(0, 0)
             }
             presetReverb?.let { reverb ->
-                val presetCode = when (preset) {
-                    "hall" -> PresetReverb.PRESET_LARGEHALL
-                    "room" -> PresetReverb.PRESET_LARGEROOM
-                    "plate" -> PresetReverb.PRESET_PLATE
-                    else -> PresetReverb.PRESET_MEDIUMHALL
+                val (presetCode, sendLevel) = when (preset) {
+                    "hall" -> PresetReverb.PRESET_LARGEHALL to 0.48f
+                    "room" -> PresetReverb.PRESET_LARGEROOM to 0.34f
+                    "plate" -> PresetReverb.PRESET_PLATE to 0.40f
+                    else -> PresetReverb.PRESET_MEDIUMHALL to 0.38f
                 }
                 reverb.preset = presetCode
                 reverb.enabled = true
-                p.setAuxEffectInfo(AuxEffectInfo(reverb.id, 1.0f))
+                // Keep aux send level moderate (<= 0.48f instead of 1.0f) to prevent HAL clipping blasts
+                p.setAuxEffectInfo(AuxEffectInfo(reverb.id, sendLevel))
             }
         }.onFailure { e ->
             Log.w(TAG, "Failed to apply PresetReverb ($preset): ${e.message}")
@@ -148,6 +170,7 @@ object AudioEffectsManager {
         val enabled = _bassBoostEnabled.value
         if (!enabled || sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId <= 0) {
             runCatching {
+                bassBoost?.setStrength(0.toShort())
                 bassBoost?.enabled = false
             }
             return
@@ -159,7 +182,8 @@ object AudioEffectsManager {
             }
             bassBoost?.let { bb ->
                 if (bb.strengthSupported) {
-                    bb.setStrength(1000.toShort())
+                    // Musical 420/1000 bass boost instead of 1000/1000 full-scale clipping blast
+                    bb.setStrength(420.toShort())
                 }
                 bb.enabled = true
             }
@@ -174,31 +198,73 @@ object AudioEffectsManager {
             runCatching { equalizer?.enabled = false }
             return
         }
-        val bands = _equalizerBands.value
-        val isFlat = bands.all { kotlin.math.abs(it) < 0.05f }
+        val rawBands = _equalizerBands.value
+        val isFlat = rawBands.all { kotlin.math.abs(it) < 0.05f }
+        val compensatedBands = applySafeHeadroom(rawBands)
+
         runCatching {
             if (equalizer == null) {
-                equalizer = Equalizer(0, sessionId)
+                equalizer = Equalizer(0, sessionId).apply {
+                    // Zero all bands before enabling to prevent initialization pop
+                    for (b in 0 until numberOfBands.toInt()) {
+                        setBandLevel(b.toShort(), 0.toShort())
+                    }
+                }
             }
             equalizer?.let { eq ->
                 val numBands = eq.numberOfBands.toInt()
                 if (numBands > 0) {
                     val bandRange = eq.bandLevelRange // [min, max] in millibels (e.g. -1500..1500)
-                    val minMb = bandRange[0].toInt()
-                    val maxMb = bandRange[1].toInt()
+                    // Clamp to safe +-900 mB (+-9 dB) so hardware DSP never clips
+                    val minMb = bandRange[0].toInt().coerceAtLeast(-900)
+                    val maxMb = bandRange[1].toInt().coerceAtMost(900)
                     val userFreqs = floatArrayOf(32f, 64f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
                     for (b in 0 until numBands) {
                         val centerFreqHz = eq.getCenterFreq(b.toShort()) / 1000f
-                        val gainDb = interpolateGain(centerFreqHz, userFreqs, bands)
-                        val millibels = (gainDb * 100).toInt().coerceIn(minMb, maxMb)
-                        eq.setBandLevel(b.toShort(), millibels.toShort())
+                        val gainDb = if (isFlat) 0f else interpolateGain(centerFreqHz, userFreqs, compensatedBands)
+                        val millibels = (gainDb * 100).toInt().coerceIn(minMb, maxMb).toShort()
+                        if (eq.getBandLevel(b.toShort()) != millibels) {
+                            eq.setBandLevel(b.toShort(), millibels)
+                        }
                     }
-                    eq.enabled = !isFlat
+                    // Keep EQ smoothly engaged once created to avoid AudioFlinger bypass/enable pop
+                    if (!eq.enabled && !isFlat) {
+                        eq.enabled = true
+                    }
                 }
             }
         }.onFailure { e ->
             Log.w(TAG, "Failed to apply Equalizer: ${e.message}")
         }
+    }
+
+    /**
+     * Auto-headroom compensation: prevents digital clipping and sudden volume spikes
+     * by subtracting 65% of the peak positive boost across all bands and clamping to [-9, +9] dB.
+     */
+    internal fun applySafeHeadroom(bands: List<Float>): List<Float> {
+        if (bands.isEmpty()) return emptyList()
+        val clamped = bands.map { it.coerceIn(-9f, 9f) }
+        val maxBoost = clamped.maxOrNull()?.coerceAtLeast(0f) ?: 0f
+        val preampOffset = if (maxBoost > 1.5f) -(maxBoost * 0.65f) else 0f
+        return clamped.map { (it + preampOffset).coerceIn(-9f, 6f) }
+    }
+
+    /**
+     * Computes a safe ExoPlayer output volume multiplier (0.78..1.0) so enabling
+     * BassBoost or Reverb never causes an ear-piercing loudness spike.
+     */
+    internal fun computeSafePlayerVolume(
+        bands: List<Float>,
+        bassBoost: Boolean,
+        reverbPreset: String,
+    ): Float {
+        var vol = 1.0f
+        if (bassBoost) vol -= 0.12f
+        if (reverbPreset != "none") vol -= 0.08f
+        val maxBoost = bands.maxOrNull()?.coerceAtLeast(0f) ?: 0f
+        if (maxBoost > 4f) vol -= 0.05f
+        return vol.coerceIn(0.75f, 1.0f)
     }
 
     private fun interpolateGain(freq: Float, freqs: FloatArray, gains: List<Float>): Float {

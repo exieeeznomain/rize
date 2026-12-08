@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -83,7 +84,7 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     val settings: StateFlow<Settings> =
-        settingsRepo.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Settings())
+        settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, VotifyApp.instance.initialSettings)
 
     /** The workshop color spec currently in effect (customTheme or the active theme's defaults). */
     val colorSpec: StateFlow<WorkshopThemeSpec> = settingsRepo.settings
@@ -93,7 +94,11 @@ class SettingsViewModel(
     /** The Dotify customization blob (Пресеты/Свайпы/Плеер/Интерфейс/…). */
     val prefs: StateFlow<CustomPrefs> = settingsRepo.settings
         .map { parseCustomPrefs(it.customPrefs) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CustomPrefs())
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            parseCustomPrefs(VotifyApp.instance.initialSettings.customPrefs),
+        )
 
     private val _storage = MutableStateFlow(StorageStats())
     val storage: StateFlow<StorageStats> = _storage
@@ -219,11 +224,13 @@ class SettingsViewModel(
         }
     }
 
-    /** Sign out: drop the stored token so requests go out anonymous again. */
+    /** Sign out: drop the stored token and wipe cached user data so requests go out anonymous again. */
     fun logout() {
         viewModelScope.launch {
             settingsRepo.clearAccount()
             api.authToken = null
+            library.setCurrentUserId("")
+            library.clearUserSessionData()
             _events.tryEmit(SettingsEvent.LoggedOut)
         }
     }
@@ -243,12 +250,40 @@ class SettingsViewModel(
     /** Persists the interface language; the settings screen recreates the activity to apply it. */
     fun setLanguage(key: String) = AppLocale.setLanguage(appContext, key)
 
-    /** Update one or more customization fields; the theme mapping is re-applied automatically. */
+    /** Update one or more customization fields; the theme mapping is re-applied atomically. */
     fun updatePrefs(transform: (CustomPrefs) -> CustomPrefs) = launchSave {
-        val cur = parseCustomPrefs(settingsRepo.settings.first().customPrefs)
-        val next = transform(cur)
-        settingsRepo.setCustomPrefs(next.toJson())
-        settingsRepo.setTheme(next.toAppTheme())
+        settingsRepo.updateCustomPrefs(transform)
+    }
+
+    /** Переключить публичность статистики прослушиваний и синхронизировать с облачным профилем. */
+    fun setStatsPublic(public: Boolean) {
+        updatePrefs { it.copy(statsPublic = public) }
+        viewModelScope.launch {
+            val acct = settingsRepo.account.first() ?: return@launch
+            if (!acct.isFirebase) return@launch
+            val pair = firebaseClient(acct) ?: return@launch
+            val (client, token) = pair
+            runCatching {
+                val db = VotifyApp.instance.database
+                val publicStats = if (public) {
+                    val favCount = db.favorites().observeCount().first()
+                    val plsCount = db.playlists().observeSummaries().first().size
+                    VotifyApp.instance.accountStats.snapshot.value.toListeningStats(favCount, plsCount)
+                } else {
+                    null
+                }
+                val curName = acct.username.ifBlank { acct.email.substringBefore('@') }
+                val curHandle = acct.username.substringBefore('@')
+                client.saveProfile(
+                    idToken = token,
+                    uid = acct.uid,
+                    displayName = curName,
+                    handle = curHandle,
+                    statsPublic = public,
+                    publicStats = publicStats,
+                )
+            }
+        }
     }
 
     // ------------------------------------------------------------ Иконка приложения

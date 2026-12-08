@@ -6,12 +6,18 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.votify.mobile.data.ArtistStat
 import app.votify.mobile.data.CloudSync
 import app.votify.mobile.data.FavTrackInfo
 import app.votify.mobile.data.FirebaseRest
+import app.votify.mobile.data.ListeningStats
+import app.votify.mobile.data.ListeningStatsCalculator
 import app.votify.mobile.data.ProfileInfo
 import app.votify.mobile.data.SettingsRepository
+import app.votify.mobile.data.TopTrackStat
 import app.votify.mobile.data.VotifyApi
+import app.votify.mobile.data.parseCustomPrefs
+import app.votify.mobile.data.toJson
 import app.votify.mobile.data.local.VotifyDatabase
 import app.votify.mobile.player.PlayerController
 import app.votify.mobile.R
@@ -20,8 +26,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -82,6 +90,20 @@ class ProfileViewModel(
         database.playlists().observeSummaries()
             .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Видна ли статистика прослушиваний всем (синхронизировано с настройками). */
+    val statsPublic: StateFlow<Boolean> = settingsRepo.settings
+        .map { parseCustomPrefs(it.customPrefs).statsPublic }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** Живая статистика прослушиваний, привязанная к аккаунту (облако + локальный кэш). */
+    val stats: StateFlow<ListeningStats> = combine(
+        app.votify.mobile.VotifyApp.instance.accountStats.snapshot,
+        database.favorites().observeCount(),
+        playlists,
+    ) { snap, favCount, pls ->
+        snap.toListeningStats(favCount, pls.size)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ListeningStats())
+
     private val _events = kotlinx.coroutines.flow.MutableSharedFlow<ProfileEvent>(
         extraBufferCapacity = 8,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -128,6 +150,7 @@ class ProfileViewModel(
                     sync.importBlob(cloud)
                 }
             }
+            runCatching { app.votify.mobile.VotifyApp.instance.accountStats.syncNow() }
             client.getProfile(token, acct.uid)
         }.onSuccess { profile ->
             if (profile != null && profile.name.isNotBlank() && profile.name != acct.username) {
@@ -371,6 +394,8 @@ class ProfileViewModel(
                 val token = validToken(client, acct)
                 val fav = if (s.favCleared) null else (s.stagedFav ?: s.profile?.favTrack)
                 val avatar = s.stagedAvatar ?: s.profile?.avatar
+                val curStatsPublic = parseCustomPrefs(settingsRepo.settings.first().customPrefs).statsPublic
+                val curStats = stats.value
                 client.saveProfile(
                     idToken = token,
                     uid = acct.uid,
@@ -386,6 +411,8 @@ class ProfileViewModel(
                     ds = s.editDs.trim(),
                     site = s.editSite.trim(),
                     color = s.editColor.trim(),
+                    statsPublic = curStatsPublic,
+                    publicStats = if (curStatsPublic) curStats else null,
                 )
             }.onSuccess {
                 settingsRepo.setAccount(
@@ -401,6 +428,36 @@ class ProfileViewModel(
             }.onFailure { e ->
                 _state.update { it.copy(saving = false) }
                 _events.tryEmit(ProfileEvent.Message(e.message ?: "error"))
+            }
+        }
+    }
+
+    /** Переключить видимость статистики прослушиваний (только для себя / для всех). */
+    fun setStatsPublic(public: Boolean) {
+        viewModelScope.launch {
+            val curPrefs = parseCustomPrefs(settingsRepo.settings.first().customPrefs)
+            settingsRepo.setCustomPrefs(curPrefs.copy(statsPublic = public).toJson())
+            _events.tryEmit(
+                ProfileEvent.Message(
+                    if (public) "Статистика открыта для всех" else "Статистика видна только вам",
+                ),
+            )
+            val acct = settingsRepo.account.first() ?: return@launch
+            if (!acct.isFirebase) return@launch
+            val p = _state.value.profile
+            runCatching {
+                val client = client() ?: return@runCatching
+                val token = validToken(client, acct)
+                val curName = p?.name?.ifBlank { null } ?: acct.username.ifBlank { appContext.getString(R.string.profile_role_user) }
+                val curHandle = p?.handle?.ifBlank { null } ?: acct.username.substringBefore('@')
+                client.saveProfile(
+                    idToken = token,
+                    uid = acct.uid,
+                    displayName = curName,
+                    handle = curHandle,
+                    statsPublic = public,
+                    publicStats = if (public) stats.value else null,
+                )
             }
         }
     }

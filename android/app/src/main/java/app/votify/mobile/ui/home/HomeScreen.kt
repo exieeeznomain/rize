@@ -1,11 +1,15 @@
 package app.votify.mobile.ui.home
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -28,10 +32,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,10 +48,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
@@ -56,7 +67,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -91,6 +105,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.votify.mobile.R
 import app.votify.mobile.data.Track
 import app.votify.mobile.ui.components.Artwork
+import app.votify.mobile.ui.components.resolveCoverModel
+import app.votify.mobile.ui.components.pressBounce
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import coil.compose.SubcomposeAsyncImage
+import androidx.compose.ui.layout.ContentScale
 import app.votify.mobile.ui.components.CircleIconButton
 import app.votify.mobile.ui.components.GlassBaseColor
 import app.votify.mobile.ui.components.LocalLiquidGlass
@@ -123,409 +142,710 @@ fun HomeScreen(
     onOpenSite: () -> Unit,
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
+    onPlayPause: () -> Unit = {},
+    favoriteIds: Set<String> = emptySet(),
+    onToggleFavorite: (Track) -> Unit = {},
+    userAvatar: String? = null,
+    userName: String = "Гость",
+    onOpenWrapped: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recent by viewModel.recent.collectAsStateWithLifecycle()
     val favoriteCount by viewModel.favoriteCount.collectAsStateWithLifecycle()
 
-    Column(
+    val listState = rememberLazyListState()
+    val scrollOffsetPx: () -> Float = {
+        if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat()
+        else 1000f
+    }
+    val continueTrack = playerState.current ?: recent.firstOrNull() ?: state.wave.firstOrNull()
+    val heroPagerState = rememberPagerState(pageCount = { 2 })
+    val coroutineScope = rememberCoroutineScope()
+    val showNewYearBanner = remember { app.votify.mobile.data.WrappedSchedule.isNewYearWrappedActive() }
+    val activeWrappedYear = remember { app.votify.mobile.data.WrappedSchedule.activeWrappedYear() }
+    val recentCards = remember(recent, state.wave) {
+        (recent + state.wave).distinctBy { it.id }.take(2)
+    }
+    val forYouTracks = state.forYouTracks.ifEmpty { state.wave }
+
+    Box(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding() + 16.dp),
+            .background(VotifyColors.SurfaceBase)
     ) {
+        // Dynamic background ambient top glow with zero-recomposition GPU parallax
+        HomeTopGlow(
+            coverUrl = continueTrack?.cover.orEmpty(),
+            depth = 600.dp,
+            visibility = {
+                val p = (scrollOffsetPx() / 640f).coerceIn(0f, 1f)
+                1f - (p * 0.85f)
+            },
+            scrollOffsetProvider = scrollOffsetPx,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
+        ) {
+            item(key = "hero", contentType = "hero") {
+                Column {
+                    Spacer(Modifier.height(56.dp))
+                    Spacer(Modifier.height(115.dp))
+                    HeroContinueSection(
+                        continueTrack = continueTrack,
+                        heroPagerState = heroPagerState,
+                        coroutineScope = coroutineScope,
+                        playerState = playerState,
+                        recent = recent,
+                        wave = state.wave,
+                        onPlayPause = onPlayPause,
+                        onPlay = onPlay,
+                        onOpenArtist = onOpenArtist,
+                    )
+                    if (showNewYearBanner) {
+                        Spacer(Modifier.height(14.dp))
+                        NewYearWrappedBanner(
+                            year = activeWrappedYear,
+                            onClick = onOpenWrapped,
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+
+            item(key = "recent", contentType = "recent") {
+                Column {
+                    HomeSectionHeader(
+                        title = stringResource(R.string.home_section_recent),
+                        onClick = onOpenHistory,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (recentCards.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            recentCards.forEach { trk ->
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            val list = if (recent.isNotEmpty()) recent else state.wave
+                                            val index = list.indexOfFirst { it.id == trk.id }.coerceAtLeast(0)
+                                            onPlay(if (list.isNotEmpty()) list else recentCards, index)
+                                        },
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(26.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    ) {
+                                        if (trk.cover.isNotBlank()) {
+                                            Artwork(
+                                                url = trk.cover,
+                                                size = 200.dp,
+                                                shape = RoundedCornerShape(26.dp),
+                                                contentDescription = trk.title,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(
+                                                            Color.Transparent,
+                                                            Color.Black.copy(alpha = 0.40f)
+                                                        )
+                                                    )
+                                                )
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            shadowElevation = 4.dp,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(10.dp)
+                                                .size(36.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.PlayArrow,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF0A0A0A),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = trk.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = VotifyColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = trk.artist,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Normal,
+                                        ),
+                                        color = VotifyColors.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            item(key = "for_you", contentType = "row") {
+                Column {
+                    HomeSectionHeader(
+                        title = stringResource(R.string.home_section_for_you),
+                        onClick = onOpenTrending,
+                    )
+                    if (forYouTracks.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            itemsIndexed(
+                                items = forYouTracks,
+                                key = { index, track -> "fyp_${track.id}_$index" },
+                                contentType = { _, _ -> "track" },
+                            ) { index, track ->
+                                TrackCard(
+                                    track = track,
+                                    onClick = { onPlay(forYouTracks, index) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            item(key = "playlists", contentType = "row") {
+                Column {
+                    HomeSectionHeader(
+                        title = stringResource(R.string.home_section_playlists),
+                        onClick = onOpenFavorites,
+                    )
+                    if (state.forYouPlaylists.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            items(
+                                items = state.forYouPlaylists,
+                                key = { pl -> "pl_${pl.isLocal}_${pl.id}_${pl.name}" },
+                                contentType = { "playlist" },
+                            ) { pl ->
+                                PlaylistCard(
+                                    playlist = pl,
+                                    onClick = {
+                                        if (pl.isLocal) {
+                                            onOpenPlaylist(pl.id)
+                                        } else {
+                                            viewModel.playSearch("${pl.name} ${pl.subtitle}", onPlay)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            item(key = "artists", contentType = "row") {
+                Column {
+                    HomeSectionHeader(
+                        title = stringResource(R.string.home_section_artists),
+                        onClick = null,
+                    )
+                    if (state.forYouArtists.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            items(
+                                items = state.forYouArtists,
+                                key = { artist -> "art_${artist.name}" },
+                                contentType = { "artist" },
+                            ) { artist ->
+                                ArtistCard(
+                                    artist = artist,
+                                    onClick = { onOpenArtist(artist.name) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            item(key = "releases", contentType = "row") {
+                Column {
+                    HomeSectionHeader(
+                        title = stringResource(R.string.home_section_releases),
+                        onClick = null,
+                    )
+                    if (state.forYouReleases.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            items(
+                                items = state.forYouReleases,
+                                key = { release -> "rel_${release.artist}_${release.title}" },
+                                contentType = { "release" },
+                            ) { release ->
+                                ReleaseCard(
+                                    release = release,
+                                    onClick = {
+                                        if (release.track != null) {
+                                            onPlay(listOf(release.track), 0)
+                                        } else {
+                                            viewModel.playSearch("${release.artist} ${release.title}", onPlay)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+        }
+
+        // Top Bar with zero-recomposition GPU scroll-fade
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .graphicsLayer {
+                    val off = scrollOffsetPx()
+                    alpha = (1f - (off / 120f)).coerceIn(0f, 1f)
+                    translationY = (-off * 0.4f).coerceAtMost(36f)
+                },
+        ) {
             HomeHeader(
                 onOpenSearch = onOpenSearch,
                 onOpenSettings = onOpenSettings,
                 onOpenAccount = onOpenAccount,
                 onOpenSite = onOpenSite,
+                userAvatar = userAvatar,
+                userName = userName,
             )
-
-            // --- STAGE: "Твоя волна" (Mockups RIZE 2 & RIZE 3) ---
-            StageWaveHeroSection(
-                tracks = state.wave,
-                isLoading = state.isLoading,
-                error = state.error,
-                isPlaying = playerState.isPlaying,
-                onRefresh = viewModel::refresh,
-                onPlayWave = { if (state.wave.isNotEmpty()) onPlay(state.wave, 0) },
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            // --- "Недавнее" card (Mockups 2 & 3: .rec) ---
-            VotifyCard(
-                Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-                onClick = onOpenHistory,
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(10.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val thumb = recent.firstOrNull()?.cover.orEmpty()
-                    Artwork(
-                        url = thumb,
-                        size = 52.dp,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)),
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.home_recent),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = VotifyColors.TextPrimary,
-                        )
-                        Text(
-                            if (recent.isEmpty()) "Нажмите, чтобы продолжить"
-                            else recent.first().title + " · " + recent.first().artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VotifyColors.TextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (recent.isNotEmpty()) {
-                        CircleIconButton(
-                            onClick = { onPlay(recent, 0) },
-                            size = 38.dp,
-                            contentDescription = stringResource(R.string.player_play),
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, null, tint = VotifyColors.TextPrimary, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = VotifyColors.TextMuted,
-                    )
-                }
-            }
-
-        // --- Main Section: "Для вас" (replacing "Популярное") ---
-        Text(
-            text = stringResource(R.string.home_for_you),
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 6.dp),
-        )
-
-        // 1. "Треки"
-        Text(
-            text = stringResource(R.string.home_tracks),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-            color = VotifyColors.TextMuted,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-        )
-        val forYouTracks = state.forYouTracks.ifEmpty { state.wave }
-        if (forYouTracks.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                itemsIndexed(forYouTracks) { index, track ->
-                    TrackCard(
-                        track = track,
-                        onClick = { onPlay(forYouTracks, index) },
-                    )
-                }
-            }
         }
-
-        // 2. "Плейлисты"
-        Text(
-            text = stringResource(R.string.library_playlists),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-            color = VotifyColors.TextMuted,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
-        )
-        if (state.forYouPlaylists.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(state.forYouPlaylists) { pl ->
-                    PlaylistCard(
-                        playlist = pl,
-                        onClick = {
-                            if (pl.isLocal) {
-                                onOpenPlaylist(pl.id)
-                            } else {
-                                viewModel.playSearch("${pl.name} ${pl.subtitle}", onPlay)
-                            }
-                        },
-                    )
-                }
-            }
-        }
-
-        // 3. "Артисты"
-        Text(
-            text = stringResource(R.string.home_artists),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-            color = VotifyColors.TextMuted,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
-        )
-        if (state.forYouArtists.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                items(state.forYouArtists) { artist ->
-                    ArtistCard(
-                        artist = artist,
-                        onClick = { onOpenArtist(artist.name) },
-                    )
-                }
-            }
-        }
-
-        // 4. "Релизы"
-        Text(
-            text = stringResource(R.string.home_releases),
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 10.dp),
-        )
-        if (state.forYouReleases.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(state.forYouReleases) { release ->
-                    ReleaseCard(
-                        release = release,
-                        onClick = {
-                            if (release.track != null) {
-                                onPlay(listOf(release.track), 0)
-                            } else {
-                                viewModel.playSearch("${release.artist} ${release.title}", onPlay)
-                            }
-                        },
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
     }
 }
 
-/** Header: clean typography "RIZE" on the left, notification / settings on the right (RIZE mockup 2). */
+/** Dynamic ambient top glow matching .bg-glow in rize(3).html with smooth GPU parallax */
+@Composable
+fun HomeTopGlow(
+    coverUrl: String,
+    depth: Dp = 600.dp,
+    visibility: () -> Float = { 1f },
+    scrollOffsetProvider: () -> Float = { 0f },
+    modifier: Modifier = Modifier,
+) {
+    val isDarkTheme = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(depth)
+            .graphicsLayer {
+                alpha = visibility().coerceIn(0f, 1f)
+                translationY = -scrollOffsetProvider() * 0.35f
+            }
+    ) {
+        if (coverUrl.isNotBlank()) {
+            val model = remember(coverUrl) { resolveCoverModel(coverUrl) }
+            coil.compose.AsyncImage(
+                model = model,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = if (isDarkTheme) 0.75f else 0.55f
+                    },
+            )
+        }
+
+        // Ambient vertical mask fading seamlessly to theme surface base
+        val baseColor = VotifyColors.SurfaceBase
+        val overlayStart = if (isDarkTheme) Color.Black.copy(alpha = 0.20f) else baseColor.copy(alpha = 0.22f)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to overlayStart,
+                        0.32f to baseColor.copy(alpha = if (isDarkTheme) 0.35f else 0.52f),
+                        0.60f to baseColor.copy(alpha = if (isDarkTheme) 0.70f else 0.86f),
+                        0.85f to baseColor,
+                        1.0f to baseColor,
+                    )
+                )
+        )
+    }
+}
+
+/** Clean Header: RIZE brand pill on left, Account / Search / Settings discs on right (.top-bar). */
 @Composable
 private fun HomeHeader(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenSite: () -> Unit,
+    userAvatar: String? = null,
+    userName: String = "Гость",
+    onOpenWrapped: () -> Unit = {},
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        // Left: Clean RIZE brand title matching .brand in rize(3).html
         Text(
             text = "RIZE",
             style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 4.sp,
+                letterSpacing = 5.5.sp,
             ),
-            color = Color.White,
+            color = VotifyColors.TextPrimary,
+            modifier = Modifier.clickable(onClick = onOpenSite),
         )
 
+        // Right action buttons matching .top-actions in rize(3).html: Search button + Avatar disc
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.size(42.dp),
+            Surface(
+                onClick = onOpenSearch,
+                shape = CircleShape,
+                color = Color.Transparent,
+                modifier = Modifier.size(40.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.nav_settings),
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(22.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = stringResource(R.string.nav_search),
+                        tint = VotifyColors.TextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onOpenAccount,
+                shape = CircleShape,
+                color = if (!userAvatar.isNullOrBlank()) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.2.dp, VotifyColors.TextPrimary.copy(alpha = 0.18f)),
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (!userAvatar.isNullOrBlank()) {
+                        Artwork(
+                            url = userAvatar,
+                            size = 38.dp,
+                            shape = CircleShape,
+                            contentDescription = userName,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        val initial = userName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "E"
+                        Text(
+                            text = initial,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = VotifyColors.TextPrimary,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 /**
- * Hero section: Stage with vinyl disc, overlapping artwork cards (A, B, C),
- * and large 76dp Play/Pause control for "Твоя волна" (RIZE mockups 2 & 3).
+ * Hero Continue Section with 2-slide carousel and indicator dots matching rize(3).html.
  */
 @Composable
-private fun StageWaveHeroSection(
-    tracks: List<Track>,
-    isLoading: Boolean,
-    error: String?,
-    isPlaying: Boolean,
-    onRefresh: () -> Unit,
-    onPlayWave: () -> Unit,
+private fun HeroContinueSection(
+    continueTrack: Track?,
+    heroPagerState: androidx.compose.foundation.pager.PagerState,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    playerState: app.votify.mobile.player.PlayerUiState,
+    recent: List<Track>,
+    wave: List<Track>,
+    onPlayPause: () -> Unit,
+    onPlay: (List<Track>, Int) -> Unit,
+    onOpenArtist: (String) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-    ) {
-        when {
-            isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(280.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(color = VotifyColors.Primary, strokeWidth = 2.dp)
-                }
-            }
-            error != null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(280.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            stringResource(R.string.search_error),
-                            color = VotifyColors.TextSecondary,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(error, color = VotifyColors.TextMuted, style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(12.dp))
-                        PillChip(text = stringResource(R.string.search_retry), selected = true, onClick = onRefresh)
-                    }
-                }
-            }
-            tracks.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(280.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = heroPagerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp),
+            contentPadding = PaddingValues(0.dp),
+            pageSpacing = 0.dp,
+        ) { page ->
+            if (page == 0) {
+                // Slide 0: "Продолжить"
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        stringResource(R.string.home_wave_empty),
-                        color = VotifyColors.TextSecondary,
-                        style = MaterialTheme.typography.titleSmall,
+                        text = stringResource(R.string.home_continue),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = Color(0xFFCFD8D6),
                     )
-                }
-            }
-            else -> {
-                val isGlass = LocalLiquidGlass.current
-
-                // Stage Container with 1 / 0.92 aspect ratio
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f / 0.92f)
-                        .padding(top = 4.dp),
-                ) {
-                    val w = maxWidth
-                    val h = maxHeight
-
-                    // 1. Track C (bottom right): left: 58%, top: 58%, width: 27%
-                    val trackC = tracks.getOrNull(2) ?: tracks.firstOrNull()
-                    if (trackC != null) {
-                        Artwork(
-                            url = trackC.cover,
-                            size = w * 0.27f,
-                            modifier = Modifier
-                                .offset(x = w * 0.58f, y = h * 0.58f)
-                                .size(w * 0.27f)
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable { onPlayWave() },
-                        )
-                    }
-
-                    // 2. Track B (top right): left: 62%, top: 9%, width: 30%
-                    val trackB = tracks.getOrNull(1) ?: tracks.firstOrNull()
-                    if (trackB != null) {
-                        Artwork(
-                            url = trackB.cover,
-                            size = w * 0.30f,
-                            modifier = Modifier
-                                .offset(x = w * 0.62f, y = h * 0.09f)
-                                .size(w * 0.30f)
-                                .clip(RoundedCornerShape(20.dp))
-                                .clickable { onPlayWave() },
-                        )
-                    }
-
-                    // 3. Track A (front left): left: 0, top: 0, width: 54%
-                    val trackA = tracks.firstOrNull()
-                    if (trackA != null) {
-                        Artwork(
-                            url = trackA.cover,
-                            size = w * 0.54f,
-                            modifier = Modifier
-                                .offset(x = 0.dp, y = 0.dp)
-                                .size(w * 0.54f)
-                                .clip(RoundedCornerShape(24.dp))
-                                .clickable { onPlayWave() },
-                        )
-                    }
-                }
-
-                // Head row: "Твоя волна" + Play/Pause button on the exact same horizontal level
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 14.dp, end = 6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Твоя волна",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = 36.sp,
-                                letterSpacing = (-1.2).sp,
-                            ),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                        )
-
-                        Surface(
-                            onClick = onPlayWave,
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            modifier = Modifier.size(56.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = stringResource(if (isPlaying) R.string.player_pause else R.string.home_play_wave),
-                                    tint = VotifyColors.Primary,
-                                    modifier = Modifier.size(52.dp),
-                                )
-                            }
-                        }
-                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = continueTrack?.title ?: "Dead Inside (Slowed + Reverb)",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.5).sp,
+                            lineHeight = 40.sp,
+                        ),
+                        color = VotifyColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Обычная",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                        text = continueTrack?.artist ?: "АДЛИН",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
+                        color = VotifyColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable {
+                            if (continueTrack != null) onOpenArtist(continueTrack.artist)
+                        },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    val heroPlaySource0 = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = {
+                            if (continueTrack != null) {
+                                if (playerState.current?.id == continueTrack.id) {
+                                    onPlayPause()
+                                } else {
+                                    val list = listOf(continueTrack) + (recent + wave).filter { it.id != continueTrack.id }
+                                    onPlay(list, 0)
+                                }
+                            }
+                        },
+                        interactionSource = heroPlaySource0,
+                        shape = RoundedCornerShape(26.dp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .height(52.dp)
+                            .pressBounce(heroPlaySource0, pressedScale = 0.94f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 28.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            val isContinuePlaying = playerState.isPlaying && playerState.current?.id == continueTrack?.id
+                            Icon(
+                                imageVector = if (isContinuePlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = if (isContinuePlaying) stringResource(R.string.home_pause_btn) else stringResource(R.string.home_play_btn),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.surface,
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Slide 1: "Персональный поток / Моя волна"
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.home_personal_flow),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
                         color = VotifyColors.TextMuted,
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.home_wave_title),
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.5).sp,
+                            lineHeight = 40.sp,
+                        ),
+                        color = VotifyColors.TextPrimary,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.home_wave_sub),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
+                        color = VotifyColors.TextMuted,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    val heroPlaySource1 = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = {
+                            if (wave.isNotEmpty()) {
+                                onPlay(wave, 0)
+                            }
+                        },
+                        interactionSource = heroPlaySource1,
+                        shape = RoundedCornerShape(26.dp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .height(52.dp)
+                            .pressBounce(heroPlaySource1, pressedScale = 0.94f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 28.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.home_listen_wave),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.surface,
+                            )
+                        }
+                    }
                 }
             }
         }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Hero Dots (.hero-dots in rize(3).html)
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            (0..1).forEach { index ->
+                val isActive = heroPagerState.currentPage == index
+                val width by animateDpAsState(
+                    targetValue = if (isActive) 18.dp else 6.dp,
+                    animationSpec = tween(durationMillis = 250),
+                    label = "heroDotWidth$index"
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = width, height = 6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isActive) VotifyColors.TextPrimary else VotifyColors.TextPrimary.copy(alpha = 0.28f))
+                        .clickable {
+                            coroutineScope.launch {
+                                heroPagerState.animateScrollToPage(index)
+                            }
+                        }
+                )
+            }
+        }
+    }
+}
+
+/** Reusable section header matching .section-title in rize(3).html with inline chevron */
+@Composable
+private fun HomeSectionHeader(
+    title: String,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 18.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
+            ),
+            color = VotifyColors.TextPrimary,
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = VotifyColors.TextMuted,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -534,45 +854,64 @@ private fun TrackCard(
     track: Track,
     onClick: () -> Unit,
 ) {
-    val isGlass = LocalLiquidGlass.current
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
-            .width(135.dp)
-            .clickable(onClick = onClick),
+            .width(138.dp)
+            .pressBounce(interactionSource, pressedScale = 0.94f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
         Box(
             modifier = Modifier
-                .size(135.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(
-                    1.dp,
-                    if (isGlass) Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.05f))
-                    ) else SolidColor(VotifyColors.BorderSubtle),
-                    RoundedCornerShape(16.dp),
-                ),
+                .size(138.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             Artwork(
                 url = track.cover,
-                size = 135.dp,
-                shape = RoundedCornerShape(16.dp),
+                size = 138.dp,
+                shape = RoundedCornerShape(26.dp),
                 contentDescription = track.title,
                 modifier = Modifier.fillMaxSize(),
             )
+            // Circular play badge
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.92f),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color(0xFF0A0A0A),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
             text = track.title,
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = VotifyColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.height(2.dp))
         Text(
             text = track.artist,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = VotifyColors.TextMuted,
+            color = Color(0xFF9A9A9A),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -584,45 +923,64 @@ private fun PlaylistCard(
     playlist: HomePlaylistItem,
     onClick: () -> Unit,
 ) {
-    val isGlass = LocalLiquidGlass.current
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
-            .width(135.dp)
-            .clickable(onClick = onClick),
+            .width(138.dp)
+            .pressBounce(interactionSource, pressedScale = 0.94f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
         Box(
             modifier = Modifier
-                .size(135.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(
-                    1.dp,
-                    if (isGlass) Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.05f))
-                    ) else SolidColor(VotifyColors.BorderSubtle),
-                    RoundedCornerShape(16.dp),
-                ),
+                .size(138.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             Artwork(
                 url = playlist.cover,
-                size = 135.dp,
-                shape = RoundedCornerShape(16.dp),
+                size = 138.dp,
+                shape = RoundedCornerShape(26.dp),
                 contentDescription = playlist.name,
                 modifier = Modifier.fillMaxSize(),
             )
+            // Circular play badge
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.92f),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color(0xFF0A0A0A),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
             text = playlist.name,
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = VotifyColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.height(2.dp))
         Text(
             text = playlist.subtitle,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = VotifyColors.TextMuted,
+            color = Color(0xFF9A9A9A),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -634,29 +992,28 @@ private fun ArtistCard(
     artist: HomeArtistItem,
     onClick: () -> Unit,
 ) {
-    val isGlass = LocalLiquidGlass.current
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
-            .width(112.dp)
-            .clickable(onClick = onClick),
+            .width(138.dp)
+            .pressBounce(interactionSource, pressedScale = 0.94f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .size(112.dp)
+                .size(138.dp)
                 .clip(CircleShape)
-                .border(
-                    1.5.dp,
-                    if (isGlass) Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.08f))
-                    ) else SolidColor(VotifyColors.BorderSubtle),
-                    CircleShape,
-                ),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             Artwork(
                 url = artist.avatarUrl,
-                size = 112.dp,
+                size = 138.dp,
                 shape = CircleShape,
                 contentDescription = artist.name,
                 modifier = Modifier.fillMaxSize(),
@@ -665,17 +1022,18 @@ private fun ArtistCard(
         Spacer(Modifier.height(8.dp))
         Text(
             text = artist.name,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = VotifyColors.TextPrimary,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(2.dp))
         Text(
-            text = artist.followers,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+            text = stringResource(R.string.home_author_label),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
             color = VotifyColors.TextMuted,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -690,50 +1048,58 @@ private fun ReleaseCard(
     release: HomeReleaseItem,
     onClick: () -> Unit,
 ) {
-    val isGlass = LocalLiquidGlass.current
     Column(
         modifier = Modifier
-            .width(135.dp)
+            .width(138.dp)
             .clickable(onClick = onClick),
     ) {
         Box(
             modifier = Modifier
-                .size(135.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(
-                    1.dp,
-                    if (isGlass) Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.05f))
-                    ) else SolidColor(VotifyColors.BorderSubtle),
-                    RoundedCornerShape(16.dp),
-                ),
+                .size(138.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             Artwork(
                 url = release.cover,
-                size = 135.dp,
-                shape = RoundedCornerShape(16.dp),
+                size = 138.dp,
+                shape = RoundedCornerShape(26.dp),
                 contentDescription = release.title,
                 modifier = Modifier.fillMaxSize(),
             )
-            ReleaseBadge(
+            // Circular play badge
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.92f),
+                shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(8.dp),
-            )
+                    .padding(8.dp)
+                    .size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color(0xFF0A0A0A),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
             text = release.title,
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = VotifyColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.height(2.dp))
         Text(
             text = release.artist,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = VotifyColors.TextMuted,
+            color = Color(0xFF9A9A9A),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -817,3 +1183,67 @@ private fun QuickTile(
         }
     }
 }
+
+@Composable
+private fun NewYearWrappedBanner(
+    year: Int,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFFF3EFE6))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(5.dp)
+                .height(48.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFFE62B2B)),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "RIZE $year · ИТОГИ ГОДА",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFE62B2B),
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Новогодний выпуск готов",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color(0xFF0E0E10),
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = "Твоя статистика, гонка артистов и двойник",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF0E0E10).copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0E0E10))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = "Открыть",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFFD7FF3F),
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+

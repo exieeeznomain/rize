@@ -40,7 +40,7 @@ private fun VotifyPalette.toColorScheme(): ColorScheme {
         onSurface = textSecondary,
         surfaceVariant = surfaceContainerHigh,
         onSurfaceVariant = textMuted,
-        surfaceTint = secondary,
+        surfaceTint = androidx.compose.ui.graphics.Color.Transparent,
         surfaceDim = surfaceBase,
         surfaceBright = surfaceBright,
         surfaceContainerLowest = surfaceContainerLowest,
@@ -109,7 +109,7 @@ fun VotifyTheme(
     // (внутри VotifyTheme они ещё не переданы и дали бы значения по умолчанию).
     val glassSpec = if (prefs.glassEnabled) prefs.toGlassSpec() else null
     val effectivePalette = if (glassSpec != null) {
-        val targetAlpha = glassSpec.alphaFraction
+        val targetAlpha = if (palette.isDark) glassSpec.alphaFraction else glassSpec.alphaFraction.coerceAtLeast(0.90f)
         palette.copy(
             surfaceContainerLowest = palette.surfaceContainerLowest.copy(alpha = (targetAlpha * 0.95f).coerceIn(0f, 1f)),
             surfaceContainerLow = palette.surfaceContainerLow.copy(alpha = (targetAlpha * 0.97f).coerceIn(0f, 1f)),

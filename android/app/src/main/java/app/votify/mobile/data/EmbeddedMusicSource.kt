@@ -562,7 +562,10 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val dir = downloadsDir ?: throw IOException("Хранилище недоступно")
         dir.mkdirs()
         val target = java.io.File(dir, downloadName(trackId) + ".audio")
-        if (target.exists() && target.length() > 0) return target
+        if (target.exists() && target.length() > 0) {
+            DiagnosticLogger.logDownload("cache hit: id=$trackId (${target.length()} bytes)")
+            return target
+        }
         val resolved = resolveAudioUrl(trackId, quality)
         val audioUrl = if (resolved.contains(".m3u8") || resolved.contains("stream/hls")) {
             resolveTrackViaYoutubeFallback(trackId, quality) ?: resolved
@@ -570,6 +573,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             resolved
         }
         val url = stripRangeParam(audioUrl)
+        DiagnosticLogger.logDownload("downloadTrack start: id=$trackId, quality=$quality, host=${runCatching { java.net.URI(url).host }.getOrNull()}")
         val tmp = java.io.File(dir, downloadName(trackId) + ".tmp")
         try {
             downloadInChunks(url, tmp, onProgress)
@@ -590,16 +594,108 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         return target
     }
 
+    private fun fetchCoverJpeg(coverUrl: String): ByteArray? {
+        if (coverUrl.isBlank()) return null
+        return runCatching {
+            val req = okhttp3.Request.Builder().url(coverUrl).build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val raw = resp.body?.bytes() ?: return null
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return raw
+                val out = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+                bmp.recycle()
+                out.toByteArray()
+            }
+        }.getOrNull()
+    }
+
+    private fun isMp3Bytes(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        if (bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) return true
+        val b0 = bytes[0].toInt() and 0xFF
+        val b1 = bytes[1].toInt() and 0xFF
+        return b0 == 0xFF && (b1 and 0xE0) == 0xE0
+    }
+
+    private fun id3SyncSafe(value: Int): ByteArray = byteArrayOf(
+        ((value shr 21) and 0x7F).toByte(),
+        ((value shr 14) and 0x7F).toByte(),
+        ((value shr 7) and 0x7F).toByte(),
+        (value and 0x7F).toByte(),
+    )
+
+    private fun id3Int32(value: Int): ByteArray = byteArrayOf(
+        ((value shr 24) and 0xFF).toByte(),
+        ((value shr 16) and 0xFF).toByte(),
+        ((value shr 8) and 0xFF).toByte(),
+        (value and 0xFF).toByte(),
+    )
+
+    private fun id3Frame(id: String, payload: ByteArray): ByteArray {
+        val out = java.io.ByteArrayOutputStream(10 + payload.size)
+        out.write(id.toByteArray(Charsets.US_ASCII), 0, 4)
+        out.write(id3Int32(payload.size))
+        out.write(byteArrayOf(0, 0))
+        out.write(payload)
+        return out.toByteArray()
+    }
+
+    private fun buildId3v2WithCover(
+        audioBytes: ByteArray,
+        title: String,
+        artist: String,
+        coverJpeg: ByteArray?,
+    ): ByteArray {
+        var audioOffset = 0
+        if (audioBytes.size >= 10 &&
+            audioBytes[0] == 'I'.code.toByte() &&
+            audioBytes[1] == 'D'.code.toByte() &&
+            audioBytes[2] == '3'.code.toByte()
+        ) {
+            val tagSize = ((audioBytes[6].toInt() and 0x7F) shl 21) or
+                ((audioBytes[7].toInt() and 0x7F) shl 14) or
+                ((audioBytes[8].toInt() and 0x7F) shl 7) or
+                (audioBytes[9].toInt() and 0x7F)
+            val end = 10 + tagSize
+            if (end in 10..audioBytes.size) audioOffset = end
+        }
+
+        val frames = java.io.ByteArrayOutputStream()
+        fun textPayload(text: String): ByteArray = byteArrayOf(3) + text.toByteArray(Charsets.UTF_8)
+        frames.write(id3Frame("TIT2", textPayload(title)))
+        frames.write(id3Frame("TPE1", textPayload(artist)))
+        if (coverJpeg != null && coverJpeg.isNotEmpty()) {
+            val apic = java.io.ByteArrayOutputStream(16 + coverJpeg.size)
+            apic.write(0) // ISO-8859-1
+            apic.write("image/jpeg".toByteArray(Charsets.US_ASCII))
+            apic.write(0)
+            apic.write(3) // Cover (front)
+            apic.write(0) // empty description
+            apic.write(coverJpeg)
+            frames.write(id3Frame("APIC", apic.toByteArray()))
+        }
+        val frameBytes = frames.toByteArray()
+        val out = java.io.ByteArrayOutputStream(10 + frameBytes.size + (audioBytes.size - audioOffset))
+        out.write("ID3".toByteArray(Charsets.US_ASCII))
+        out.write(byteArrayOf(3, 0, 0)) // ID3v2.3.0
+        out.write(id3SyncSafe(frameBytes.size))
+        out.write(frameBytes)
+        out.write(audioBytes, audioOffset, audioBytes.size - audioOffset)
+        return out.toByteArray()
+    }
+
     /**
      * Экспорт трека в публичные «Загрузки» устройства (Scoped Storage через MediaStore.Downloads).
-     * Сохраняет трек с метаданными (название, исполнитель) в целевом формате (opus, ogg, mp3, flac).
+     * Сохраняет трек с метаданными (название, исполнитель, обложка) в целевом формате (opus, ogg, mp3, flac).
      */
     fun exportTrackToPublicDownloads(
         context: android.content.Context,
         trackId: String,
         title: String,
         artist: String,
-        format: String = "opus"
+        format: String = "opus",
+        coverUrl: String = "",
     ): Boolean {
         return runCatching {
             val cachedFile = downloadTrack(trackId, AudioQuality.High)
@@ -619,7 +715,13 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             }
             val safeTitle = title.replace(Regex("[^a-zA-Z0-9а-яА-ЯёЁ _\\-]"), "").trim().ifBlank { "Track" }
             val safeArtist = artist.replace(Regex("[^a-zA-Z0-9а-яА-ЯёЁ _\\-]"), "").trim().ifBlank { "Artist" }
-            val fileName = "$safeArtist - $safeTitle.$ext"
+            val baseName = "$safeArtist - $safeTitle"
+            val fileName = "$baseName.$ext"
+
+            val rawAudio = cachedFile.readBytes()
+            val coverJpeg = fetchCoverJpeg(coverUrl)
+            val canEmbedId3 = isMp3Bytes(rawAudio)
+            val finalAudio = if (canEmbedId3) buildId3v2WithCover(rawAudio, title, artist, coverJpeg) else rawAudio
 
             val resolver = context.contentResolver
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
@@ -632,17 +734,64 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                 }
                 val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
                     ?: return false
-                resolver.openOutputStream(uri)?.use { out ->
-                    cachedFile.inputStream().use { input ->
-                        input.copyTo(out)
-                    }
-                }
+                resolver.openOutputStream(uri)?.use { it.write(finalAudio) }
             } else {
                 val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
                 val targetDir = java.io.File(downloadsDir, "RIZE").apply { mkdirs() }
-                val targetFile = java.io.File(targetDir, fileName)
-                cachedFile.copyTo(targetFile, overwrite = true)
+                java.io.File(targetDir, fileName).writeBytes(finalAudio)
             }
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Экспортирует трек (с вшитой/сохранённой обложкой) напрямую в выбранную пользователем папку (SAF tree Uri).
+     */
+    fun exportTrackToTreeUri(
+        context: android.content.Context,
+        treeUri: android.net.Uri,
+        trackId: String,
+        title: String,
+        artist: String,
+        format: String = "opus",
+        coverUrl: String = "",
+    ): Boolean {
+        return runCatching {
+            val cachedFile = downloadTrack(trackId, AudioQuality.High)
+            if (!cachedFile.exists() || cachedFile.length() == 0L) return false
+
+            val ext = when (format.lowercase()) {
+                "ogg" -> "ogg"
+                "mp3" -> "mp3"
+                "flac" -> "flac"
+                else -> "opus"
+            }
+            val mimeType = when (ext) {
+                "ogg" -> "audio/ogg"
+                "mp3" -> "audio/mpeg"
+                "flac" -> "audio/flac"
+                else -> "audio/opus"
+            }
+            val safeTitle = title.replace(Regex("[^a-zA-Z0-9а-яА-ЯёЁ _\\-]"), "").trim().ifBlank { "Track" }
+            val safeArtist = artist.replace(Regex("[^a-zA-Z0-9а-яА-ЯёЁ _\\-]"), "").trim().ifBlank { "Artist" }
+            val baseName = "$safeArtist - $safeTitle"
+            val fileName = "$baseName.$ext"
+
+            val rawAudio = cachedFile.readBytes()
+            val coverJpeg = fetchCoverJpeg(coverUrl)
+            val canEmbedId3 = isMp3Bytes(rawAudio)
+            val finalAudio = if (canEmbedId3) buildId3v2WithCover(rawAudio, title, artist, coverJpeg) else rawAudio
+
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val targetUri = android.provider.DocumentsContract.createDocument(
+                context.contentResolver,
+                parentDocUri,
+                mimeType,
+                fileName,
+            ) ?: return false
+
+            context.contentResolver.openOutputStream(targetUri)?.use { it.write(finalAudio) } ?: return false
             true
         }.getOrDefault(false)
     }
@@ -781,6 +930,131 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
     // ------------------------------------------------------------------ streaming
 
+    private val trackMetaCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+
+    fun rememberTrackMeta(track: Track) {
+        if (track.id.isNotBlank() && (track.title.isNotBlank() || track.artist.isNotBlank())) {
+            trackMetaCache[track.id] = track.artist to track.title
+        }
+    }
+
+    private fun cleanFallbackQuery(raw: String): String = raw
+        .replace(Regex("""(?i)\s*[\(\[](?:feat|ft|official|remix|slowed|reverb|prod|audio|video|music video|lyric video|lyrics|clip|hd|hq|4k)[^\)\]]*[\)\]]"""), "")
+        .replace(Regex("""(?i)\s*\b(?:feat\.?|ft\.?)\s+[^,\-]+"""), "")
+        .replace(Regex("""\s+-\s+Topic\b""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .ifBlank { raw.trim() }
+
+    private fun lookupTrackQuery(trackId: String): String? {
+        trackMetaCache[trackId]?.let { (a, t) ->
+            val q = "$a $t".trim()
+            if (q.isNotBlank()) return q
+        }
+        val fromDb = runCatching { VotifyApp.instance.database.tracks().byIdSync(trackId) }.getOrNull()
+        if (fromDb != null) {
+            val q = "${fromDb.artist} ${fromDb.title}".trim()
+            if (q.isNotBlank()) return q
+        }
+        return null
+    }
+
+    private fun resolveViaPiped(videoId: String): String? {
+        val instances = listOf(
+            "https://pipedapi.kavin.rocks",
+            "https://api.piped.private.coffee",
+            "https://pipedapi.adminforge.de",
+            "https://pipedapi.drgns.space",
+        )
+        val fastClient = http.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        for (base in instances) {
+            val url = runCatching {
+                val req = okhttp3.Request.Builder()
+                    .url("$base/streams/$videoId")
+                    .addHeader("User-Agent", "RIZE-Android/1.5")
+                    .build()
+                fastClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body?.string() ?: return@runCatching null
+                    val root = json.parseToJsonElement(body).jsonObject
+                    val streams = root["audioStreams"]?.jsonArray ?: return@runCatching null
+                    streams
+                        .mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                        .filter { obj ->
+                            val u = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            u.startsWith("http")
+                        }
+                        .maxByOrNull { obj -> obj["bitrate"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0 }
+                        ?.get("url")?.jsonPrimitive?.contentOrNull
+                }
+            }.getOrNull()
+            if (!url.isNullOrBlank()) {
+                DiagnosticLogger.logPlay("resolved $videoId via Piped ($base)")
+                return url
+            }
+        }
+        return null
+    }
+
+    private fun resolveViaInvidious(videoId: String): String? {
+        val instances = listOf(
+            "https://inv.nadeko.net",
+            "https://invidious.nerdvpn.de",
+            "https://yt.artemislena.eu",
+        )
+        val fastClient = http.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        for (base in instances) {
+            val url = runCatching {
+                val req = okhttp3.Request.Builder()
+                    .url("$base/api/v1/videos/$videoId")
+                    .addHeader("User-Agent", "RIZE-Android/1.5")
+                    .build()
+                fastClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body?.string() ?: return@runCatching null
+                    val root = json.parseToJsonElement(body).jsonObject
+                    val formats = root["adaptiveFormats"]?.jsonArray ?: return@runCatching null
+                    formats
+                        .mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                        .filter { obj ->
+                            val type = obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val u = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            type.startsWith("audio/") && u.startsWith("http")
+                        }
+                        .maxByOrNull { obj -> obj["bitrate"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0 }
+                        ?.get("url")?.jsonPrimitive?.contentOrNull
+                }
+            }.getOrNull()
+            if (!url.isNullOrBlank()) {
+                DiagnosticLogger.logPlay("resolved $videoId via Invidious ($base)")
+                return url
+            }
+        }
+        return null
+    }
+
+    private fun isStreamReachable(url: String): Boolean {
+        return runCatching {
+            val probeClient = http.newBuilder()
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(3, TimeUnit.SECONDS)
+                .build()
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .addHeader("Range", "bytes=0-1")
+                .build()
+            probeClient.newCall(req).execute().use { resp ->
+                resp.isSuccessful || resp.code == 206
+            }
+        }.getOrDefault(false)
+    }
+
     /**
      * Direct audio URL for a track id. YouTube ids are 11-char video ids; SoundCloud tracks
      * use their page URL as the id. Blocking; cached with a TTL because googlevideo links expire.
@@ -825,11 +1099,51 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val npStream = runCatching {
             val info = StreamInfo.getInfo(NewPipe.getServiceByUrl(pageUrl), pageUrl)
             pickAudioStream(info.audioStreams, quality)?.getContent()
+        }.onFailure { e ->
+            DiagnosticLogger.logPlay("NewPipe failed for $trackId: ${e.javaClass.simpleName}: ${e.message}")
         }.getOrNull()
 
         if (npStream != null) {
-            streamCache[cacheKey] = CachedUrl(npStream, System.currentTimeMillis())
-            return npStream
+            val isGoogleVideo = "googlevideo.com" in npStream
+            if (!isGoogleVideo || isStreamReachable(npStream)) {
+                DiagnosticLogger.logPlay("resolved $trackId via NewPipe (${runCatching { java.net.URI(npStream).host }.getOrNull()})")
+                streamCache[cacheKey] = CachedUrl(npStream, System.currentTimeMillis())
+                return npStream
+            }
+            DiagnosticLogger.logPlay("googlevideo unreachable for $trackId, trying SoundCloud/Audius fallback")
+        }
+
+        if ("youtube.com" in pageUrl || "youtu.be" in pageUrl) {
+            // Search fallbacks (Audius first — works in RU and responds in <500ms; then SoundCloud)
+            val rawQuery = lookupTrackQuery(trackId)
+            if (!rawQuery.isNullOrBlank()) {
+                val cleanQuery = cleanFallbackQuery(rawQuery)
+                val queriesToTry = listOf(cleanQuery, rawQuery).distinct()
+                for (q in queriesToTry) {
+                    val audiusFallback = runCatching { resolveAudiusByQuery(q) }.getOrNull()
+                    if (!audiusFallback.isNullOrBlank()) {
+                        DiagnosticLogger.logPlay("resolved $trackId via Audius fallback ($q)")
+                        streamCache[cacheKey] = CachedUrl(audiusFallback, System.currentTimeMillis())
+                        return audiusFallback
+                    }
+                }
+                for (q in queriesToTry) {
+                    val scFallback = runCatching { resolveSoundcloudByQuery(q) }.getOrNull()
+                    if (!scFallback.isNullOrBlank()) {
+                        DiagnosticLogger.logPlay("resolved $trackId via SoundCloud fallback ($q)")
+                        streamCache[cacheKey] = CachedUrl(scFallback, System.currentTimeMillis())
+                        return scFallback
+                    }
+                }
+                DiagnosticLogger.logPlay("Audius/SoundCloud fallback found nothing for $trackId (q='$cleanQuery')")
+            } else {
+                DiagnosticLogger.logPlay("no track metadata for fallback of $trackId")
+            }
+            // Last resort: return NewPipe URL if we had one
+            if (npStream != null) {
+                streamCache[cacheKey] = CachedUrl(npStream, System.currentTimeMillis())
+                return npStream
+            }
         }
 
         if ("soundcloud.com" in pageUrl || trackId.startsWith("sc_")) {
@@ -874,9 +1188,13 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         throw IOException("Не удалось получить аудиопоток")
     }
 
+    fun cacheDeezerToYt(dzId: String, ytId: String) {
+        deezerToYtCache[dzId] = ytId
+    }
+
     /**
      * Resolves a Deezer track (`dz_<id>`) by mapping its artist and title to a full audio
-     * stream on YouTube / YouTube Music, with graceful fallback to Deezer's 30s preview MP3.
+     * stream on YouTube / YouTube Music / SoundCloud / Audius.
      */
     private fun resolveDeezerTrackStream(trackId: String, quality: AudioQuality): String? {
         val rawId = trackId.removePrefix("dz_").toLongOrNull() ?: return null
@@ -893,31 +1211,91 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             if (ytStream != null) return ytStream
         }
 
-        // 2. Search on YouTube Music and regular YouTube for full audio
-        val query = if (meta != null && meta.artist.isNotBlank()) {
-            "${meta.artist} ${meta.title}".trim()
-        } else meta?.title?.trim().orEmpty()
+        // Clean query to avoid overly strict search misses
+        val rawTitle = meta?.title.orEmpty()
+        val rawArtist = meta?.artist.orEmpty()
+        val cleanTitle = rawTitle
+            .replace(Regex("""(?i)\s*[\(\[](?:feat\.|ft\.|bonus|remaster(?:ed)?|version|deluxe|explicit|edition|mix|anniversary|prod\.)[^\)\]]*[\)\]]"""), "")
+            .trim()
+        val query = if (rawArtist.isNotBlank() && cleanTitle.isNotBlank()) {
+            "$rawArtist $cleanTitle".trim()
+        } else if (rawArtist.isNotBlank()) {
+            "$rawArtist $rawTitle".trim()
+        } else {
+            rawTitle.trim()
+        }
 
-        if (query.isNotBlank()) {
-            val ytTrack = runCatching { rawSearch(query, music = true, limit = 3).firstOrNull() }.getOrNull()
-                ?: runCatching { rawSearch(query, music = false, limit = 3).firstOrNull() }.getOrNull()
+        // 2. Search on YouTube Music & YouTube with multi-step fallback
+        val queries = listOfNotNull(
+            query.takeIf { it.isNotBlank() },
+            if (rawArtist.isNotBlank() && cleanTitle.isNotBlank()) "$rawArtist - $cleanTitle" else null,
+            if (rawArtist.isNotBlank() && cleanTitle.isNotBlank()) "$cleanTitle $rawArtist" else null,
+            cleanTitle.takeIf { it.isNotBlank() && it != query },
+        ).distinct()
 
-            if (ytTrack != null) {
-                deezerToYtCache[trackId] = ytTrack.id
-                val ytStream = runCatching {
-                    val pageUrl = "https://www.youtube.com/watch?v=${ytTrack.id}"
-                    val info = StreamInfo.getInfo(NewPipe.getServiceByUrl(pageUrl), pageUrl)
-                    pickAudioStream(info.audioStreams, quality)?.getContent()
-                }.getOrNull()
-                if (ytStream != null) return ytStream
+        for (q in queries) {
+            val ytCandidates = runCatching { search(q, limit = 5, music = true) }.getOrDefault(emptyList())
+                .ifEmpty { runCatching { rawSearch(q, music = false, limit = 4, strictDuration = false) }.getOrDefault(emptyList()) }
+
+            for (cand in ytCandidates) {
+                if (cand.id.isNotBlank() && !cand.id.startsWith("dz_") && (cand.duration == 0 || cand.duration >= 45)) {
+                    val ytStream = runCatching {
+                        val pageUrl = "https://www.youtube.com/watch?v=${cand.id}"
+                        val info = StreamInfo.getInfo(NewPipe.getServiceByUrl(pageUrl), pageUrl)
+                        pickAudioStream(info.audioStreams, quality)?.getContent()
+                    }.getOrNull()
+                    if (ytStream != null) {
+                        deezerToYtCache[trackId] = cand.id
+                        return ytStream
+                    }
+                }
+            }
+
+            // Fallback to SoundCloud full-length stream
+            val scStream = runCatching { resolveSoundcloudByQuery(q) }.getOrNull()
+            if (scStream != null) return scStream
+
+            // Fallback to Audius full-length stream
+            val audiusStream = runCatching { resolveAudiusByQuery(q) }.getOrNull()
+            if (audiusStream != null) return audiusStream
+        }
+
+        // Never fallback to 30s previewUrl snippets per user requirement
+        return null
+    }
+
+    /**
+     * Resolves a full-length track from SoundCloud by search query.
+     */
+    fun resolveSoundcloudByQuery(query: String): String? {
+        val clientId = getSoundcloudClientId() ?: return null
+        val url = "https://api-v2.soundcloud.com/search/tracks?q=" + encode(query) + "&limit=6&client_id=" + clientId
+        val data = httpGetString(url) ?: return null
+        val root = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return null
+        val collection = root["collection"]?.jsonArray ?: return null
+        for (item in collection) {
+            val trackObj = runCatching { item.jsonObject }.getOrNull() ?: continue
+            val id = trackObj["id"]?.jsonPrimitive?.contentOrNull ?: continue
+            val durationMs = trackObj["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+            // Skip short snippets/previews (< 40 seconds)
+            if (durationMs in 1..40_000) continue
+            val stream = resolveSoundcloudStreamDirect(id)
+            if (!stream.isNullOrBlank() && !stream.contains("preview") && !stream.contains("/snippets/")) {
+                return stream
             }
         }
+        return null
+    }
 
-        // 3. Fallback: direct Deezer preview MP3 if YouTube audio is unreachable
-        if (meta != null && meta.previewUrl.isNotBlank()) {
-            return meta.previewUrl
+    /**
+     * Resolves a full-length track from Audius by search query.
+     */
+    fun resolveAudiusByQuery(query: String): String? {
+        val audiusTracks = runCatching { searchAudius(query, limit = 4) }.getOrDefault(emptyList())
+        for (t in audiusTracks) {
+            val stream = runCatching { resolveAudiusStreamUrl(t.id) }.getOrNull()
+            if (!stream.isNullOrBlank()) return stream
         }
-
         return null
     }
 
@@ -1079,18 +1457,65 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
     /** lrclib.net — the same source the server used behind /api/lyrics. */
     fun lyrics(track: String, artist: String): LyricsResponse {
-        val get = "https://lrclib.net/api/get?track_name=${encode(track)}&artist_name=${encode(artist)}"
-        runCatching { httpGetString(get) }.getOrNull()?.let { body ->
+        val cleanTrack = track
+            .replace(Regex("""(?i)\s*[\(\[](?:feat|ft|official|remix|slowed|reverb|prod|audio|video|music video|lyric video|lyrics|clip|hd|hq|4k)[^\)\]]*[\)\]]"""), "")
+            .replace(Regex("""(?i)\s*-\s*official.*$"""), "")
+            .replace(Regex("""(?i)\s*\|\s*official.*$"""), "")
+            .replace(Regex("""(?i)\b(?:official\s*(?:music\s*)?video|lyric\s*video|official\s*audio)\b"""), "")
+            .trim()
+            .ifBlank { track.trim() }
+        val cleanArtist = artist
+            .replace(Regex("""(?i)\s*(?:feat|ft|\&|,).*$"""), "")
+            .trim()
+            .ifBlank { artist.trim() }
+
+        // 1. Direct get with clean track & artist
+        val get1 = "https://lrclib.net/api/get?track_name=${encode(cleanTrack)}&artist_name=${encode(cleanArtist)}"
+        runCatching { httpGetString(get1) }.getOrNull()?.let { body ->
             runCatching { json.decodeFromString<LrcLibTrack>(body) }.getOrNull()
                 ?.takeIf { it.syncedLyrics != null || it.plainLyrics != null }
                 ?.let { return it.toResponse(track, artist) }
         }
-        val search = "https://lrclib.net/api/search?track_name=${encode(track)}&artist_name=${encode(artist)}"
-        runCatching { httpGetString(search) }.getOrNull()?.let { body ->
-            runCatching { json.decodeFromString<List<LrcLibTrack>>(body) }.getOrNull()
-                ?.firstOrNull()
-                ?.let { return it.toResponse(track, artist) }
+
+        // 2. Direct get with raw track & artist if clean differed
+        if (cleanTrack != track || cleanArtist != artist) {
+            val get2 = "https://lrclib.net/api/get?track_name=${encode(track)}&artist_name=${encode(artist)}"
+            runCatching { httpGetString(get2) }.getOrNull()?.let { body ->
+                runCatching { json.decodeFromString<LrcLibTrack>(body) }.getOrNull()
+                    ?.takeIf { it.syncedLyrics != null || it.plainLyrics != null }
+                    ?.let { return it.toResponse(track, artist) }
+            }
         }
+
+        // 2b. If track contains " - ", try splitting "Artist - Title" (common in YouTube video titles)
+        val parts = cleanTrack.split(" - ", limit = 2)
+        if (parts.size == 2) {
+            val splitArtist = parts[0].trim()
+            val splitTitle = parts[1].trim()
+            val getSplit = "https://lrclib.net/api/get?track_name=${encode(splitTitle)}&artist_name=${encode(splitArtist)}"
+            runCatching { httpGetString(getSplit) }.getOrNull()?.let { body ->
+                runCatching { json.decodeFromString<LrcLibTrack>(body) }.getOrNull()
+                    ?.takeIf { it.syncedLyrics != null || it.plainLyrics != null }
+                    ?.let { return it.toResponse(track, artist) }
+            }
+        }
+
+        // 3. Search query with artist + title (prioritize synced lyrics)
+        val search1 = "https://lrclib.net/api/search?q=${encode("$cleanArtist $cleanTrack")}"
+        runCatching { httpGetString(search1) }.getOrNull()?.let { body ->
+            val list = runCatching { json.decodeFromString<List<LrcLibTrack>>(body) }.getOrNull().orEmpty()
+            list.firstOrNull { it.syncedLyrics != null }?.let { return it.toResponse(track, artist) }
+            list.firstOrNull { it.plainLyrics != null }?.let { return it.toResponse(track, artist) }
+        }
+
+        // 4. Search query with just track name
+        val search2 = "https://lrclib.net/api/search?q=${encode(cleanTrack)}"
+        runCatching { httpGetString(search2) }.getOrNull()?.let { body ->
+            val list = runCatching { json.decodeFromString<List<LrcLibTrack>>(body) }.getOrNull().orEmpty()
+            list.firstOrNull { it.syncedLyrics != null }?.let { return it.toResponse(track, artist) }
+            list.firstOrNull { it.plainLyrics != null }?.let { return it.toResponse(track, artist) }
+        }
+
         return LyricsResponse(syncedLyrics = null, plainLyrics = null, track = track, artist = artist)
     }
 
@@ -1111,109 +1536,123 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
     // ------------------------------------------------------------------ playlist import
 
-    /** YouTube / SoundCloud playlists via NewPipe, Spotify playlists via its embed page. */
+    /** YouTube / SoundCloud playlists via NewPipe, Spotify, Deezer & Yandex Music via direct APIs/parsers. */
     suspend fun importPlaylist(url: String): ImportedTracks = withContext(Dispatchers.IO) {
         ensureInit()
         val resolvedUrl = resolveUrlRedirects(url.trim())
         when {
-            "music.yandex." in resolvedUrl || "yandex.ru/music" in resolvedUrl || "yandex.com/music" in resolvedUrl -> importYandexMusic(resolvedUrl)
+            YandexMusicParser.isYandexMusicUrl(resolvedUrl) -> importYandexMusic(resolvedUrl)
+            "deezer.com" in resolvedUrl -> importDeezer(resolvedUrl)
             "soundcloud.com" in resolvedUrl -> importSoundcloud(resolvedUrl)
             "spotify.com" in resolvedUrl -> importSpotify(resolvedUrl)
             else -> importYoutube(resolvedUrl)
         }
     }
 
+    private fun httpGetYandex(url: String, isApi: Boolean = true): String? = runCatching {
+        val builder = OkHttpRequest.Builder().url(url)
+        if (isApi) {
+            builder
+                .header("Accept", "application/json")
+                .header("X-Yandex-Music-Client", "YandexMusicAndroid/24023621")
+                .header("User-Agent", "Yandex-Music-API")
+        } else {
+            builder
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+                )
+                .header("Referer", "https://music.yandex.ru/")
+                .header("X-Retpath-Y", "https://music.yandex.ru/")
+                .header("Accept-Language", "ru-RU,ru;q=0.9")
+        }
+        getEffectiveHttpClient().newCall(builder.build()).execute().use { resp ->
+            if (!resp.isSuccessful) null else resp.body?.string()
+        }
+    }.getOrNull()
+
     suspend fun importYandexMusic(url: String): ImportedTracks = withContext(Dispatchers.IO) {
         ensureInit()
-        val cleanUrl = url.substringBefore('?')
-        val playlistMatch = Regex("""(?:users/([^/]+)/)?playlists/(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)
-        val albumMatch = Regex("""album/(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)
-        val trackMatch = Regex("""(?:track/|trackId=)(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)
-        val artistMatch = Regex("""artist/(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)
+        val cleanUrl = url.substringBefore('?').substringBefore('#')
+        val target = YandexMusicParser.parseUrl(url)
 
-        var playlistName = "Яндекс Музыка импорт"
-        val candidates = mutableListOf<Pair<String, String>>() // (title, artist)
+        var playlistName = "Яндекс Музыка"
+        val candidates = mutableListOf<YandexTrackCandidate>()
 
-        if (playlistMatch != null) {
-            val owner = playlistMatch.groupValues.getOrNull(1)?.ifBlank { null } ?: "yamusic-top"
-            val kind = playlistMatch.groupValues[2]
-            val apiUrl = "https://music.yandex.ru/handlers/playlist.jsx?owner=" + encode(owner) + "&kinds=" + encode(kind)
-            val jsonStr = httpGetString(apiUrl)
-            if (!jsonStr.isNullOrBlank()) {
-                val root = runCatching { json.parseToJsonElement(jsonStr).jsonObject }.getOrNull()
-                val pl = root?.get("playlist")?.jsonObject ?: root
-                val title = pl?.get("title")?.jsonPrimitive?.contentOrNull
-                if (!title.isNullOrBlank()) playlistName = title
-                val tracksArray = pl?.get("tracks")?.jsonArray ?: JsonArray(emptyList())
-                for (elem in tracksArray) {
-                    val obj = (elem as? JsonObject)?.get("track")?.jsonObject ?: (elem as? JsonObject) ?: continue
-                    val tTitle = obj["title"]?.jsonPrimitive?.contentOrNull ?: continue
-                    val artistsArray = obj["artists"]?.jsonArray
-                    val artistName = artistsArray?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
-                        ?.joinToString(", ") ?: obj["artist"]?.jsonPrimitive?.contentOrNull ?: ""
-                    candidates.add(tTitle to artistName)
-                }
-            }
-        } else if (albumMatch != null && !cleanUrl.contains("/track/")) {
-            val albumId = albumMatch.groupValues[1]
-            val apiUrl = "https://music.yandex.ru/handlers/album.jsx?album=" + encode(albumId)
-            val jsonStr = httpGetString(apiUrl)
-            if (!jsonStr.isNullOrBlank()) {
-                val root = runCatching { json.parseToJsonElement(jsonStr).jsonObject }.getOrNull()
-                val title = root?.get("title")?.jsonPrimitive?.contentOrNull
-                if (!title.isNullOrBlank()) playlistName = title
-                val volumes = root?.get("volumes")?.jsonArray ?: JsonArray(emptyList())
-                for (vol in volumes) {
-                    val tracks = (vol as? JsonArray) ?: continue
-                    for (elem in tracks) {
-                        val obj = elem.jsonObject
-                        val tTitle = obj["title"]?.jsonPrimitive?.contentOrNull ?: continue
-                        val artistsArray = obj["artists"]?.jsonArray
-                        val artistName = artistsArray?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
-                            ?.joinToString(", ") ?: ""
-                        candidates.add(tTitle to artistName)
-                    }
-                }
-            }
-        } else if (trackMatch != null) {
-            val trackId = trackMatch.groupValues[1]
-            val apiUrl = "https://music.yandex.ru/handlers/track.jsx?track=" + encode(trackId)
-            val jsonStr = httpGetString(apiUrl)
-            if (!jsonStr.isNullOrBlank()) {
-                val root = runCatching { json.parseToJsonElement(jsonStr).jsonObject }.getOrNull()
-                val trk = root?.get("track")?.jsonObject ?: root
-                val tTitle = trk?.get("title")?.jsonPrimitive?.contentOrNull
-                if (!tTitle.isNullOrBlank()) {
-                    playlistName = tTitle
-                    val artistsArray = trk?.get("artists")?.jsonArray
-                    val artistName = artistsArray?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
-                        ?.joinToString(", ") ?: ""
-                    candidates.add(tTitle to artistName)
-                }
-            }
-        } else if (artistMatch != null) {
-            val artistId = artistMatch.groupValues[1]
-            val apiUrl = "https://music.yandex.ru/handlers/artist.jsx?artist=" + encode(artistId) + "&what=tracks"
-            val jsonStr = httpGetString(apiUrl)
-            if (!jsonStr.isNullOrBlank()) {
-                val root = runCatching { json.parseToJsonElement(jsonStr).jsonObject }.getOrNull()
-                val artistName = root?.get("artist")?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull ?: "Исполнитель"
-                playlistName = "Треки: $artistName"
-                val tracksArray = root?.get("tracks")?.jsonArray ?: JsonArray(emptyList())
-                for (elem in tracksArray) {
-                    val obj = elem.jsonObject
-                    val tTitle = obj["title"]?.jsonPrimitive?.contentOrNull ?: continue
-                    val artistsArray = obj["artists"]?.jsonArray
-                    val art = artistsArray?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
-                        ?.joinToString(", ") ?: artistName
-                    candidates.add(tTitle to art)
-                }
+        fun applyResult(res: YandexParseResult?) {
+            if (res == null) return
+            if (res.name.isNotBlank()) playlistName = res.name
+            if (candidates.isEmpty() && res.tracks.isNotEmpty()) {
+                candidates.addAll(res.tracks)
             }
         }
 
-        // HTML Fallback if handlers returned no candidates
+        when (target) {
+            is YandexTarget.UuidPlaylist -> {
+                val apiUrl = "https://api.music.yandex.net/playlist/${encode(target.uuid)}"
+                httpGetYandex(apiUrl, isApi = true)
+                    ?.let { YandexMusicParser.parsePlaylistJson(it, playlistName) }
+                    ?.let(::applyResult)
+            }
+            is YandexTarget.UserPlaylist -> {
+                val apiUrl = "https://api.music.yandex.net/users/${encode(target.owner)}/playlists/${encode(target.kind)}"
+                val legacyUrl = "https://music.yandex.ru/handlers/playlist.jsx?owner=${encode(target.owner)}&kinds=${encode(target.kind)}"
+                val res = httpGetYandex(apiUrl, isApi = true)?.let { YandexMusicParser.parsePlaylistJson(it, playlistName) }
+                    ?: httpGetYandex(legacyUrl, isApi = false)?.let { YandexMusicParser.parsePlaylistJson(it, playlistName) }
+                applyResult(res)
+            }
+            is YandexTarget.UserProfile -> {
+                val fallbackOwnerName = "Плейлист ${target.owner}"
+                val apiLikedUrl = "https://api.music.yandex.net/users/${encode(target.owner)}/playlists/3"
+                val legacyLikedUrl = "https://music.yandex.ru/handlers/playlist.jsx?owner=${encode(target.owner)}&kinds=3"
+                val likedRes = httpGetYandex(apiLikedUrl, isApi = true)?.let { YandexMusicParser.parsePlaylistJson(it, fallbackOwnerName) }
+                    ?: httpGetYandex(legacyLikedUrl, isApi = false)?.let { YandexMusicParser.parsePlaylistJson(it, fallbackOwnerName) }
+                applyResult(likedRes)
+
+                if (candidates.isEmpty()) {
+                    val libUrl = "https://music.yandex.ru/handlers/library.jsx?owner=${encode(target.owner)}&filter=playlists"
+                    val libJson = httpGetYandex(libUrl, isApi = false)
+                    val firstKind = if (!libJson.isNullOrBlank()) {
+                        runCatching { json.parseToJsonElement(libJson).jsonObject }
+                            .getOrNull()?.get("playlists")?.jsonArray
+                            ?.firstOrNull()?.jsonObject?.get("kind")?.jsonPrimitive?.contentOrNull
+                    } else null
+                    if (!firstKind.isNullOrBlank()) {
+                        val subApi = "https://api.music.yandex.net/users/${encode(target.owner)}/playlists/${encode(firstKind)}"
+                        val subLegacy = "https://music.yandex.ru/handlers/playlist.jsx?owner=${encode(target.owner)}&kinds=${encode(firstKind)}"
+                        val subRes = httpGetYandex(subApi, isApi = true)?.let { YandexMusicParser.parsePlaylistJson(it, fallbackOwnerName) }
+                            ?: httpGetYandex(subLegacy, isApi = false)?.let { YandexMusicParser.parsePlaylistJson(it, fallbackOwnerName) }
+                        applyResult(subRes)
+                    }
+                }
+            }
+            is YandexTarget.Album -> {
+                val apiUrl = "https://api.music.yandex.net/albums/${encode(target.albumId)}/with-tracks"
+                val legacyUrl = "https://music.yandex.ru/handlers/album.jsx?album=${encode(target.albumId)}"
+                val res = httpGetYandex(apiUrl, isApi = true)?.let { YandexMusicParser.parseAlbumJson(it, playlistName) }
+                    ?: httpGetYandex(legacyUrl, isApi = false)?.let { YandexMusicParser.parseAlbumJson(it, playlistName) }
+                applyResult(res)
+            }
+            is YandexTarget.SingleTrack -> {
+                val apiUrl = "https://api.music.yandex.net/tracks/${encode(target.trackId)}"
+                val legacyUrl = "https://music.yandex.ru/handlers/track.jsx?track=${encode(target.trackId)}"
+                val res = httpGetYandex(apiUrl, isApi = true)?.let { YandexMusicParser.parseTrackJson(it) }
+                    ?: httpGetYandex(legacyUrl, isApi = false)?.let { YandexMusicParser.parseTrackJson(it) }
+                applyResult(res)
+            }
+            is YandexTarget.Artist -> {
+                val apiUrl = "https://api.music.yandex.net/artists/${encode(target.artistId)}/tracks?page=0&page-size=50"
+                val legacyUrl = "https://music.yandex.ru/handlers/artist.jsx?artist=${encode(target.artistId)}&what=tracks"
+                val res = httpGetYandex(apiUrl, isApi = true)?.let { YandexMusicParser.parseArtistTracksJson(it, "Исполнитель") }
+                    ?: httpGetYandex(legacyUrl, isApi = false)?.let { YandexMusicParser.parseArtistTracksJson(it, "Исполнитель") }
+                applyResult(res)
+            }
+            null -> Unit
+        }
+
+        // HTML + JSON-LD Fallback if API calls returned no candidates
         if (candidates.isEmpty()) {
-            val html = httpGetString(cleanUrl)
+            val html = httpGetYandex(cleanUrl, isApi = false)
             if (!html.isNullOrBlank()) {
                 val ogTitle = Regex("""<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
                     .find(html)?.groupValues?.get(1)
@@ -1230,24 +1669,31 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                             val obj = (elem as? JsonObject)?.get("item")?.jsonObject ?: (elem as? JsonObject) ?: continue
                             val tTitle = obj["name"]?.jsonPrimitive?.contentOrNull ?: continue
                             val byArtist = obj["byArtist"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull ?: ""
-                            candidates.add(tTitle to byArtist)
+                            candidates.add(YandexTrackCandidate(title = tTitle, artist = byArtist))
                         }
                     }
                 }
             }
         }
 
-        if (candidates.isEmpty()) throw IOException("Не удалось извлечь треки из ссылки Яндекс Музыки")
+        if (candidates.isEmpty()) {
+            throw IOException("Не удалось загрузить плейлист Яндекс Музыки. Убедитесь, что он открыт по ссылке (Поделиться → Скопировать ссылку).")
+        }
 
         // Resolve candidates to full playable audio tracks in parallel batches
         val resolved = mutableListOf<Track>()
         candidates.take(MAX_IMPORT_ITEMS).chunked(5).forEach { batch ->
             coroutineScope {
-                batch.map { (title, artist) ->
+                batch.map { cand ->
                     async(Dispatchers.IO) {
-                        val q = if (artist.isNotBlank()) "$artist $title" else title
-                        runCatching { rawSearch(q, music = true, 1).firstOrNull() }.getOrNull()
+                        val q = if (cand.artist.isNotBlank()) "${cand.artist} ${cand.title}" else cand.title
+                        val found = runCatching { rawSearch(q, music = true, 1).firstOrNull() }.getOrNull()
                             ?: runCatching { rawSearch(q, music = false, 1).firstOrNull() }.getOrNull()
+                        if (found != null && found.cover.isBlank() && cand.cover.isNotBlank()) {
+                            found.copy(cover = cand.cover)
+                        } else {
+                            found
+                        }
                     }
                 }.awaitAll().forEach { track ->
                     if (track != null) {
@@ -1258,6 +1704,103 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         }
 
         if (resolved.isEmpty()) throw IOException("По трекам Яндекс Музыки ничего не найдено")
+        ImportedTracks(name = playlistName, tracks = resolved.distinctBy { it.id })
+    }
+
+    suspend fun importDeezer(url: String): ImportedTracks = withContext(Dispatchers.IO) {
+        ensureInit()
+        val cleanUrl = url.substringBefore('?').substringBefore('#')
+        val playlistId = Regex("""playlist/(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)?.groupValues?.get(1)
+        val albumId = Regex("""album/(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)?.groupValues?.get(1)
+        val trackId = Regex("""track/(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)?.groupValues?.get(1)
+        val artistId = Regex("""artist/(\d+)""", RegexOption.IGNORE_CASE).find(cleanUrl)?.groupValues?.get(1)
+
+        var playlistName = "Deezer импорт"
+        val candidates = mutableListOf<Triple<String, String, String>>() // (title, artist, cover)
+
+        fun extractDeezerTrackList(arr: JsonArray?, fallbackCover: String = "") {
+            arr?.forEach { elem ->
+                val obj = elem as? JsonObject ?: return@forEach
+                val title = obj["title"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() } ?: return@forEach
+                val artist = (obj["artist"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val albumObj = obj["album"] as? JsonObject
+                val cover = albumObj?.get("cover_big")?.jsonPrimitive?.contentOrNull
+                    ?: albumObj?.get("cover_medium")?.jsonPrimitive?.contentOrNull
+                    ?: fallbackCover
+                candidates.add(Triple(title, artist, cover))
+            }
+        }
+
+        when {
+            playlistId != null -> {
+                val jsonStr = httpGetString("https://api.deezer.com/playlist/$playlistId")
+                val root = jsonStr?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+                root?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { playlistName = it }
+                val tracksData = (root?.get("tracks") as? JsonObject)?.get("data") as? JsonArray
+                extractDeezerTrackList(tracksData)
+            }
+            albumId != null -> {
+                val jsonStr = httpGetString("https://api.deezer.com/album/$albumId")
+                val root = jsonStr?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+                root?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { playlistName = it }
+                val albumCover = root?.get("cover_big")?.jsonPrimitive?.contentOrNull
+                    ?: root?.get("cover_medium")?.jsonPrimitive?.contentOrNull
+                    ?: ""
+                val tracksData = (root?.get("tracks") as? JsonObject)?.get("data") as? JsonArray
+                extractDeezerTrackList(tracksData, albumCover)
+            }
+            trackId != null -> {
+                val jsonStr = httpGetString("https://api.deezer.com/track/$trackId")
+                val root = jsonStr?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+                val title = root?.get("title")?.jsonPrimitive?.contentOrNull?.trim()
+                if (!title.isNullOrBlank()) {
+                    playlistName = title
+                    val artist = (root["artist"] as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val albumObj = root["album"] as? JsonObject
+                    val cover = albumObj?.get("cover_big")?.jsonPrimitive?.contentOrNull
+                        ?: albumObj?.get("cover_medium")?.jsonPrimitive?.contentOrNull
+                        ?: ""
+                    candidates.add(Triple(title, artist, cover))
+                }
+            }
+            artistId != null -> {
+                val artistJson = httpGetString("https://api.deezer.com/artist/$artistId")
+                val artistName = artistJson?.let {
+                    runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull()
+                        ?.get("name")?.jsonPrimitive?.contentOrNull
+                }
+                if (!artistName.isNullOrBlank()) playlistName = artistName
+                val topJson = httpGetString("https://api.deezer.com/artist/$artistId/top?limit=50")
+                val topRoot = topJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+                extractDeezerTrackList(topRoot?.get("data") as? JsonArray)
+            }
+        }
+
+        if (candidates.isEmpty()) throw IOException("Не удалось извлечь треки из ссылки Deezer")
+
+        val resolved = mutableListOf<Track>()
+        candidates.take(MAX_IMPORT_ITEMS).chunked(5).forEach { batch ->
+            coroutineScope {
+                batch.map { (title, artist, cover) ->
+                    async(Dispatchers.IO) {
+                        val q = if (artist.isNotBlank()) "$artist $title" else title
+                        val found = runCatching { rawSearch(q, music = true, 1).firstOrNull() }.getOrNull()
+                            ?: runCatching { rawSearch(q, music = false, 1).firstOrNull() }.getOrNull()
+                        if (found != null && found.cover.isBlank() && cover.isNotBlank()) {
+                            found.copy(cover = cover)
+                        } else {
+                            found
+                        }
+                    }
+                }.awaitAll().forEach { track ->
+                    if (track != null) {
+                        synchronized(resolved) { resolved += track }
+                    }
+                }
+            }
+        }
+
+        if (resolved.isEmpty()) throw IOException("По трекам Deezer ничего не найдено")
         ImportedTracks(name = playlistName, tracks = resolved.distinctBy { it.id })
     }
 
@@ -1330,18 +1873,25 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val resolved = mutableListOf<Track>()
         entries.take(MAX_IMPORT_ITEMS).chunked(5).forEach { batch ->
             coroutineScope {
-                batch.map { (title, artist) ->
+                val results = batch.map { (title, artist) ->
                     async(Dispatchers.IO) {
                         // YT Music first; fall back to a regular YouTube search (videos play fine too).
-                        runCatching { rawSearch("$artist $title", music = true, 1).firstOrNull() }
+                        val found = runCatching { rawSearch("$artist $title", music = true, 1).firstOrNull() }
                             .getOrNull()
                             ?: runCatching { rawSearch("$artist $title", music = false, 1).firstOrNull() }
                                 .getOrNull()
+                        // Never drop a track: if search timed out or returned empty, retain the track
+                        found ?: Track(
+                            id = "sp_${System.currentTimeMillis()}_${Math.abs((title + artist).hashCode())}",
+                            title = title,
+                            artist = artist.ifBlank { "Unknown" },
+                            cover = "",
+                            duration = 0,
+                        )
                     }
-                }.awaitAll().forEach { track ->
-                    if (track != null) {
-                        synchronized(resolved) { resolved += track }
-                    }
+                }.awaitAll()
+                synchronized(resolved) {
+                    resolved += results
                 }
             }
         }
@@ -1358,7 +1908,10 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val candidates = listOf(
             listOf("props", "pageProps", "state", "data", "entity", "trackList"),
             listOf("props", "pageProps", "state", "data", "playlist", "trackList"),
+            listOf("props", "pageProps", "tracks", "items"),
+            listOf("props", "pageProps", "data", "playlist", "trackList"),
         )
+        val entries = mutableListOf<Pair<String, String>>()
         for (path in candidates) {
             var node: kotlinx.serialization.json.JsonElement? = root
             for (key in path) {
@@ -1367,15 +1920,47 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             val list = (node as? kotlinx.serialization.json.JsonElement)?.let { el ->
                 runCatching { el.jsonArray }.getOrNull()
             } ?: continue
-            val entries = list.mapNotNull { item ->
-                val obj = runCatching { item.jsonObject }.getOrNull() ?: return@mapNotNull null
-                val title = obj["title"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                val artist = obj["subtitle"]?.jsonPrimitive?.content ?: ""
-                title to artist
+            for (item in list) {
+                val obj = runCatching { item.jsonObject }.getOrNull() ?: continue
+                val trk = obj["track"]?.let { runCatching { it.jsonObject }.getOrNull() } ?: obj
+                val title = trk["title"]?.jsonPrimitive?.contentOrNull
+                    ?: trk["name"]?.jsonPrimitive?.contentOrNull ?: continue
+                val artist = trk["subtitle"]?.jsonPrimitive?.contentOrNull
+                    ?: trk["artists"]?.let { arr ->
+                        runCatching {
+                            arr.jsonArray.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.joinToString(", ")
+                        }.getOrNull()
+                    }.orEmpty()
+                if (title.isNotBlank() && entries.none { it.first == title && it.second == artist }) {
+                    entries.add(title to artist)
+                }
             }
             if (entries.isNotEmpty()) return entries
         }
-        return emptyList()
+
+        // Recursive tree walk fallback
+        fun walk(node: kotlinx.serialization.json.JsonElement) {
+            when (node) {
+                is JsonObject -> {
+                    val title = node["title"]?.jsonPrimitive?.contentOrNull ?: node["name"]?.jsonPrimitive?.contentOrNull
+                    val subtitle = node["subtitle"]?.jsonPrimitive?.contentOrNull ?: node["artist"]?.jsonPrimitive?.contentOrNull
+                    val uri = node["uri"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (!title.isNullOrBlank() && (!subtitle.isNullOrBlank() || uri.startsWith("spotify:track:"))) {
+                        val pair = title.trim() to (subtitle?.trim().orEmpty())
+                        if (entries.none { it.first == pair.first && it.second == pair.second }) {
+                            entries.add(pair)
+                        }
+                    }
+                    node.values.forEach { walk(it) }
+                }
+                is kotlinx.serialization.json.JsonArray -> {
+                    node.forEach { walk(it) }
+                }
+                else -> {}
+            }
+        }
+        walk(root)
+        return entries
     }
 
     private fun parseSpotifyName(nextData: String): String? = runCatching {

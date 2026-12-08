@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Album
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.outlined.ToggleOn
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -98,6 +100,7 @@ fun SettingsScaffold(
     Column(
         Modifier
             .fillMaxSize()
+            .background(app.votify.mobile.ui.theme.VotifyColors.SurfaceBase)
             .padding(
                 top = contentPadding.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding(),
@@ -106,7 +109,7 @@ fun SettingsScaffold(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
@@ -115,32 +118,34 @@ fun SettingsScaffold(
                     onBack()
                 },
                 shape = CircleShape,
-                color = Color(0xFF141416),
-                contentColor = Color.White,
+                color = VotifyColors.SurfaceContainerHigh,
                 modifier = Modifier.size(46.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                         contentDescription = stringResource(R.string.nav_back),
-                        modifier = Modifier.size(20.dp),
-                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                        tint = VotifyColors.TextPrimary,
                     )
                 }
             }
             Spacer(Modifier.width(10.dp))
             Surface(
                 shape = RoundedCornerShape(23.dp),
-                color = Color(0xFF141416),
+                color = VotifyColors.SurfaceContainerHigh,
                 modifier = Modifier
                     .weight(1f)
                     .height(46.dp),
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
                         title,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
-                        color = Color.White,
+                        color = VotifyColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -156,23 +161,15 @@ fun SettingsScaffold(
 @Composable
 fun SettingsSectionLabel(text: String) {
     Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontSize = 12.5.sp,
-            letterSpacing = 0.8.sp,
-            shadow = Shadow(
-                color = Color.Black.copy(alpha = 0.65f),
-                offset = Offset(0f, 1f),
-                blurRadius = 4f,
-            ),
-        ),
-        color = VotifyColors.TextSecondary,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 4.dp),
+        text = text,
+        style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+        color = VotifyColors.TextMuted,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
     )
 }
 
-/** Clean container card with customizable transparency, frosted blur and border highlight matching the bottom bar 1-to-1. */
+/** Clean container card using VotifyColors tonal steps with zero artificial border. */
 @Composable
 fun SettingsCard(
     modifier: Modifier = Modifier,
@@ -180,24 +177,14 @@ fun SettingsCard(
     content: @Composable () -> Unit,
 ) {
     val haptic = rememberVotifyHaptic()
-    val shape = RoundedCornerShape(18.dp)
-    // Единое стекло: та же формула, что у нижней панели.
+    val shape = RoundedCornerShape(20.dp)
     val spec = app.votify.mobile.ui.components.rememberGlassSpec()
-    val baseColor = Color(0xFF141416)
-
-    val borderModifier = if (spec.enabled) {
-        Modifier.border(
-            width = 0.5.dp,
-            color = Color.White.copy(alpha = spec.borderAlpha),
-            shape = shape,
-        )
-    } else Modifier
+    val baseColor = VotifyColors.SurfaceContainer
 
     val base = modifier
-        .padding(horizontal = 14.dp, vertical = 2.dp)
+        .padding(horizontal = 16.dp, vertical = 2.dp)
         .fillMaxWidth()
         .votifyGlass(shape = shape, baseColor = baseColor, spec = spec)
-        .then(borderModifier)
 
     val clickableModifier = if (onClick != null) {
         base.clickable {
@@ -219,8 +206,8 @@ fun SettingsDivider() {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .height(0.6.dp)
-            .background(Color.White.copy(alpha = 0.05f)),
+            .height(0.5.dp)
+            .background(VotifyColors.BorderSubtle.copy(alpha = 0.4f)),
     )
 }
 
@@ -247,7 +234,7 @@ fun SettingsNavRow(
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -257,14 +244,14 @@ fun SettingsNavRow(
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                    color = Color(0xFF8E8E93),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Spacer(Modifier.width(12.dp))
-        Icon(icon, null, tint = Color(0xFF8E8E93), modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -291,7 +278,7 @@ fun SettingsToggleRow(
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Normal,
             )
             if (subtitle != null) {
@@ -299,7 +286,7 @@ fun SettingsToggleRow(
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                    color = Color(0xFF8E8E93),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -311,12 +298,11 @@ fun SettingsToggleRow(
                 onChange(it)
             },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
-                checkedTrackColor = Color.White,
-                checkedBorderColor = Color.White,
-                uncheckedThumbColor = Color(0xFF8E8E93),
-                uncheckedTrackColor = Color(0xFF242426),
-                uncheckedBorderColor = Color(0xFF38383A),
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Color(0xFF4A4A50),
+                uncheckedThumbColor = Color(0xFFB0B0B6),
+                uncheckedTrackColor = Color(0xFF26262A),
+                uncheckedBorderColor = Color.Transparent,
             ),
         )
     }
@@ -345,14 +331,14 @@ fun SettingsSliderRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Normal,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = "${current.toInt()}$unit",
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                color = Color(0xFF8E8E93),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Slider(
@@ -361,9 +347,9 @@ fun SettingsSliderRow(
             onValueChangeFinished = { onValueChange(current) },
             valueRange = range,
             colors = androidx.compose.material3.SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color(0xFF2C2C2E),
+                thumbColor = MaterialTheme.colorScheme.onSurface,
+                activeTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
             ),
         )
     }
@@ -408,21 +394,21 @@ fun SettingsValueRow(
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Normal,
             )
             Spacer(Modifier.height(3.dp))
             Text(
                 subtitle ?: value,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                color = Color(0xFF8E8E93),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (trailing != null) {
             Spacer(Modifier.width(12.dp))
-            Icon(trailing, null, tint = Color(0xFF8E8E93), modifier = Modifier.size(20.dp))
+            Icon(trailing, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
     }
 
@@ -455,8 +441,8 @@ fun SettingsValueRow(
  * - Rounded top corners (no border lines)
  * - Centered subtle drag handle
  * - Interactive slider preview if selecting slider style
- * - Individual rounded option cards with solid dark background, zero borders,
- *   circular icon pill only when selected, and white checkmark on the right.
+ * - Individual rounded option cards with theme-aware background, zero borders,
+ *   circular icon pill only when selected, and checkmark on the right.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -474,8 +460,8 @@ fun ChoiceBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0F0F11),
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        scrimColor = Color.Black.copy(alpha = 0.5f),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         dragHandle = {
             Box(
@@ -483,7 +469,7 @@ fun ChoiceBottomSheet(
                     .padding(top = 10.dp, bottom = 12.dp)
                     .size(width = 38.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f)),
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
             )
         },
     ) {
@@ -512,7 +498,7 @@ fun ChoiceBottomSheet(
                         onPick(option.key)
                     },
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF1C1C1E),
+                    color = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -525,13 +511,13 @@ fun ChoiceBottomSheet(
                                     Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF2C2C30)),
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         icon,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -543,7 +529,7 @@ fun ChoiceBottomSheet(
                                     Icon(
                                         icon,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -555,14 +541,14 @@ fun ChoiceBottomSheet(
                                 option.label,
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
                                 fontWeight = FontWeight.Normal,
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             if (!subtitle.isNullOrBlank()) {
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     subtitle,
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                                    color = Color(0xFF8E8E93),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -571,7 +557,7 @@ fun ChoiceBottomSheet(
                             Icon(
                                 Icons.Filled.Check,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -584,9 +570,11 @@ fun ChoiceBottomSheet(
 
 @Composable
 private fun SliderStylePreview(style: String) {
+    val activeColor = MaterialTheme.colorScheme.onSurface
+    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF1C1C1E),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
@@ -612,14 +600,14 @@ private fun SliderStylePreview(style: String) {
                                 .fillMaxWidth()
                                 .height(10.dp)
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(Color.White.copy(alpha = 0.22f)),
+                                .background(inactiveColor),
                         ) {
                             Box(
                                 Modifier
                                     .fillMaxWidth(0.38f)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(5.dp))
-                                    .background(Color.White),
+                                    .background(activeColor),
                             )
                         }
                     }
@@ -640,14 +628,14 @@ private fun SliderStylePreview(style: String) {
                                 .fillMaxWidth()
                                 .height(3.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f)),
+                                .background(inactiveColor),
                         ) {
                             Box(
                                 Modifier
                                     .fillMaxWidth(0.38f)
                                     .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(Color.White),
+                                    .background(activeColor),
                             )
                         }
                         val dotOffset = ((width * 0.38f) - dotRadius).coerceIn(0.dp, width - dotSize)
@@ -656,7 +644,7 @@ private fun SliderStylePreview(style: String) {
                                 .offset(x = dotOffset)
                                 .size(dotSize)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(activeColor)
                                 .shadow(2.dp, CircleShape),
                         )
                     }
@@ -696,7 +684,7 @@ private fun SliderStylePreview(style: String) {
                                         .padding(horizontal = 1.dp)
                                         .fillMaxHeight(hFraction)
                                         .clip(RoundedCornerShape(1.5.dp))
-                                        .background(if (isActive) Color.White else Color.White.copy(alpha = 0.22f)),
+                                        .background(if (isActive) activeColor else inactiveColor),
                                 )
                             }
                         }
@@ -727,7 +715,7 @@ private fun SliderStylePreview(style: String) {
                                     .weight(progress)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 2.dp, bottomEnd = 2.dp))
-                                    .background(Color.White),
+                                    .background(activeColor),
                             )
                             Spacer(Modifier.width(gap))
                             // M3 vertical pill thumb
@@ -736,7 +724,7 @@ private fun SliderStylePreview(style: String) {
                                     .width(handleWidth)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(Color.White),
+                                    .background(activeColor),
                             )
                             Spacer(Modifier.width(gap))
                             // Inactive rounded segment with end stop indicator dot
@@ -745,7 +733,7 @@ private fun SliderStylePreview(style: String) {
                                     .weight(1f - progress)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 8.dp, bottomEnd = 8.dp))
-                                    .background(Color.White.copy(alpha = 0.22f)),
+                                    .background(inactiveColor),
                                 contentAlignment = Alignment.CenterEnd,
                             ) {
                                 Box(
@@ -753,7 +741,7 @@ private fun SliderStylePreview(style: String) {
                                         .padding(end = 6.dp)
                                         .size(4.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White),
+                                        .background(activeColor),
                                 )
                             }
                         }
@@ -763,8 +751,8 @@ private fun SliderStylePreview(style: String) {
 
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("1:24", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Color(0xFF8E8E93))
-                Text("3:45", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Color(0xFF8E8E93))
+                Text("1:24", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("3:45", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -871,8 +859,8 @@ fun SettingsCtaPill(
             onClick()
         },
         shape = RoundedCornerShape(20.dp),
-        color = Color.White,
-        contentColor = Color.Black,
+        color = MaterialTheme.colorScheme.onSurface,
+        contentColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Row(
@@ -881,10 +869,10 @@ fun SettingsCtaPill(
             horizontalArrangement = Arrangement.Center,
         ) {
             if (icon != null) {
-                Icon(icon, null, modifier = Modifier.size(18.dp), tint = Color.Black)
+                Icon(icon, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.surface)
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = Color.Black)
+            Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.surface)
         }
     }
 }
@@ -894,7 +882,7 @@ fun SettingsCtaPill(
 fun SwipePreviewBar(vararg icons: ImageVector) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF1C1C1E),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -902,7 +890,7 @@ fun SwipePreviewBar(vararg icons: ImageVector) {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            icons.forEach { Icon(it, null, tint = Color(0xFF8E8E93), modifier = Modifier.size(20.dp)) }
+            icons.forEach { Icon(it, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
         }
     }
 }
@@ -911,7 +899,7 @@ fun SwipePreviewBar(vararg icons: ImageVector) {
 @Composable
 fun SyncCell(
     icon: ImageVector,
-    iconTint: Color = Color.White,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -924,15 +912,15 @@ fun SyncCell(
             onClick()
         },
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF141416),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier,
     ) {
         Column(Modifier.padding(14.dp)) {
             Icon(icon, null, tint = iconTint, modifier = Modifier.size(22.dp))
             Spacer(Modifier.height(10.dp))
-            Text(title, style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8E8E93))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

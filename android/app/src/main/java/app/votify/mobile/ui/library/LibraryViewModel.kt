@@ -58,6 +58,7 @@ class LibraryViewModel(
     val recent: StateFlow<List<Track>> = stream(library.recent(limit = 200), emptyList())
     val historyCount: StateFlow<Int> = stream(library.historyCount, 0)
     val playlists: StateFlow<List<PlaylistSummary>> = stream(library.playlists, emptyList())
+    val followedArtists: StateFlow<List<app.votify.mobile.data.FollowedArtist>> = library.followedArtists
 
     // ---- Offline downloads ----
 
@@ -67,7 +68,34 @@ class LibraryViewModel(
     /** Ids with an offline copy — drives the «скачано» badge on track rows. */
     val downloadedIds: StateFlow<Set<String>> = music.downloadedIds
 
+    /** All tracks stored locally on device for offline playback. */
+    val downloadedTracks: StateFlow<List<Track>> = downloadedIds
+        .flatMapLatest { ids ->
+            if (ids.isEmpty()) flowOf(emptyList())
+            else library.tracksByIds(ids.toList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     init {
+        // Resolve missing photos for followed artists from Deezer
+        viewModelScope.launch(Dispatchers.IO) {
+            library.followedArtists.collect { list ->
+                list.filter { it.photoUrl.isBlank() }.forEach { artist ->
+                    runCatching {
+                        val deezer = app.votify.mobile.data.DeezerApi.getArtistByName(artist.name)
+                        val pic = deezer?.let { d ->
+                            if (d.pictureBig.isNotBlank()) d.pictureBig
+                            else if (d.pictureXl.isNotBlank()) d.pictureXl
+                            else d.picture
+                        }.orEmpty()
+                        if (pic.isNotBlank()) {
+                            library.updateArtistPhoto(artist.name, pic)
+                        }
+                    }
+                }
+            }
+        }
+
         // Seed the «скачано» badges: scan the offline storage for everything the
         // library currently knows about (favorites + history + all playlists).
         viewModelScope.launch(Dispatchers.IO) {
@@ -144,6 +172,7 @@ class LibraryViewModel(
                             title = track.title,
                             artist = track.artist,
                             format = cp.downloadFormat,
+                            coverUrl = track.cover,
                         )
                     }
                 } catch (_: Throwable) {}
@@ -166,14 +195,32 @@ class LibraryViewModel(
      * Download a whole playlist sequentially in [DownloadService]: one notification shows
      * «трек N из M — P%», and every row still gets its own progress bar from [downloadProgress].
      */
-    fun downloadPlaylist(tracks: List<Track>) {
+    fun downloadPlaylist(
+        tracks: List<Track>,
+        exportToDevice: Boolean = false,
+        targetTreeUri: Uri? = null,
+    ) {
         if (tracks.isEmpty()) return
         if (music.isServerMode) {
             _messages.tryEmit(UiMessage(R.string.toast_download_server))
             return
         }
-        DownloadService.start(VotifyApp.instance, tracks.map { it.id }, tracks.map { it.title })
+        val notDownloaded = if (exportToDevice) tracks else tracks.filter { it.id !in downloadedIds.value }
+        if (notDownloaded.isEmpty()) return
+        DownloadService.startPlaylist(
+            context = VotifyApp.instance,
+            ids = notDownloaded.map { it.id },
+            titles = notDownloaded.map { it.title },
+            artists = notDownloaded.map { it.artist },
+            covers = notDownloaded.map { it.cover },
+            exportToDevice = exportToDevice,
+            targetTreeUri = targetTreeUri,
+        )
         _messages.tryEmit(UiMessage(R.string.toast_download_started))
+    }
+
+    fun cancelDownloads() {
+        DownloadService.cancel(VotifyApp.instance)
     }
 
     fun openPlaylistPicker(track: Track) {

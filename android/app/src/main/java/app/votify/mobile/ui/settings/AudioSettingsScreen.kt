@@ -35,70 +35,11 @@ fun AudioSettingsScreen(
 
             SettingsSectionLabel(stringResource(R.string.settings_audio))
             SettingsCard {
-                SettingsValueRow(
-                    title = "Аудио-движок",
-                    subtitle = if (prefs.audioEngine == "audius") "Audius REST API (320 kbps)" else "yt-dlp (приоритет Opus, 128-160 kbps, мин. задержка)",
-                    value = if (prefs.audioEngine == "audius") "Audius API" else "Основной (Opus)",
-                    trailing = Icons.Outlined.Headphones,
-                    options = listOf(
-                        "ytdlp" to "Основной движок (yt-dlp Opus)",
-                        "audius" to "Audius API (до 320 kbps)",
-                    ),
-                    onPick = { key ->
-                        viewModel.updatePrefs { it.copy(audioEngine = key) }
-                    },
-                )
-                SettingsDivider()
-                SettingsValueRow(
-                    title = "Движок SoundCloud",
-                    subtitle = when (prefs.soundcloudEngine) {
-                        "direct" -> "Прямой API (SoundCloud API v2)"
-                        "extractor" -> "NewPipe Extractor"
-                        else -> "ALT Режим (Умный обход DRM и превью)"
-                    },
-                    value = when (prefs.soundcloudEngine) {
-                        "direct" -> "Прямой API"
-                        "extractor" -> "NewPipe"
-                        else -> "ALT Режим"
-                    },
-                    trailing = Icons.Outlined.Headphones,
-                    options = listOf(
-                        "alt" to "ALT Режим (Умный обход DRM и превью)",
-                        "direct" to "Прямой API (SoundCloud API v2)",
-                        "extractor" to "Экстрактор (NewPipe)",
-                    ),
-                    onPick = { key ->
-                        viewModel.updatePrefs { it.copy(soundcloudEngine = key) }
-                    },
-                )
-                SettingsDivider()
-                SettingsValueRow(
-                    title = stringResource(R.string.settings_quality),
-                    subtitle = stringResource(R.string.settings_quality_sub),
-                    value = qualityLabel(settings.audioQuality),
-                    trailing = Icons.Outlined.Headphones,
-                    options = listOf(
-                        "low" to qualityLabel(AudioQuality.Low),
-                        "medium" to qualityLabel(AudioQuality.Medium),
-                        "high" to qualityLabel(AudioQuality.High),
-                    ),
-                    onPick = { key ->
-                        AudioQuality.entries.firstOrNull { it.key == key }?.let(viewModel::setAudioQuality)
-                    },
-                )
-                SettingsDivider()
                 SettingsToggleRow(
                     title = stringResource(R.string.settings_caching),
                     subtitle = stringResource(R.string.settings_caching_sub),
                     checked = prefs.caching,
                     onChange = { v -> viewModel.updatePrefs { it.copy(caching = v) } },
-                )
-                SettingsDivider()
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_gapless),
-                    subtitle = stringResource(R.string.settings_gapless_sub),
-                    checked = prefs.gapless,
-                    onChange = { v -> viewModel.updatePrefs { it.copy(gapless = v) } },
                 )
                 SettingsDivider()
                 SettingsToggleRow(
@@ -147,30 +88,6 @@ fun AudioSettingsScreen(
                     subtitle = stringResource(R.string.settings_autoplay_sub),
                     checked = prefs.autoplay,
                     onChange = { v -> viewModel.updatePrefs { it.copy(autoplay = v) } },
-                )
-            }
-
-            SettingsSectionLabel(stringResource(R.string.settings_queue))
-            SettingsCard {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_similar),
-                    subtitle = stringResource(R.string.settings_similar_sub),
-                    checked = prefs.similarToQueue,
-                    onChange = { v -> viewModel.updatePrefs { it.copy(similarToQueue = v) } },
-                )
-                SettingsDivider()
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_restore_queue),
-                    subtitle = stringResource(R.string.settings_restore_queue_sub),
-                    checked = prefs.restoreQueue,
-                    onChange = { v -> viewModel.updatePrefs { it.copy(restoreQueue = v) } },
-                )
-                SettingsDivider()
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_volume_skip),
-                    subtitle = stringResource(R.string.settings_volume_skip_sub),
-                    checked = settings.volumeButtonsSkip,
-                    onChange = viewModel::setVolumeButtonsSkip,
                 )
             }
 
