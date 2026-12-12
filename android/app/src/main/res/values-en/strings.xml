@@ -62,7 +62,7 @@
     <string name="library_playlist_name">Name</string>
     <string name="library_playlist_empty">The playlist is empty for now. Add tracks via the “⋮” menu or from the player.</string>
     <string name="library_import">Import from a service</string>
-    <string name="library_import_subtitle">Spotify, YouTube, SoundCloud</string>
+    <string name="library_import_subtitle">Spotify, Apple Music, YouTube, SoundCloud</string>
     <string name="library_soon">Soon</string>
     <string name="library_filter_all">All</string>
     <string name="library_filter_playlists">Playlists</string>

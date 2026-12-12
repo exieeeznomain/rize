@@ -1,6 +1,7 @@
 package app.votify.mobile.ui.settings
 
 import androidx.compose.foundation.background
+import app.votify.mobile.ui.components.LocalHasAppBackground
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -180,10 +182,11 @@ fun SettingsScreen(
         )
     }
 
+    val hasBg = LocalHasAppBackground.current
     Column(
         Modifier
             .fillMaxSize()
-            .background(VotifyColors.SurfaceBase)
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(
@@ -276,6 +279,11 @@ fun SettingsScreen(
                 title = stringResource(R.string.settings_nav_player),
                 onClick = onOpenPlayer,
             )
+            SettingsModernRow(
+                icon = Icons.Outlined.Wallpaper,
+                title = stringResource(R.string.settings_backgrounds),
+                onClick = onOpenBackgrounds,
+            )
         }
     }
 }
@@ -295,14 +303,20 @@ private fun SettingsSectionHeader(title: String) {
 private fun SettingsContainerCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val isGlass = LocalLiquidGlass.current
     val spec = rememberGlassSpec()
+    val shape = RoundedCornerShape(20.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = VotifyColors.SurfaceContainer,
+            .padding(horizontal = 16.dp)
+            .votifyGlass(
+                shape = shape,
+                baseColor = VotifyColors.SurfaceContainer,
+                spec = spec,
+                showBorder = spec.enabled,
+            ),
+        shape = shape,
+        color = Color.Transparent,
         tonalElevation = 0.dp,
     ) {
         Column(

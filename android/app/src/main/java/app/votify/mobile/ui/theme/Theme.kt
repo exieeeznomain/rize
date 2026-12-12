@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -12,6 +13,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -85,6 +87,15 @@ private fun androidx.compose.material3.Typography.withPrefs(
     )
 }
 
+/** Parses an optional #RRGGBB or #AARRGGBB hex string into a Compose [Color]. */
+fun parseCustomTextColor(hex: String): Color? {
+    val clean = hex.trim().removePrefix("#")
+    if (clean.length != 6 && clean.length != 8) return null
+    val parsed = clean.toLongOrNull(16) ?: return null
+    val argb = if (clean.length == 6) (0xFF000000L or parsed) else parsed
+    return Color(argb.toInt())
+}
+
 @Composable
 fun VotifyTheme(
     theme: AppTheme = AppTheme.OledBlack,
@@ -109,7 +120,11 @@ fun VotifyTheme(
     // (внутри VotifyTheme они ещё не переданы и дали бы значения по умолчанию).
     val glassSpec = if (prefs.glassEnabled) prefs.toGlassSpec() else null
     val effectivePalette = if (glassSpec != null) {
-        val targetAlpha = if (palette.isDark) glassSpec.alphaFraction else glassSpec.alphaFraction.coerceAtLeast(0.90f)
+        val targetAlpha = if (palette.isDark) {
+            (1f - glassSpec.alphaFraction * 0.65f).coerceIn(0.32f, 1f)
+        } else {
+            (1f - glassSpec.alphaFraction * 0.10f).coerceIn(0.88f, 1f)
+        }
         palette.copy(
             surfaceContainerLowest = palette.surfaceContainerLowest.copy(alpha = (targetAlpha * 0.95f).coerceIn(0f, 1f)),
             surfaceContainerLow = palette.surfaceContainerLow.copy(alpha = (targetAlpha * 0.97f).coerceIn(0f, 1f)),
@@ -118,6 +133,17 @@ fun VotifyTheme(
             surfaceContainerHighest = palette.surfaceContainerHighest.copy(alpha = (targetAlpha + (1f - targetAlpha) * 0.4f).coerceIn(0f, 1f)),
         )
     } else palette
+
+    val customTextColor = parseCustomTextColor(prefs.textColorHex)
+    val finalPalette = if (customTextColor != null) {
+        effectivePalette.copy(
+            textPrimary = customTextColor,
+            textSecondary = customTextColor.copy(alpha = 0.84f),
+            textMuted = customTextColor.copy(alpha = 0.56f),
+        )
+    } else {
+        effectivePalette
+    }
 
     val family = when (prefs.fontFamily) {
         "serif" -> androidx.compose.ui.text.font.FontFamily.Serif
@@ -132,9 +158,12 @@ fun VotifyTheme(
     }
 
     SystemBarsEffect(darkTheme = palette.isDark)
-    CompositionLocalProvider(LocalVotifyPalette provides effectivePalette) {
+    CompositionLocalProvider(
+        LocalVotifyPalette provides finalPalette,
+        LocalContentColor provides finalPalette.textPrimary,
+    ) {
         MaterialTheme(
-            colorScheme = effectivePalette.toColorScheme(),
+            colorScheme = finalPalette.toColorScheme(),
             typography = if (family == null && scale == 1f) VotifyTypography else VotifyTypography.withPrefs(family, scale),
             shapes = VotifyShapes,
             content = content,

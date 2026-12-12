@@ -76,6 +76,8 @@ data class CustomPrefs(
     val liquidGlass: Boolean = false,
     val fontFamily: String = "system", // system | serif | mono | rounded
     val fontScale: String = "normal", // small | normal | large
+    /** Пользовательский цвет всего текста в приложении (#RRGGBB), "" = цвет темы по умолчанию. */
+    val textColorHex: String = "",
 
     // ---- Нижняя панель навигации (геометрия; стекло — общее, см. glass*) ----
     @Deprecated("Заменено на glassAlpha")
@@ -180,17 +182,14 @@ fun parseCustomPrefs(raw: String): CustomPrefs =
  * а alpha была ПРОЗРАЧНОСТЬЮ (100 — прозрачно, 0 — плотно) — совпадает с трактовкой glassAlpha.
  */
 private fun CustomPrefs.migrateGlassPrefs(): CustomPrefs {
-    if (glassMigrated) return this
+    if (glassMigrated) return if (glassEnabled) this else copy(glassEnabled = true)
 
     // Следы старых настроек: тумблер включали или уводили прозрачность от 100 %.
-    val legacyGlassOn = transparentCards || liquidGlass || navBarLiquidGlass
     val legacyAlpha = listOf(cardsAlpha, navBarAlpha).filter { it in 0..100 && it != 100 }.minOrNull()
     val legacyBlur = listOf(cardsBlur, navBarBlur).filter { it in 0..60 }.maxOrNull()
 
     return copy(
-        // По умолчанию стекло оставляем включённым: пользователь и так просил прозрачность,
-        // а «выключено» переносим только при отсутствии любых следов настройки.
-        glassEnabled = if (legacyGlassOn || legacyAlpha != null) true else glassEnabled,
+        glassEnabled = true,
         glassAlpha = legacyAlpha ?: glassAlpha,
         glassBlur = legacyBlur ?: glassBlur,
         glassMigrated = true,

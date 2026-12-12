@@ -49,7 +49,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.input.VisualTransformation
@@ -57,7 +60,11 @@ import androidx.compose.ui.res.stringResource
 import app.votify.mobile.R
 import app.votify.mobile.data.Track
 import app.votify.mobile.ui.theme.VotifyColors
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 
 fun upgradeCoverUrl(url: String?): String {
     if (url.isNullOrBlank()) return ""
@@ -188,7 +195,10 @@ fun Artwork(
     contentDescription: String? = null,
     colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
 ) {
-    val model = androidx.compose.runtime.remember(url) { resolveCoverModel(url) }
+    val model = remember(url) { resolveCoverModel(url) }
+    var useFallbackUrl by remember(url) { mutableStateOf(false) }
+    var loadFailed by remember(url) { mutableStateOf(false) }
+    val activeModel = if (useFallbackUrl) url else model
     Box(
         modifier
             .size(size)
@@ -196,29 +206,32 @@ fun Artwork(
             .background(VotifyColors.SurfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
-        if (model == null) {
+        if (activeModel == null || loadFailed) {
             Icon(Icons.Default.MusicNote, null, tint = VotifyColors.TextMuted, modifier = Modifier.size(size * 0.45f))
         } else {
-            SubcomposeAsyncImage(
-                model = model,
+            val ctx = LocalContext.current
+            val density = LocalDensity.current
+            val sizePx = with(density) { size.roundToPx() }.coerceAtLeast(48)
+            val request = remember(activeModel, sizePx, ctx) {
+                ImageRequest.Builder(ctx)
+                    .data(activeModel)
+                    .size(sizePx, sizePx)
+                    .precision(Precision.INEXACT)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 colorFilter = colorFilter,
                 modifier = Modifier.fillMaxSize(),
-                error = {
-                    if (url != null && url != model) {
-                        SubcomposeAsyncImage(
-                            model = url,
-                            contentDescription = contentDescription,
-                            contentScale = ContentScale.Crop,
-                            colorFilter = colorFilter,
-                            modifier = Modifier.fillMaxSize(),
-                            error = {
-                                Icon(Icons.Default.MusicNote, null, tint = VotifyColors.TextMuted, modifier = Modifier.size(size * 0.45f))
-                            },
-                        )
+                onError = {
+                    if (!useFallbackUrl && url != null && url != model) {
+                        useFallbackUrl = true
                     } else {
-                        Icon(Icons.Default.MusicNote, null, tint = VotifyColors.TextMuted, modifier = Modifier.size(size * 0.45f))
+                        loadFailed = true
                     }
                 },
             )
@@ -373,6 +386,9 @@ val LocalCustomPrefs = androidx.compose.runtime.compositionLocalOf { app.votify.
 
 /** Global toggle for Liquid Glass mode (Settings -> Interface). */
 val LocalLiquidGlass = androidx.compose.runtime.compositionLocalOf { false }
+
+/** True when a custom wallpaper (image/GIF/video) is active under screens. */
+val LocalHasAppBackground = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
  * ВНИМАНИЕ: настоящее размытие haze работает только на Android 12L+ (API 32+);

@@ -64,7 +64,7 @@
     <string name="library_playlist_name">Название</string>
     <string name="library_playlist_empty">В плейлисте пока пусто. Добавляйте треки через меню «⋮» или из плеера.</string>
     <string name="library_import">Импортировать из сервиса</string>
-    <string name="library_import_subtitle">Spotify, YouTube, SoundCloud</string>
+    <string name="library_import_subtitle">Spotify, Apple Music, YouTube, SoundCloud</string>
     <string name="library_soon">Скоро</string>
     <string name="library_filter_all">Все</string>
     <string name="library_filter_playlists">Плейлисты</string>

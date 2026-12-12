@@ -19,27 +19,32 @@ import androidx.compose.ui.platform.LocalView
 object VotifyHaptics {
     fun click(view: View? = null, context: Context? = null) {
         runCatching {
-            val viewHandled = view?.performHapticFeedback(
-                HapticFeedbackConstants.KEYBOARD_TAP,
-                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING,
-            ) == true
-
-            if (!viewHandled && context != null) {
-                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            val ctx = context ?: view?.context
+            val vibrator = if (ctx != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val manager = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                     manager?.defaultVibrator
                 } else {
                     @Suppress("DEPRECATION")
-                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                 }
-                if (vibrator?.hasVibrator() == true) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
-                    } else {
-                        @Suppress("DEPRECATION")
-                        vibrator.vibrate(12)
-                    }
+            } else null
+
+            if (vibrator?.hasVibrator() == true) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    // Dotify-style crisp double-pulse haptic
+                    val timings = longArrayOf(0L, 10L, 26L, 14L)
+                    val amplitudes = intArrayOf(0, 155, 0, 225)
+                    vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(longArrayOf(0L, 10L, 26L, 14L), -1)
                 }
+            } else {
+                view?.performHapticFeedback(
+                    HapticFeedbackConstants.KEYBOARD_TAP,
+                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING,
+                )
             }
         }
     }

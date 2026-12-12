@@ -62,7 +62,9 @@ import app.votify.mobile.R
 import app.votify.mobile.data.Track
 import app.votify.mobile.ui.components.Artwork
 import app.votify.mobile.ui.components.PlaylistNameDialog
+import app.votify.mobile.ui.components.rememberGlassSpec
 import app.votify.mobile.ui.components.rememberVotifyHaptic
+import app.votify.mobile.ui.components.votifyGlass
 import app.votify.mobile.ui.components.pressBounce
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
@@ -118,10 +120,11 @@ fun LibraryScreen(
         if (sortReverse) base.reversed() else base
     }
 
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VotifyColors.SurfaceBase),
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase),
     ) {
         // 1. TOP HEADER: Unified Sort/Filter pill on left, Search & Add(+) on right
         Row(
@@ -132,11 +135,16 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val glassSpec = rememberGlassSpec()
             Row(
                 modifier = Modifier
                     .height(42.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .votifyGlass(
+                        shape = CircleShape,
+                        baseColor = VotifyColors.SurfaceContainerHigh,
+                        spec = glassSpec,
+                        showBorder = glassSpec.enabled,
+                    )
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -519,11 +527,16 @@ private fun CircleIconBtn(
     desc: String,
     onClick: () -> Unit,
 ) {
+    val glassSpec = rememberGlassSpec()
     Box(
         modifier = Modifier
             .size(42.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .votifyGlass(
+                shape = CircleShape,
+                baseColor = VotifyColors.SurfaceContainerHigh,
+                spec = glassSpec,
+                showBorder = glassSpec.enabled,
+            )
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {

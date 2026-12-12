@@ -64,7 +64,7 @@ fun SpiralParticleWave(
     isPlaying: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    val totalParticles = 2200
+    val totalParticles = 450
     val particles = remember {
         val list = ArrayList<GalaxyParticle>(totalParticles)
         val random = Random(1337)
@@ -73,8 +73,8 @@ fun SpiralParticleWave(
         val coreRadius = 36f
         val numArms = 2
 
-        // 1. Dense Galactic Bulge / Core (520 particles)
-        val coreCount = 520
+        // 1. Dense Galactic Bulge / Core (110 particles)
+        val coreCount = 110
         for (i in 0 until coreCount) {
             val r = sqrt(random.nextFloat()) * coreRadius
             val angle = random.nextFloat() * 2f * PI.toFloat()
@@ -101,8 +101,8 @@ fun SpiralParticleWave(
             )
         }
 
-        // 2. Logarithmic Spiral Arms (1380 particles)
-        val armCount = 1380
+        // 2. Logarithmic Spiral Arms (260 particles)
+        val armCount = 260
         for (i in 0 until armCount) {
             val armIndex = i % numArms
             val armBaseAngle = armIndex * (2f * PI.toFloat() / numArms)
@@ -153,8 +153,8 @@ fun SpiralParticleWave(
             )
         }
 
-        // 3. Ambient Stellar Halo (300 particles scattered randomly across the circular disk)
-        val haloCount = 300
+        // 3. Ambient Stellar Halo (80 particles scattered randomly across the circular disk)
+        val haloCount = 80
         for (i in 0 until haloCount) {
             val r = sqrt(random.nextFloat()) * maxRadius
             val angle = random.nextFloat() * 2f * PI.toFloat()

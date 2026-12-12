@@ -17,8 +17,11 @@ import com.google.common.util.concurrent.MoreExecutors
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import app.votify.mobile.widget.WidgetUpdateHelper
@@ -74,6 +77,8 @@ class PlayerController(
     private val appContext = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
     private var lastReportedId: String? = null
+    private var pendingReportId: String? = null
+    private var playReportJob: Job? = null
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state
@@ -559,12 +564,31 @@ class PlayerController(
     }
 
     private fun reportStartedIfNeeded(p: Player) {
-        if (!p.isPlaying) return
+        if (!p.isPlaying) {
+            playReportJob?.cancel()
+            playReportJob = null
+            pendingReportId = null
+            return
+        }
         val id = p.currentMediaItem?.mediaId ?: return
         if (id == lastReportedId) return
-        lastReportedId = id
+        if (id == pendingReportId && playReportJob?.isActive == true) return
         val track = queueTracks.firstOrNull { it.id == id } ?: return
-        scope.launch { runCatching { onTrackStarted(track) } }
+        playReportJob?.cancel()
+        pendingReportId = id
+        val confirmDelayMs = if (track.duration in 1..7) 1_500L else 4_500L
+        playReportJob = scope.launch {
+            delay(confirmDelayMs)
+            val stillPlayingTrack = withContext(Dispatchers.Main) {
+                val current = controller
+                current != null && current.isConnected && current.isPlaying && current.currentMediaItem?.mediaId == id
+            }
+            if (stillPlayingTrack) {
+                lastReportedId = id
+                pendingReportId = null
+                runCatching { onTrackStarted(track) }
+            }
+        }
     }
 
     // ---- internals ----

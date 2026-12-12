@@ -78,10 +78,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.SubcomposeAsyncImage
@@ -326,12 +329,32 @@ fun ModernCollectionScreen(
         }
     }
 
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     Box(
         Modifier
             .fillMaxSize()
-            .background(VotifyColors.SurfaceBase)
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
     ) {
-        // 1. Clean Filmic Top Ambient Background (shown in both dark and light mode)
+        // 1. Clean Filmic Top Ambient Background (smooth alpha dissolve when custom bg is active)
+        val smoothFadeModifier = if (hasBg) {
+            Modifier
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Black,
+                            0.24f to Color.Black,
+                            0.55f to Color.Black.copy(alpha = 0.56f),
+                            0.82f to Color.Black.copy(alpha = 0.14f),
+                            1.0f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+        } else {
+            Modifier
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -340,6 +363,7 @@ fun ModernCollectionScreen(
                     alpha = coverAlpha
                     translationY = -scrollState.firstVisibleItemScrollOffset * 0.35f
                 }
+                .then(smoothFadeModifier),
         ) {
             if (!coverUrl.isNullOrBlank()) {
                 val bgModel = remember(coverUrl) { resolveCoverModel(coverUrl) }
@@ -357,12 +381,20 @@ fun ModernCollectionScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            0.0f to (if (isDarkTheme) Color.Black.copy(alpha = 0.35f) else baseColor.copy(alpha = 0.14f)),
-                            0.45f to baseColor.copy(alpha = if (isDarkTheme) 0.60f else 0.52f),
-                            0.82f to baseColor.copy(alpha = 0.94f),
-                            1.0f to baseColor,
-                        )
+                        if (hasBg) {
+                            Brush.verticalGradient(
+                                0.0f to (if (isDarkTheme) Color.Black.copy(alpha = 0.35f) else baseColor.copy(alpha = 0.12f)),
+                                0.60f to Color.Black.copy(alpha = 0.16f),
+                                1.0f to Color.Transparent,
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0.0f to (if (isDarkTheme) Color.Black.copy(alpha = 0.35f) else baseColor.copy(alpha = 0.14f)),
+                                0.45f to baseColor.copy(alpha = if (isDarkTheme) 0.60f else 0.52f),
+                                0.82f to baseColor.copy(alpha = 0.94f),
+                                1.0f to baseColor,
+                            )
+                        }
                     )
             )
         }

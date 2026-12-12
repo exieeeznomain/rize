@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import app.votify.mobile.data.LibraryRepository
 import app.votify.mobile.data.Track
 import app.votify.mobile.data.MusicRepository
+import app.votify.mobile.data.TrackListParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,21 +20,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** One ready-to-save group of tracks — one future playlist. */
+data class ImportBatch(val name: String, val tracks: List<Track>)
 
 data class ImportUiState(
     val url: String = "",
     val loading: Boolean = false,
     val error: String? = null,
-    /** Non-empty after a successful import: tracks + editable playlist name. */
-    val tracks: List<Track> = emptyList(),
+    /** Non-empty after a successful import: one or more named batches of tracks. */
+    val batches: List<ImportBatch> = emptyList(),
+    /** Editable playlist name; applies to the single-batch import only. */
     val name: String = "",
     val saving: Boolean = false,
 )
@@ -43,9 +48,10 @@ sealed interface ImportEvent {
 }
 
 /**
- * «Импортировать из сервиса»: paste a YouTube / Spotify / SoundCloud playlist URL, the
- * backend resolves it to tracks (GET /api/playlist or /api/soundcloud/import), then the
- * result is saved as a local playlist in Room.
+ * «Импортировать из сервиса»: paste a YouTube / Spotify / Apple Music / SoundCloud / Yandex
+ * playlist URL — the backend (or the embedded engine) resolves it to tracks. When there is
+ * no link, tracks come from a TXT/CSV/JSON export file or a pasted «Исполнитель — Название»
+ * list. The result is saved as local playlist(s) in Room.
  */
 class ImportViewModel(
     private val music: MusicRepository,
@@ -66,14 +72,15 @@ class ImportViewModel(
         val url = _state.value.url.trim()
         if (url.isEmpty() || _state.value.loading) return
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null, tracks = emptyList(), name = "") }
+            _state.update { it.copy(loading = true, error = null, batches = emptyList(), name = "") }
             runCatching { music.importPlaylist(url) }
                 .onSuccess { imported ->
+                    val batchName = imported.name?.takeIf { n -> n.isNotBlank() } ?: defaultName()
                     _state.update {
                         it.copy(
                             loading = false,
-                            tracks = imported.tracks,
-                            name = imported.name?.takeIf { n -> n.isNotBlank() } ?: defaultName(),
+                            batches = listOf(ImportBatch(batchName, imported.tracks)),
+                            name = batchName,
                         )
                     }
                 }
@@ -84,18 +91,108 @@ class ImportViewModel(
         }
     }
 
-    /** Create the local playlist and add every imported track to it. */
+    /** «Списком»: одна строка — один трек («Исполнитель — Название»). */
+    fun importFromText(text: String) {
+        if (_state.value.loading) return
+        val candidates = TrackListParser.parsePlainLines(text)
+        if (candidates.isEmpty()) {
+            _state.update { it.copy(error = "Не удалось найти треки в тексте") }
+            return
+        }
+        _state.update { it.copy(loading = true, error = null, url = "", batches = emptyList(), name = "") }
+        viewModelScope.launch {
+            runCatching { music.importTrackList(listOf(TrackListParser.Batch("Импорт из списка", candidates))) }
+                .onSuccess { batches ->
+                    _state.update { st ->
+                        st.copy(
+                            loading = false,
+                            batches = batches,
+                            name = batches.firstOrNull()?.name ?: defaultName(),
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    _state.update { it.copy(loading = false, error = e.message ?: "Import failed") }
+                }
+        }
+    }
+
+    /** «Из файла»: TXT / CSV / JSON export (Apple Music / PC client exports included). */
+    fun importFromFiles(uris: List<Uri>, context: Context) {
+        if (uris.isEmpty() || _state.value.loading) return
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, error = null, url = "", batches = emptyList(), name = "") }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val likes = mutableListOf<TrackListParser.Candidate>()
+                    val playlists = mutableListOf<TrackListParser.Batch>()
+                    var plainCandidates = mutableListOf<TrackListParser.Candidate>()
+                    for (uri in uris) {
+                        val text = readText(uri, context) ?: continue
+                        val parsed = TrackListParser.parseExport(text)
+                        if (parsed != null) {
+                            likes += parsed.likes
+                            playlists += parsed.playlists
+                        } else {
+                            plainCandidates += TrackListParser.parsePlainLines(text)
+                        }
+                    }
+                    buildBatches(likes, playlists, plainCandidates)
+                }
+            }.onSuccess { batches ->
+                if (batches.isEmpty()) {
+                    _state.update { it.copy(loading = false, error = "Не удалось найти треки в выбранных файлах") }
+                    return@onSuccess
+                }
+                val resolved = runCatching { music.importTrackList(batches) }.getOrElse { e ->
+                    if (e is CancellationException) throw e
+                    emptyList()
+                }
+                if (resolved.isEmpty()) {
+                    _state.update { it.copy(loading = false, error = "Не удалось найти треки в выбранных файлах") }
+                } else {
+                    _state.update { st ->
+                        st.copy(
+                            loading = false,
+                            batches = resolved,
+                            name = resolved.firstOrNull()?.name ?: defaultName(),
+                        )
+                    }
+                }
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                _state.update { it.copy(loading = false, error = e.message ?: "Import failed") }
+            }
+        }
+    }
+
+    /** Create a local playlist for every batch and add all its tracks. */
     fun saveToLibrary() {
         val s = _state.value
-        if (s.tracks.isEmpty() || s.saving) return
+        if (s.batches.isEmpty() || s.saving) return
         viewModelScope.launch {
             _state.update { it.copy(saving = true) }
-            val name = s.name.trim().ifEmpty { defaultName() }
-            val id = library.createPlaylist(name)
+            var firstId = 0L
+            var firstName = ""
             var added = 0
-            s.tracks.forEach { t -> if (library.addToPlaylist(id, t)) added++ }
-            _state.update { it.copy(saving = false, url = "", tracks = emptyList(), name = "") }
-            _events.tryEmit(ImportEvent.Imported(id, name, added, s.tracks.size))
+            var total = 0
+            s.batches.forEachIndexed { index, batch ->
+                val name = if (s.batches.size == 1) {
+                    s.name.trim().ifEmpty { batch.name }
+                } else {
+                    batch.name
+                }
+                val id = library.createPlaylist(name)
+                if (index == 0) {
+                    firstId = id
+                    firstName = name
+                }
+                total += batch.tracks.size
+                batch.tracks.forEach { t -> if (library.addToPlaylist(id, t)) added++ }
+            }
+            _state.update { it.copy(saving = false, url = "", batches = emptyList(), name = "") }
+            _events.tryEmit(ImportEvent.Imported(firstId, firstName, added, total))
         }
     }
 
@@ -106,7 +203,7 @@ class ImportViewModel(
     fun importLocalTracks(uris: List<Uri>, context: Context) {
         if (uris.isEmpty() || _state.value.loading) return
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null, tracks = emptyList(), name = "Мои треки") }
+            _state.update { it.copy(loading = true, error = null, batches = emptyList(), name = "Мои треки") }
             val loadedTracks = withContext(Dispatchers.IO) {
                 val list = mutableListOf<Track>()
                 for (uri in uris) {
@@ -235,13 +332,37 @@ class ImportViewModel(
             _state.update {
                 it.copy(
                     loading = false,
-                    tracks = loadedTracks,
+                    batches = if (loadedTracks.isNotEmpty()) {
+                        listOf(ImportBatch("Мои треки (${loadedTracks.size})", loadedTracks))
+                    } else emptyList(),
                     name = "Мои треки (${loadedTracks.size})",
                     error = if (loadedTracks.isEmpty()) "Не удалось загрузить выбранные файлы" else null
                 )
             }
         }
     }
+
+    // ------------------------------------------------------------------ internals
+
+    private fun buildBatches(
+        likes: List<TrackListParser.Candidate>,
+        playlists: List<TrackListParser.Batch>,
+        plain: List<TrackListParser.Candidate>,
+    ): List<TrackListParser.Batch> {
+        val batches = mutableListOf<TrackListParser.Batch>()
+        if (likes.isNotEmpty()) batches.add(TrackListParser.Batch("Любимые треки", likes))
+        batches.addAll(playlists)
+        if (batches.isEmpty() && plain.isNotEmpty()) {
+            batches.add(TrackListParser.Batch("Импорт из файла", plain))
+        }
+        return batches
+    }
+
+    private fun readText(uri: Uri, context: Context): String? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            input.readBytes().toString(Charsets.UTF_8)
+        }
+    }.getOrNull()
 
     private fun defaultName(): String =
         SimpleDateFormat("d MMMM, HH:mm", Locale("ru")).format(Date())

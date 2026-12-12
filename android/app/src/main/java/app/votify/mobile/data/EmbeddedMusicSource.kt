@@ -1536,18 +1536,209 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
     // ------------------------------------------------------------------ playlist import
 
-    /** YouTube / SoundCloud playlists via NewPipe, Spotify, Deezer & Yandex Music via direct APIs/parsers. */
+    /** YouTube / SoundCloud playlists via NewPipe, Spotify, Deezer, Yandex & Apple Music via direct APIs/parsers. */
     suspend fun importPlaylist(url: String): ImportedTracks = withContext(Dispatchers.IO) {
         ensureInit()
         val resolvedUrl = resolveUrlRedirects(url.trim())
         when {
             YandexMusicParser.isYandexMusicUrl(resolvedUrl) -> importYandexMusic(resolvedUrl)
+            AppleMusicParser.isAppleMusicUrl(resolvedUrl) -> importAppleMusic(resolvedUrl)
             "deezer.com" in resolvedUrl -> importDeezer(resolvedUrl)
             "soundcloud.com" in resolvedUrl -> importSoundcloud(resolvedUrl)
             "spotify.com" in resolvedUrl -> importSpotify(resolvedUrl)
             else -> importYoutube(resolvedUrl)
         }
     }
+
+    /** Apple Music page HTML with a desktop browser UA — the web page embeds the full payload without auth. */
+    private fun httpGetApple(url: String): String? = runCatching {
+        val request = OkHttpRequest.Builder().url(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            )
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .build()
+        getEffectiveHttpClient().newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) null else resp.body?.string()
+        }
+    }.getOrNull()
+
+    /**
+     * Apple Music playlists, albums, songs and artist top-songs. The public web page
+     * embeds the whole catalog payload (title, artwork, every track with artist and
+     * duration) in a `serialized-server-data` script — no keys, no auth. Fallbacks:
+     * JSON-LD block, then iTunes Lookup for numeric album/song ids.
+     */
+    suspend fun importAppleMusic(url: String): ImportedTracks = withContext(Dispatchers.IO) {
+        val html = httpGetApple(url.trim())
+            ?: throw IOException("Не удалось загрузить страницу Apple Music")
+
+        val storefront = AppleMusicParser.parseStorefront(url)
+        // "‎The Weeknd - Apple Music" → "The Weeknd" (artist-page hint for top songs).
+        val artistHint = Regex("""<title>([^<]*)</title>""", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.get(1).orEmpty()
+            .replace("‎", "").replace("‬", "").replace("‪", "")
+            .replace(Regex("""\s*[-–—]\s*Apple\s*Music\s*$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+
+        var name = ""
+        var coverTemplate = ""
+        val candidates = mutableListOf<AppleTrackCandidate>()
+
+        AppleMusicParser.extractServerDataJson(html)?.let { raw ->
+            AppleMusicParser.parseServerData(raw, artistHint)?.let { res ->
+                name = res.name
+                coverTemplate = res.coverTemplate
+                candidates.addAll(res.tracks)
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            // JSON-LD fallback (`schema:music-playlist` / MusicAlbum).
+            for (ldMatch in Regex(
+                """<script[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>""",
+                RegexOption.DOT_MATCHES_ALL,
+            ).findAll(html)) {
+                val res = runCatching { AppleMusicParser.parseJsonLd(ldMatch.groupValues[1]) }.getOrNull() ?: continue
+                if (res.tracks.isNotEmpty()) {
+                    if (name.isBlank()) name = res.name
+                    if (coverTemplate.isBlank()) coverTemplate = res.coverTemplate
+                    candidates.addAll(res.tracks)
+                    break
+                }
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            // iTunes Lookup: numeric album/song ids only (playlists use pl.* ids).
+            AppleMusicParser.parseLookupId(url)?.let { id ->
+                val body = httpGetString("https://itunes.apple.com/lookup?id=$id&entity=song&limit=200&country=$storefront")
+                val parsed = body?.let { parseItunesLookup(it) }
+                if (parsed != null && parsed.tracks.isNotEmpty()) {
+                    name = parsed.name
+                    coverTemplate = parsed.coverTemplate
+                    candidates.addAll(parsed.tracks)
+                }
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            throw IOException(
+                "Не удалось извлечь треки из Apple Music. Убедитесь, что ссылка открывает плейлист, альбом или трек (Поделиться → Копировать ссылку).",
+            )
+        }
+
+        val resolved = resolveAppleCandidates(candidates, fallbackCoverTemplate = coverTemplate)
+        if (resolved.isEmpty()) throw IOException("По трекам Apple Music ничего не найдено")
+        ImportedTracks(name = name.ifBlank { "Apple Music" }, tracks = resolved.distinctBy { it.id })
+    }
+
+    /** Tracks from the legacy iTunes Lookup API response (collection + songs). */
+    private fun parseItunesLookup(body: String): AppleParseResult? = runCatching {
+        val root = json.parseToJsonElement(body).jsonObject
+        val results = root["results"]?.jsonArray ?: return@runCatching null
+        val collection = results.mapNotNull { it as? JsonObject }
+            .firstOrNull { it["wrapperType"]?.jsonPrimitive?.contentOrNull == "collection" }
+        val tracks = results.mapNotNull { obj ->
+            obj as? JsonObject
+        }.filter {
+            it["wrapperType"]?.jsonPrimitive?.contentOrNull == "track"
+        }.map { item ->
+            AppleTrackCandidate(
+                title = item["trackName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                artist = item["artistName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                durationMs = ((item["trackTimeMillis"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L)).toInt(),
+                coverTemplate = AppleMusicParser.expandArtworkUrl(item["artworkUrl100"]?.jsonPrimitive?.contentOrNull),
+            )
+        }.filter { it.title.isNotBlank() }
+        if (tracks.isEmpty()) return@runCatching null
+        AppleParseResult(
+            name = collection?.get("collectionName")?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Apple Music альбом" },
+            coverTemplate = AppleMusicParser.expandArtworkUrl(collection?.get("artworkUrl100")?.jsonPrimitive?.contentOrNull),
+            tracks = tracks,
+        )
+    }.getOrNull()
+
+    /** Resolve Apple metadata to playable tracks in small parallel batches (never drops a track). */
+    private suspend fun resolveAppleCandidates(
+        candidates: List<AppleTrackCandidate>,
+        fallbackCoverTemplate: String = "",
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val resolved = mutableListOf<Track>()
+        candidates.take(MAX_IMPORT_ITEMS).chunked(5).forEach { batch ->
+            coroutineScope {
+                batch.map { cand ->
+                    async(Dispatchers.IO) {
+                        val q = if (cand.artist.isNotBlank()) "${cand.artist} ${cand.title}" else cand.title
+                        val found = runCatching { rawSearch(q, music = true, 1).firstOrNull() }.getOrNull()
+                            ?: runCatching { rawSearch(q, music = false, 1).firstOrNull() }.getOrNull()
+                        when {
+                            found == null -> Track(
+                                id = "am_${System.currentTimeMillis()}_${Math.abs((cand.title + cand.artist).hashCode())}",
+                                title = cand.title,
+                                artist = cand.artist.ifBlank { "Unknown" },
+                                cover = AppleMusicParser.expandArtworkUrl(
+                                    cand.coverTemplate.ifBlank { fallbackCoverTemplate },
+                                ),
+                                duration = cand.durationMs / 1000,
+                            )
+                            found.cover.isBlank() && cand.coverTemplate.isNotBlank() ->
+                                found.copy(cover = AppleMusicParser.expandArtworkUrl(cand.coverTemplate))
+                            else -> found
+                        }
+                    }
+                }.awaitAll().forEach { track ->
+                    if (track != null) {
+                        synchronized(resolved) { resolved += track }
+                    }
+                }
+            }
+        }
+        resolved
+    }
+
+    // ------------------------------------------------------------------ text/list import
+
+    /** Single search pass for the pasted-list import ("Исполнитель — Название"). */
+    fun resolveQuery(query: String): Track? =
+        runCatching { rawSearch(query, music = true, 1).firstOrNull() }.getOrNull()
+            ?: runCatching { rawSearch(query, music = false, 1).firstOrNull() }.getOrNull()
+
+    /**
+     * Resolves metadata-only batches ([TrackListParser]) into playable tracks, batched
+     * like the URL importers. Unmatched entries are kept with a placeholder id so the
+     * user can still see (and later fix) them — same "never drop" behavior as Spotify.
+     */
+    suspend fun importTrackList(batches: List<TrackListParser.Batch>): List<TrackListParser.Batch> =
+        withContext(Dispatchers.IO) {
+            ensureInit()
+            batches.map { batch ->
+                val resolved = mutableListOf<Track>()
+                batch.tracks.take(MAX_IMPORT_ITEMS).chunked(5).forEach { chunk ->
+                    coroutineScope {
+                        chunk.map { cand ->
+                            async(Dispatchers.IO) {
+                                val q = if (cand.artist.isNotBlank()) "${cand.artist} ${cand.title}" else cand.title
+                                val found = resolveQuery(q)
+                                found ?: Track(
+                                    id = "txt_${System.currentTimeMillis()}_${Math.abs((cand.title + cand.artist).hashCode())}",
+                                    title = cand.title,
+                                    artist = cand.artist.ifBlank { "Unknown" },
+                                    cover = cand.cover,
+                                    duration = cand.durationSec,
+                                )
+                            }
+                        }.awaitAll().forEach { track ->
+                            if (track != null) {
+                                synchronized(resolved) { resolved += track }
+                            }
+                        }
+                    }
+                }
+                TrackListParser.Batch(batch.name, resolved.distinctBy { "${it.artist}|${it.title}".lowercase() })
+            }
+        }
 
     private fun httpGetYandex(url: String, isApi: Boolean = true): String? = runCatching {
         val builder = OkHttpRequest.Builder().url(url)

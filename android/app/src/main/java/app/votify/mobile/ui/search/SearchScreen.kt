@@ -63,6 +63,8 @@ import app.votify.mobile.R
 import app.votify.mobile.data.DeezerAlbum
 import app.votify.mobile.data.DeezerArtist
 import app.votify.mobile.data.Track
+import app.votify.mobile.ui.components.rememberGlassSpec
+import app.votify.mobile.ui.components.votifyGlass
 import app.votify.mobile.ui.components.Artwork
 import app.votify.mobile.ui.components.PillChip
 import app.votify.mobile.ui.components.SectionHeader
@@ -86,10 +88,11 @@ fun SearchScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
 
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VotifyColors.SurfaceBase)
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
             .statusBarsPadding(),
     ) {
         // Editorial Header matching Library & Settings
@@ -101,15 +104,21 @@ fun SearchScreen(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
         )
 
-        // Sleek borderless tonal Search bar
+        // Sleek borderless tonal Search bar (with liquid glass when enabled)
         var isFocused by remember { mutableStateOf(false) }
+        val glassSpec = rememberGlassSpec()
+        val barShape = RoundedCornerShape(16.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .height(48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (isFocused) VotifyColors.SurfaceContainerHigh else VotifyColors.SurfaceContainer)
+                .votifyGlass(
+                    shape = barShape,
+                    baseColor = if (isFocused) VotifyColors.SurfaceContainerHigh else VotifyColors.SurfaceContainer,
+                    spec = glassSpec,
+                    showBorder = glassSpec.enabled,
+                )
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),

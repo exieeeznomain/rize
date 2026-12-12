@@ -168,22 +168,25 @@ fun HomeScreen(
     }
     val forYouTracks = state.forYouTracks.ifEmpty { state.wave }
 
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     Box(
         Modifier
             .fillMaxSize()
-            .background(VotifyColors.SurfaceBase)
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
     ) {
-        // Dynamic background ambient top glow with zero-recomposition GPU parallax
-        HomeTopGlow(
-            coverUrl = continueTrack?.cover.orEmpty(),
-            depth = 600.dp,
-            visibility = {
-                val p = (scrollOffsetPx() / 640f).coerceIn(0f, 1f)
-                1f - (p * 0.85f)
-            },
-            scrollOffsetProvider = scrollOffsetPx,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
+        // Dynamic background ambient top glow (hidden when custom app wallpaper is active)
+        if (!hasBg) {
+            HomeTopGlow(
+                coverUrl = continueTrack?.cover.orEmpty(),
+                depth = 600.dp,
+                visibility = {
+                    val p = (scrollOffsetPx() / 640f).coerceIn(0f, 1f)
+                    1f - (p * 0.85f)
+                },
+                scrollOffsetProvider = scrollOffsetPx,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
 
         LazyColumn(
             state = listState,
@@ -275,7 +278,6 @@ fun HomeScreen(
                                         Surface(
                                             shape = CircleShape,
                                             color = Color.White.copy(alpha = 0.92f),
-                                            shadowElevation = 4.dp,
                                             modifier = Modifier
                                                 .align(Alignment.BottomEnd)
                                                 .padding(10.dp)
@@ -490,7 +492,16 @@ fun HomeTopGlow(
             }
     ) {
         if (coverUrl.isNotBlank()) {
-            val model = remember(coverUrl) { resolveCoverModel(coverUrl) }
+            val ctx = LocalContext.current
+            val model = remember(coverUrl, ctx) {
+                ImageRequest.Builder(ctx)
+                    .data(resolveCoverModel(coverUrl))
+                    .size(400, 400)
+                    .precision(coil.size.Precision.INEXACT)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .build()
+            }
             coil.compose.AsyncImage(
                 model = model,
                 contentDescription = null,
@@ -854,22 +865,14 @@ private fun TrackCard(
     track: Track,
     onClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .width(138.dp)
-            .pressBounce(interactionSource, pressedScale = 0.94f)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
+            .clickable(onClick = onClick),
     ) {
         Box(
             modifier = Modifier
-                .size(138.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .size(138.dp),
         ) {
             Artwork(
                 url = track.cover,
@@ -882,7 +885,6 @@ private fun TrackCard(
             Surface(
                 shape = CircleShape,
                 color = Color.White.copy(alpha = 0.92f),
-                shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
@@ -911,7 +913,7 @@ private fun TrackCard(
         Text(
             text = track.artist,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = Color(0xFF9A9A9A),
+            color = VotifyColors.TextMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -923,22 +925,14 @@ private fun PlaylistCard(
     playlist: HomePlaylistItem,
     onClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .width(138.dp)
-            .pressBounce(interactionSource, pressedScale = 0.94f)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
+            .clickable(onClick = onClick),
     ) {
         Box(
             modifier = Modifier
-                .size(138.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .size(138.dp),
         ) {
             Artwork(
                 url = playlist.cover,
@@ -951,7 +945,6 @@ private fun PlaylistCard(
             Surface(
                 shape = CircleShape,
                 color = Color.White.copy(alpha = 0.92f),
-                shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
@@ -980,7 +973,7 @@ private fun PlaylistCard(
         Text(
             text = playlist.subtitle,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = Color(0xFF9A9A9A),
+            color = VotifyColors.TextMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -992,23 +985,15 @@ private fun ArtistCard(
     artist: HomeArtistItem,
     onClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .width(138.dp)
-            .pressBounce(interactionSource, pressedScale = 0.94f)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
+            .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .size(138.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .size(138.dp),
             contentAlignment = Alignment.Center,
         ) {
             Artwork(
@@ -1055,9 +1040,7 @@ private fun ReleaseCard(
     ) {
         Box(
             modifier = Modifier
-                .size(138.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .size(138.dp),
         ) {
             Artwork(
                 url = release.cover,
@@ -1070,7 +1053,6 @@ private fun ReleaseCard(
             Surface(
                 shape = CircleShape,
                 color = Color.White.copy(alpha = 0.92f),
-                shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
@@ -1099,7 +1081,7 @@ private fun ReleaseCard(
         Text(
             text = release.artist,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = Color(0xFF9A9A9A),
+            color = VotifyColors.TextMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

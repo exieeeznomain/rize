@@ -79,10 +79,6 @@ fun AccountScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(account) {
-        if (account != null) onBack()
-    }
-
     var email by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -90,6 +86,44 @@ fun AccountScreen(
     var code by rememberSaveable { mutableStateOf("") }
     var newPassword by rememberSaveable { mutableStateOf("") }
     var googleError by remember { mutableStateOf<String?>(null) }
+    var webLoginService by remember { mutableStateOf<app.votify.mobile.data.ExternalService?>(null) }
+    var importingExternal by remember { mutableStateOf(false) }
+
+    LaunchedEffect(account, importingExternal) {
+        if (account != null && !importingExternal) onBack()
+    }
+
+    if (webLoginService != null) {
+        val svc = webLoginService!!
+        ServiceWebLoginDialog(
+            service = svc,
+            onDismiss = { webLoginService = null },
+            onImported = { imported ->
+                webLoginService = null
+                importingExternal = true
+                scope.launch {
+                    runCatching {
+                        app.votify.mobile.data.ServiceAccountImporter.applyImportedAccount(
+                            app.votify.mobile.VotifyApp.instance,
+                            imported,
+                            applyProfile = true,
+                        )
+                    }.onSuccess { summary ->
+                        importingExternal = false
+                        android.widget.Toast.makeText(
+                            context,
+                            "Импортировано из ${summary.service.displayName}: ${summary.playlistsCount} плейл., ${summary.likedCount} лайков",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        onBack()
+                    }.onFailure { e ->
+                        importingExternal = false
+                        googleError = e.message ?: "Ошибка импорта профиля"
+                    }
+                }
+            },
+        )
+    }
 
     if (account != null) {
         Box(
@@ -228,17 +262,13 @@ fun AccountScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(text = "или", fontSize = 13.5.sp, color = TextSecondary)
-                    Surface(
-                        onClick = ::startGoogleSignIn,
-                        shape = CircleShape,
-                        color = Color(0xFF0A0A0D),
-                        border = BorderStroke(1.5.dp, BorderMuted),
-                        modifier = Modifier.size(52.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("G", fontFamily = RizeDisplayFont, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                        }
-                    }
+                    ExternalAuthCirclesRow(
+                        onGoogle = ::startGoogleSignIn,
+                        onYoutubeMusic = { webLoginService = app.votify.mobile.data.ExternalService.YOUTUBE_MUSIC },
+                        onSpotify = { webLoginService = app.votify.mobile.data.ExternalService.SPOTIFY },
+                        buttonSizeDp = 52,
+                        borderColor = BorderMuted,
+                    )
                     Text(
                         text = "Нет аккаунта? Зарегистрироваться",
                         fontSize = 14.sp,
@@ -254,21 +284,28 @@ fun AccountScreen(
 
             AccountMode.Register -> {
                 var isCheckingUsername by remember { mutableStateOf(false) }
-                var isUsernameTaken by remember { mutableStateOf<Boolean?>(null) }
-                val cleanUsername = username.trim().removePrefix("@")
+                var usernameStatus by remember { mutableStateOf<app.votify.mobile.data.UsernameAvailability?>(null) }
+                val cleanUsername = app.votify.mobile.data.FirebaseRest.normalizeHandle(username)
 
                 LaunchedEffect(cleanUsername) {
-                    if (cleanUsername.length < 3) {
+                    if (cleanUsername.isEmpty()) {
                         isCheckingUsername = false
-                        isUsernameTaken = null
+                        usernameStatus = null
+                        return@LaunchedEffect
+                    }
+                    if (!app.votify.mobile.data.FirebaseRest.isValidHandle(cleanUsername)) {
+                        isCheckingUsername = false
+                        usernameStatus = app.votify.mobile.data.UsernameAvailability.INVALID
                         return@LaunchedEffect
                     }
                     isCheckingUsername = true
-                    delay(400)
-                    val avail = runCatching { viewModel.isUsernameAvailable(cleanUsername) }.getOrDefault(true)
+                    delay(350)
+                    usernameStatus = runCatching { viewModel.checkUsernameAvailability(cleanUsername) }
+                        .getOrDefault(app.votify.mobile.data.UsernameAvailability.UNKNOWN)
                     isCheckingUsername = false
-                    isUsernameTaken = !avail
                 }
+                val isUsernameTaken = usernameStatus == app.votify.mobile.data.UsernameAvailability.TAKEN
+                val isUsernameInvalid = usernameStatus == app.votify.mobile.data.UsernameAvailability.INVALID
 
                 val hasLen = password.length >= 8
                 val hasLet = password.any { it.isLetter() }
@@ -300,14 +337,20 @@ fun AccountScreen(
                     value = username,
                     onValueChange = { username = it },
                     placeholder = "Имя пользователя",
-                    isError = isUsernameTaken == true,
+                    isError = isUsernameTaken || isUsernameInvalid,
                 )
                 if (isCheckingUsername) {
                     Spacer(Modifier.height(6.dp))
                     Text("Проверяем никнейм...", fontSize = 12.5.sp, color = TextSecondary)
-                } else if (isUsernameTaken == true) {
+                } else if (isUsernameTaken) {
                     Spacer(Modifier.height(6.dp))
                     Text("Никнейм @$cleanUsername уже занят", fontSize = 13.sp, color = VotifyColors.Error)
+                } else if (isUsernameInvalid) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("3–20 символов: латиница, цифры, _", fontSize = 13.sp, color = VotifyColors.Error)
+                } else if (usernameStatus == app.votify.mobile.data.UsernameAvailability.AVAILABLE) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Никнейм @$cleanUsername свободен", fontSize = 12.5.sp, color = Color(0xFF22C55E))
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -345,7 +388,7 @@ fun AccountScreen(
 
                 RizePrimaryButton(
                     text = if (state.loading) "Создаём..." else "Зарегистрироваться",
-                    enabled = email.contains('@') && cleanUsername.length >= 3 && isUsernameTaken != true && !isCheckingUsername && allPass && !state.loading,
+                    enabled = email.contains('@') && app.votify.mobile.data.FirebaseRest.isValidHandle(cleanUsername) && !isUsernameTaken && !isCheckingUsername && allPass && !state.loading,
                     onClick = { viewModel.register(email, username, password) },
                 )
 

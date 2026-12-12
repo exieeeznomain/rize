@@ -25,6 +25,8 @@ object DiagnosticLogger {
 
     fun logDownload(message: String) = add("DOWNLOAD", message)
 
+    fun logImport(message: String) = add("IMPORT", message)
+
     fun logCountry(message: String) = add("COUNTRY", message)
 
     private fun add(tag: String, message: String) {

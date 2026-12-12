@@ -97,10 +97,11 @@ fun SettingsScaffold(
     content: @Composable () -> Unit,
 ) {
     val haptic = rememberVotifyHaptic()
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     Column(
         Modifier
             .fillMaxSize()
-            .background(app.votify.mobile.ui.theme.VotifyColors.SurfaceBase)
+            .background(if (hasBg) Color.Transparent else app.votify.mobile.ui.theme.VotifyColors.SurfaceBase)
             .padding(
                 top = contentPadding.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding(),
@@ -184,7 +185,7 @@ fun SettingsCard(
     val base = modifier
         .padding(horizontal = 16.dp, vertical = 2.dp)
         .fillMaxWidth()
-        .votifyGlass(shape = shape, baseColor = baseColor, spec = spec)
+        .votifyGlass(shape = shape, baseColor = baseColor, spec = spec, showBorder = spec.enabled)
 
     val clickableModifier = if (onClick != null) {
         base.clickable {

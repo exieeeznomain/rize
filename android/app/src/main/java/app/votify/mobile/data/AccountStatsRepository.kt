@@ -47,24 +47,33 @@ class AccountStatsRepository(
                 activeKey = key
                 var current = loadLocal(key)
 
-                // One-time migration or timing backfill from existing local Room history
-                if (current.totalPlays == 0) {
+                // Guest session only: seed one-time from pre-stats Room history if never migrated
+                if ((acct == null || acct.uid.isBlank()) &&
+                    current.totalPlays == 0 &&
+                    !prefs.getBoolean("room_migrated_once", false)
+                ) {
                     val seeded = seedFromRoom()
                     if (seeded.totalPlays > 0) {
                         current = seeded
                         saveLocal(key, seeded)
-                    }
-                } else if (current.monthlyArtistPlays.isEmpty()) {
-                    val timing = seedFromRoom()
-                    if (timing.monthlyArtistPlays.isNotEmpty() || timing.tracks.size > current.tracks.size) {
-                        current = current.mergeWith(timing)
-                        saveLocal(key, current)
+                        prefs.edit().putBoolean("room_migrated_once", true).apply()
                     }
                 }
                 _snapshot.value = current
 
                 if (acct != null && acct.uid.isNotBlank()) {
                     runCatching { syncWithCloud(acct, key) }
+                }
+            }
+        }
+    }
+
+    fun clearStatsForAccount(uid: String?) {
+        synchronized(lock) {
+            if (!uid.isNullOrBlank()) {
+                prefs.edit().remove("stats_$uid").apply()
+                if (activeKey == "stats_$uid") {
+                    _snapshot.value = CloudStatsSnapshot()
                 }
             }
         }
@@ -203,6 +212,14 @@ class AccountStatsRepository(
         if (cloud != null) merged = merged.mergeWith(cloud)
         if (hosted != null) merged = merged.mergeWith(hosted)
 
+        if (merged.totalPlays == 0 && !prefs.getBoolean("room_migrated_once", false)) {
+            val seeded = seedFromRoom()
+            if (seeded.totalPlays > 0) {
+                merged = seeded
+                prefs.edit().putBoolean("room_migrated_once", true).apply()
+            }
+        }
+
         if (activeKey == key) {
             synchronized(lock) {
                 saveLocal(key, merged)
@@ -218,7 +235,8 @@ class AccountStatsRepository(
         if (merged.totalPlays > 0 && hostingEnabled && merged != hosted) {
             val cp = parseCustomPrefs(currentSettings.customPrefs)
             val curName = acct.username.ifBlank { acct.email.substringBefore('@') }
-            val curHandle = acct.username.substringBefore('@')
+            val curHandle = acct.username.trim().lowercase().removePrefix("@")
+                .ifBlank { acct.email.substringBefore('@') }
             api?.pushAccountStats(
                 uid = acct.uid,
                 displayName = curName,
@@ -234,7 +252,8 @@ class AccountStatsRepository(
             val currentSettings = settingsRepo.settings.first()
             val cp = parseCustomPrefs(currentSettings.customPrefs)
             val curName = acct.username.ifBlank { acct.email.substringBefore('@') }
-            val curHandle = acct.username.substringBefore('@')
+            val curHandle = acct.username.trim().lowercase().removePrefix("@")
+                .ifBlank { acct.email.substringBefore('@') }
             val hostingEnabled = api != null && (currentSettings.serverUrl.isNotBlank() || !acct.isFirebase)
 
             var merged = snap
@@ -270,11 +289,12 @@ class AccountStatsRepository(
                     val favCount = database.favorites().observeCount().first()
                     val plsCount = database.playlists().observeSummaries().first().size
                     val publicStats = merged.toListeningStats(favCount, plsCount)
+                    // Pass empty displayName/handle so existing Firestore name, @handle, and avatar are never overwritten
                     client.saveProfile(
                         idToken = token,
                         uid = acct.uid,
-                        displayName = curName,
-                        handle = curHandle,
+                        displayName = "",
+                        handle = "",
                         statsPublic = true,
                         publicStats = publicStats,
                     )

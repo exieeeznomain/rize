@@ -74,10 +74,11 @@ fun FriendsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var removeTarget by remember { mutableStateOf<ProfileInfo?>(null) }
 
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
             .padding(
                 top = contentPadding.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
@@ -87,12 +88,12 @@ fun FriendsScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF141414))
+                .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringRes(R.string.nav_back), tint = Color.White)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringRes(R.string.nav_back), tint = VotifyColors.TextPrimary)
             }
             Spacer(Modifier.width(8.dp))
             Column {
@@ -323,10 +324,11 @@ fun UserScreen(
         viewModel.loadUser(uid)
     }
 
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
             .padding(
                 top = contentPadding.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
@@ -336,7 +338,7 @@ fun UserScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(VotifyColors.SurfaceBase)
+                .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

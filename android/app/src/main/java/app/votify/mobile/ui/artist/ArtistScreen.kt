@@ -2,9 +2,11 @@ package app.votify.mobile.ui.artist
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,8 +64,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -305,15 +312,17 @@ fun ArtistScreen(
                     val votifyTracks = state.albumTracks.map { it.toVotifyTrack() }
                     if (votifyTracks.isNotEmpty()) onPlay(votifyTracks.shuffled(), 0)
                 },
+                onMoreTrack = onMore,
                 onClose = viewModel::closeAlbum,
             )
         }
     }
 
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(VotifyColors.SurfaceBase),
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase),
         contentPadding = PaddingValues(
             top = 0.dp,
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
@@ -418,6 +427,7 @@ fun ArtistScreen(
                                     track = t,
                                     isCurrent = t.id == currentTrackId,
                                     onClick = { onPlay(state.tracks, i) },
+                                    onMore = { onMore(t) },
                                 )
                             }
                         }
@@ -568,10 +578,11 @@ private fun ArtistHeader(
     val isGlass = LocalLiquidGlass.current
     val spec = rememberGlassSpec()
 
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(VotifyColors.SurfaceBase),
+            .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase),
     ) {
         // Hero Artwork Area: large edge-to-edge square reaching the screen boundaries
         Box(
@@ -579,39 +590,70 @@ private fun ArtistHeader(
                 .fillMaxWidth()
                 .aspectRatio(1f),
         ) {
-            if (photoUrl.isNotBlank()) {
-                AsyncImage(
-                    model = photoUrl,
-                    contentDescription = name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                )
-            }
-
-            // Smooth vertical gradient to solid surface
             val baseColor = VotifyColors.SurfaceBase
             val isDarkTheme = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark
             val overlayStart = if (isDarkTheme) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.05f)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to overlayStart,
-                                0.35f to Color.Transparent,
-                                0.70f to baseColor.copy(alpha = 0.65f),
-                                1.0f to baseColor,
-                            )
+            val heroFadeMask = if (hasBg) {
+                Modifier
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Black,
+                                0.38f to Color.Black,
+                                0.72f to Color.Black.copy(alpha = 0.45f),
+                                0.90f to Color.Black.copy(alpha = 0.12f),
+                                1.0f to Color.Transparent,
+                            ),
+                            blendMode = BlendMode.DstIn,
                         )
+                    }
+            } else {
+                Modifier
+            }
+            Box(modifier = Modifier.fillMaxSize().then(heroFadeMask)) {
+                if (photoUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = photoUrl,
+                        contentDescription = name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
                     )
-            )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    )
+                }
+
+                // Top readability gradient (+ bottom blend into SurfaceBase when no custom bg)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (hasBg) {
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to overlayStart,
+                                        0.45f to Color.Transparent,
+                                        1.0f to Color.Transparent,
+                                    ),
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to overlayStart,
+                                        0.35f to Color.Transparent,
+                                        0.70f to baseColor.copy(alpha = 0.65f),
+                                        1.0f to baseColor,
+                                    ),
+                                )
+                            },
+                        )
+                )
+            }
 
             // Top bar buttons overlay: Left <, Right ··· (Liquid Glass)
             Row(
@@ -674,7 +716,7 @@ private fun ArtistHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(VotifyColors.SurfaceBase)
+                .background(if (hasBg) Color.Transparent else VotifyColors.SurfaceBase)
                 .padding(horizontal = 20.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.Start,
         ) {
@@ -840,19 +882,21 @@ private fun formatPlayCount(index: Int, track: Track): String {
     return "$formatted $suffix"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ArtistTrackRow(
     index: Int,
     track: Track,
     isCurrent: Boolean,
     onClick: () -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onMore)
+            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Track Artwork Cover instead of index number
@@ -865,7 +909,7 @@ private fun ArtistTrackRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 12.dp),
+                .padding(end = 10.dp),
         ) {
             Text(
                 text = track.title,
@@ -893,6 +937,17 @@ private fun ArtistTrackRow(
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                 color = Color(0xFF8E8E93),
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        IconButton(
+            onClick = onMore,
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.MoreVert,
+                contentDescription = "Меню трека",
+                tint = VotifyColors.TextMuted,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -995,6 +1050,7 @@ private fun SimilarArtistItemCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumTracksSheetContent(
     album: DeezerAlbum,
@@ -1004,6 +1060,7 @@ private fun AlbumTracksSheetContent(
     onPlayTrack: (Int) -> Unit,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
+    onMoreTrack: (Track) -> Unit,
     onClose: () -> Unit,
 ) {
     val isGlass = LocalLiquidGlass.current
@@ -1227,11 +1284,15 @@ private fun AlbumTracksSheetContent(
             ) {
                 itemsIndexed(tracks) { index, t ->
                     val isCurrent = currentTrackId == "dz_${t.id}"
+                    val votifyTrack = remember(t) { t.toVotifyTrack() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onPlayTrack(index) }
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                            .combinedClickable(
+                                onClick = { onPlayTrack(index) },
+                                onLongClick = { onMoreTrack(votifyTrack) },
+                            )
+                            .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -1241,7 +1302,7 @@ private fun AlbumTracksSheetContent(
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.width(28.dp),
                         )
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
                                 text = t.title,
                                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
@@ -1268,6 +1329,17 @@ private fun AlbumTracksSheetContent(
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                                 color = Color(0xFF8E8E93),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { onMoreTrack(votifyTrack) },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = "Меню трека",
+                                tint = VotifyColors.TextMuted,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }

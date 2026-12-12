@@ -125,6 +125,33 @@ class MusicRepository(
             EmbeddedMusicSource.importPlaylist(url)
         }
 
+    /**
+     * «Нет ссылки?» — imported text lists (TXT/CSV/JSON export or a pasted
+     * «Исполнитель — Название» list): resolve every entry to a playable track.
+     */
+    suspend fun importTrackList(batches: List<TrackListParser.Batch>): List<TrackListParser.Batch> =
+        if (isServerMode) {
+            io {
+                batches.map { batch ->
+                    batch.copy(tracks = batch.tracks.mapNotNull { cand -> resolveQueryCandidate(cand) })
+                }
+            }
+        } else {
+            io { EmbeddedMusicSource.importTrackList(batches) }
+        }
+
+    private suspend fun resolveQueryCandidate(cand: TrackListParser.Candidate): Track? {
+        val query = if (cand.artist.isNotBlank()) "${cand.artist} ${cand.title}" else cand.title
+        val found = runCatching { api.search(query, 1).firstOrNull() }.getOrNull()
+        return found ?: Track(
+            id = "txt_${System.currentTimeMillis()}_${Math.abs((cand.title + cand.artist).hashCode())}",
+            title = cand.title,
+            artist = cand.artist.ifBlank { "Unknown" },
+            cover = cand.cover,
+            duration = cand.durationSec,
+        )
+    }
+
     // ---- streaming ----
 
     /** Fire-and-forget cache warm-up for upcoming tracks. */

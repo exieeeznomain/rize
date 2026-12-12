@@ -272,13 +272,12 @@ class SettingsViewModel(
                 } else {
                     null
                 }
-                val curName = acct.username.ifBlank { acct.email.substringBefore('@') }
-                val curHandle = acct.username.substringBefore('@')
+                // Empty displayName/handle lets FirebaseRest.saveProfile preserve the existing profile fields
                 client.saveProfile(
                     idToken = token,
                     uid = acct.uid,
-                    displayName = curName,
-                    handle = curHandle,
+                    displayName = "",
+                    handle = "",
                     statsPublic = public,
                     publicStats = publicStats,
                 )
@@ -582,7 +581,72 @@ class SettingsViewModel(
             _events.tryEmit(SettingsEvent.Message(appContext.getString(app.votify.mobile.R.string.toast_bg_bad_url)))
             return
         }
-        updatePrefs { cur -> cur.copy(backgrounds = (cur.backgrounds + clean).distinct()) }
+        updatePrefs { cur -> cur.copy(backgrounds = (listOf(clean) + cur.backgrounds).distinct()) }
+    }
+
+    /** Adds an image/GIF/video URL, probing HEAD Content-Type when extensionless so videos work reliably. */
+    fun importBackgroundUrl(url: String, onImported: (String) -> Unit = {}) {
+        val clean = url.trim().take(2048)
+        if (!clean.startsWith("http://") && !clean.startsWith("https://") && !clean.startsWith("/")) {
+            _events.tryEmit(SettingsEvent.Message(appContext.getString(app.votify.mobile.R.string.toast_bg_bad_url)))
+            return
+        }
+        viewModelScope.launch {
+            val resolved = if ((clean.startsWith("http://") || clean.startsWith("https://")) &&
+                app.votify.mobile.ui.components.classifyBackgroundMedia(clean) == app.votify.mobile.ui.components.BackgroundMediaKind.IMAGE &&
+                clean.substringBefore('#').substringBefore('?').substringAfterLast('/', "").contains('.').not()
+            ) {
+                val isVideo = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val conn = (java.net.URL(clean).openConnection() as java.net.HttpURLConnection).apply {
+                            requestMethod = "HEAD"
+                            connectTimeout = 5000
+                            readTimeout = 5000
+                            instanceFollowRedirects = true
+                        }
+                        try {
+                            conn.contentType?.lowercase()?.startsWith("video/") == true
+                        } finally {
+                            conn.disconnect()
+                        }
+                    }.getOrDefault(false)
+                }
+                if (isVideo) "$clean#video" else clean
+            } else {
+                clean
+            }
+            updatePrefs { cur -> cur.copy(backgrounds = (listOf(resolved) + cur.backgrounds).distinct()) }
+            onImported(resolved)
+        }
+    }
+
+    fun applyBackgroundWithTuning(url: String, dim: Int, blur: Int) {
+        viewModelScope.launch {
+            val clean = url.trim()
+            val clampedDim = dim.coerceIn(0, 92)
+            val clampedBlur = blur.coerceIn(0, 40)
+            settingsRepo.setBackgroundUrl(clean)
+            updatePrefs { cur ->
+                cur.copy(
+                    bgDim = clampedDim,
+                    bgBlur = clampedBlur,
+                    themeApplyBackground = if (clean.isNotBlank()) true else cur.themeApplyBackground,
+                    backgrounds = if (clean.isNotBlank()) (listOf(clean) + cur.backgrounds).distinct() else cur.backgrounds,
+                )
+            }
+            val cur = settingsRepo.settings.first()
+            if (cur.customTheme.isNotBlank()) {
+                val spec = parseWorkshopSpec(cur.customTheme).copy(backgroundUrl = clean)
+                settingsRepo.setCustomTheme(
+                    kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(WorkshopThemeSpec.serializer(), spec),
+                )
+            }
+            _events.tryEmit(
+                SettingsEvent.Message(
+                    appContext.getString(if (clean.isBlank()) app.votify.mobile.R.string.toast_bg_cleared else app.votify.mobile.R.string.toast_bg_applied),
+                ),
+            )
+        }
     }
 
     fun removeBackground(url: String) = updatePrefs { cur -> cur.copy(backgrounds = cur.backgrounds - url) }
@@ -679,13 +743,14 @@ class SettingsViewModel(
         }
     }
 
-    /** Copies a picked image into filesDir/backgrounds and adds it to the library. */
-    fun importBackgroundFile(uri: android.net.Uri) {
+    /** Copies a picked image, GIF, or video into filesDir/backgrounds and adds it to the library. */
+    fun importBackgroundFile(uri: android.net.Uri, onImported: (String) -> Unit = {}) {
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
                     val dir = java.io.File(appContext.filesDir, "backgrounds").apply { mkdirs() }
-                    val ext = appContext.contentResolver.getType(uri)?.substringAfterLast('/') ?: "jpg"
+                    val mime = appContext.contentResolver.getType(uri)
+                    val ext = app.votify.mobile.ui.components.resolveBackgroundExtension(mime, uri)
                     val file = java.io.File(dir, "bg_${System.currentTimeMillis()}.$ext")
                     appContext.contentResolver.openInputStream(uri)?.use { input ->
                         file.outputStream().use { output -> input.copyTo(output) }
@@ -697,6 +762,7 @@ class SettingsViewModel(
                 _events.tryEmit(SettingsEvent.Message(appContext.getString(app.votify.mobile.R.string.bg_import_failed)))
             } else {
                 addBackground(saved)
+                onImported(saved)
             }
         }
     }

@@ -2,6 +2,7 @@ package app.votify.mobile.ui.account
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,6 +56,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,14 +65,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -113,14 +120,29 @@ fun ProfileScreen(
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val statsPublic by viewModel.statsPublic.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    BackHandler(enabled = state.editing) {
+        keyboardController?.hide()
+        viewModel.cancelEdit()
+    }
+
+    DisposableEffect(viewModel) {
+        onDispose {
+            if (viewModel.state.value.editing) {
+                viewModel.cancelEdit()
+            }
+        }
+    }
 
     val isDark = LocalVotifyPalette.current.isDark
-    val bg = if (isDark) Color(0xFF000000) else VotifyColors.SurfaceBase
+    val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
+    val bg = if (hasBg) Color.Transparent else if (isDark) Color(0xFF000000) else VotifyColors.SurfaceBase
     val surfaceTonal = if (isDark) Color(0xFF101015) else VotifyColors.SurfaceContainerLow
     val surfaceTonalHigh = if (isDark) Color(0xFF181820) else VotifyColors.SurfaceContainerHigh
-    val textPrimary = if (isDark) Color.White else VotifyColors.TextPrimary
-    val textSecondary = if (isDark) Color(0xFFC8C8D2) else VotifyColors.TextSecondary
-    val textMuted = if (isDark) Color(0xFF8E8E98) else VotifyColors.TextMuted
+    val textPrimary = VotifyColors.TextPrimary
+    val textSecondary = VotifyColors.TextSecondary
+    val textMuted = VotifyColors.TextMuted
     val primaryPillBg = if (isDark) Color(0xFFF4F4F6) else Color(0xFF0E1015)
     val primaryPillText = if (isDark) Color(0xFF0A0A0D) else Color.White
 
@@ -153,10 +175,30 @@ fun ProfileScreen(
         if (!state.editing) {
             val bannerSrc = p?.banner.orEmpty()
             if (bannerSrc.isNotBlank()) {
+                val bannerFadeMask = if (hasBg) {
+                    Modifier
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.Black,
+                                    0.32f to Color.Black,
+                                    0.68f to Color.Black.copy(alpha = 0.45f),
+                                    0.88f to Color.Black.copy(alpha = 0.12f),
+                                    1.0f to Color.Transparent,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                } else {
+                    Modifier
+                }
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(300.dp),
+                        .height(300.dp)
+                        .then(bannerFadeMask),
                 ) {
                     BannerBox(
                         banner = bannerSrc,
@@ -166,13 +208,23 @@ fun ProfileScreen(
                         Modifier
                             .fillMaxSize()
                             .background(
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to (if (isDark) Color.Black.copy(alpha = 0.25f) else bg.copy(alpha = 0.35f)),
-                                        0.55f to bg.copy(alpha = 0.76f),
-                                        1.0f to bg,
-                                    ),
-                                ),
+                                if (hasBg) {
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to (if (isDark) Color.Black.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.12f)),
+                                            0.55f to Color.Transparent,
+                                            1.0f to Color.Transparent,
+                                        ),
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to (if (isDark) Color.Black.copy(alpha = 0.25f) else bg.copy(alpha = 0.35f)),
+                                            0.55f to bg.copy(alpha = 0.76f),
+                                            1.0f to bg,
+                                        ),
+                                    )
+                                },
                             ),
                     )
                 }
@@ -213,7 +265,10 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         IconButton(
-                            onClick = viewModel::cancelEdit,
+                            onClick = {
+                                keyboardController?.hide()
+                                viewModel.cancelEdit()
+                            },
                             modifier = Modifier.size(40.dp),
                         ) {
                             Icon(
@@ -231,7 +286,24 @@ fun ProfileScreen(
                             fontSize = 18.sp,
                         )
                     }
-                    Spacer(Modifier.width(1.dp))
+                    TextButton(
+                        onClick = {
+                            keyboardController?.hide()
+                            viewModel.save()
+                        },
+                        enabled = !state.saving && !state.checkingHandle && state.handleError == null,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.profile_save),
+                            color = if (!state.saving && !state.checkingHandle && state.handleError == null) {
+                                RizeCrimson
+                            } else {
+                                textMuted
+                            },
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                        )
+                    }
                 } else {
                     Text(
                         text = "Профиль",
@@ -274,10 +346,14 @@ fun ProfileScreen(
                     CircularProgressIndicator(color = RizeCrimson)
                 }
             } else {
+                val scrollState = rememberScrollState()
+                LaunchedEffect(state.editing) {
+                    scrollState.scrollTo(0)
+                }
                 Column(
                     Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrollState)
                         .padding(horizontal = 18.dp)
                         .padding(bottom = contentPadding.calculateBottomPadding() + 36.dp),
                 ) {
@@ -753,13 +829,32 @@ fun ProfileScreen(
                             textMuted = textMuted,
                             onValueChange = viewModel::setHandle,
                         )
-                        state.handleError?.let {
-                            Text(
-                                text = it,
-                                color = Color(0xFFEF4444),
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(top = 4.dp, start = 8.dp),
-                            )
+                        val cleanEditHandle = app.votify.mobile.data.FirebaseRest.normalizeHandle(state.editHandle)
+                        when {
+                            state.checkingHandle -> {
+                                Text(
+                                    text = "Проверяем юзернейм...",
+                                    color = textMuted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(top = 4.dp, start = 8.dp),
+                                )
+                            }
+                            state.handleError != null -> {
+                                Text(
+                                    text = state.handleError.orEmpty(),
+                                    color = Color(0xFFEF4444),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(top = 4.dp, start = 8.dp),
+                                )
+                            }
+                            state.handleAvailable == true && cleanEditHandle.isNotBlank() -> {
+                                Text(
+                                    text = if (state.handleIsOwn) "Ваш текущий юзернейм" else "@$cleanEditHandle свободен",
+                                    color = if (state.handleIsOwn) textMuted else Color(0xFF22C55E),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(top = 4.dp, start = 8.dp),
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(14.dp))
@@ -954,8 +1049,11 @@ fun ProfileScreen(
                         Spacer(Modifier.height(28.dp))
 
                         Button(
-                            onClick = viewModel::save,
-                            enabled = !state.saving,
+                            onClick = {
+                                keyboardController?.hide()
+                                viewModel.save()
+                            },
+                            enabled = !state.saving && !state.checkingHandle && state.handleError == null,
                             shape = RoundedCornerShape(18.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = primaryPillBg,

@@ -10,24 +10,28 @@ import app.votify.mobile.data.ArtistStat
 import app.votify.mobile.data.CloudSync
 import app.votify.mobile.data.FavTrackInfo
 import app.votify.mobile.data.FirebaseRest
+import app.votify.mobile.data.FirebaseRestException
 import app.votify.mobile.data.ListeningStats
 import app.votify.mobile.data.ListeningStatsCalculator
 import app.votify.mobile.data.ProfileInfo
 import app.votify.mobile.data.SettingsRepository
 import app.votify.mobile.data.TopTrackStat
+import app.votify.mobile.data.UsernameAvailability
 import app.votify.mobile.data.VotifyApi
 import app.votify.mobile.data.parseCustomPrefs
 import app.votify.mobile.data.toJson
 import app.votify.mobile.data.local.VotifyDatabase
 import app.votify.mobile.player.PlayerController
 import app.votify.mobile.R
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -63,7 +67,13 @@ data class ProfileUiState(
     val favCleared: Boolean = false,
     val saving: Boolean = false,
     val savingAvatar: Boolean = false,
+    val checkingHandle: Boolean = false,
+    val handleAvailable: Boolean? = null,
+    val handleIsOwn: Boolean = false,
     val handleError: String? = null,
+    val deletingAccount: Boolean = false,
+    val deleteError: String? = null,
+    val deleteReauthProviders: Set<String> = emptySet(),
 )
 
 sealed interface ProfileEvent {
@@ -84,10 +94,20 @@ class ProfileViewModel(
 
     private val _state = MutableStateFlow(ProfileUiState())
     val state: StateFlow<ProfileUiState> = _state
+    private var handleCheckJob: Job? = null
 
-    /** Локальные плейлисты для карточки «Плейлисты» (как на ПК — свои плейлисты). */
+    /** Текущий аккаунт (Firebase, сервер или внешний), либо null для гостя. */
+    val account: StateFlow<app.votify.mobile.data.Account?> = settingsRepo.account
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** OAuth Web Client ID для повторного входа через Google при удалении аккаунта. */
+    val googleClientId: StateFlow<String> = settingsRepo.settings
+        .map { parseCustomPrefs(it.customPrefs).googleClientId.ifBlank { app.votify.mobile.data.DEFAULT_GOOGLE_CLIENT_ID } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.votify.mobile.data.DEFAULT_GOOGLE_CLIENT_ID)
+
+    /** Локальные плейлисты текущего пользователя для карточки «Плейлисты» (как на ПК — свои плейлисты). */
     val playlists: StateFlow<List<app.votify.mobile.data.local.PlaylistSummary>> =
-        database.playlists().observeSummaries()
+        app.votify.mobile.VotifyApp.instance.library.playlists
             .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Видна ли статистика прослушиваний всем (синхронизировано с настройками). */
@@ -111,12 +131,10 @@ class ProfileViewModel(
     val events = _events
 
     init {
-        viewModelScope.launch { load() }
-        // Вход/выход (с экрана логина) — перерисовать профиль
         viewModelScope.launch {
             settingsRepo.account
-                .drop(1)
-                .collect { load() }
+                .distinctUntilChangedBy { Triple(it?.uid.orEmpty(), it?.email.orEmpty(), it?.username.orEmpty()) }
+                .collectLatest { load() }
         }
     }
 
@@ -130,43 +148,113 @@ class ProfileViewModel(
             _state.update { it.copy(loading = false, isGuest = true, profile = null, fallbackName = appContext.getString(R.string.profile_guest_name), fallbackHandle = "guest") }
             return
         }
-        // Те же фолбэки, что и на ПК: displayName (username) || префикс почты.
-        val emailPrefix = acct.email.substringBefore('@').lowercase()
-        val fbName = acct.username.ifBlank { emailPrefix }.ifBlank { appContext.getString(R.string.profile_role_user) }
-        val fbHandle = (emailPrefix.ifBlank { acct.username })
-            .lowercase()
-            .replace(Regex("[^a-z0-9_]"), "")
-            .ifBlank { "user" }
-        _state.update { it.copy(loading = true, error = null, fallbackName = fbName, fallbackHandle = fbHandle) }
+        val (fbName, fbHandle) = resolveProfileFallbacks(
+            username = acct.username,
+            email = acct.email,
+            defaultUserLabel = appContext.getString(R.string.profile_role_user),
+        )
+
+        val cached = loadExternalProfile(acct.uid)
+        val initialProfile = cached ?: _state.value.profile?.takeIf { it.uid == acct.uid }
+        _state.update {
+            it.copy(
+                loading = true,
+                error = null,
+                isGuest = false,
+                profile = initialProfile,
+                fallbackName = initialProfile?.name?.ifBlank { null } ?: fbName,
+                fallbackHandle = initialProfile?.handle?.ifBlank { null } ?: fbHandle,
+            )
+        }
+        if (acct.uid.startsWith("ext_") && acct.token.isBlank()) {
+            val savedExt = cached
+            val extAvatar = savedExt?.avatar?.takeIf { it.isNotBlank() }
+                ?: app.votify.mobile.data.ServiceAccountImporter.getSavedExternalAvatar(appContext).orEmpty()
+            val prof = ProfileInfo(
+                uid = acct.uid,
+                name = savedExt?.name?.ifBlank { null } ?: fbName,
+                handle = savedExt?.handle?.ifBlank { null } ?: fbHandle,
+                avatar = extAvatar,
+                about = savedExt?.about.orEmpty(),
+                banner = savedExt?.banner.orEmpty(),
+                favTrack = savedExt?.favTrack,
+                status = savedExt?.status.orEmpty(),
+                tg = savedExt?.tg.orEmpty(),
+                ds = savedExt?.ds.orEmpty(),
+                site = savedExt?.site.orEmpty(),
+                color = savedExt?.color.orEmpty(),
+            )
+            _state.update {
+                it.copy(
+                    loading = false,
+                    isGuest = false,
+                    fallbackName = prof.name,
+                    fallbackHandle = prof.handle,
+                    profile = prof,
+                    error = null,
+                )
+            }
+            return
+        }
+
+        var refreshedToken = acct.token
         runCatching {
             val client = client() ?: error(appContext.getString(R.string.profile_no_backend))
-            val token = validToken(client, acct)
-            // If local library is empty, restore from cloud (PC library & backup)
-            val sync = CloudSync(database, settingsRepo)
-            if (!sync.hasLocalData()) {
-                val cloud = client.pullFullCloudSync(token, acct.uid)
-                if (cloud != null && (cloud.favorites.isNotEmpty() || cloud.playlists.isNotEmpty())) {
-                    app.votify.mobile.data.CloudSyncAuto.suppressFor(20000)
-                    sync.importBlob(cloud)
-                }
+            refreshedToken = validToken(client, acct)
+            val fetched = client.getProfile(refreshedToken, acct.uid)
+            fetched
+        }.onSuccess { fetched ->
+            val resolved = fetched ?: initialProfile
+            if (fetched != null) {
+                saveExternalProfile(fetched)
             }
-            runCatching { app.votify.mobile.VotifyApp.instance.accountStats.syncNow() }
-            client.getProfile(token, acct.uid)
-        }.onSuccess { profile ->
-            if (profile != null && profile.name.isNotBlank() && profile.name != acct.username) {
+            val meaningfulName = resolved?.name?.takeIf { it.isNotBlank() && it != "Пользователь" }
+            if ((meaningfulName != null && meaningfulName != acct.username) ||
+                (refreshedToken.isNotBlank() && refreshedToken != acct.token)
+            ) {
                 settingsRepo.setAccount(
                     email = acct.email,
-                    username = profile.name,
-                    token = acct.token,
+                    username = meaningfulName ?: acct.username,
+                    token = refreshedToken,
                     uid = acct.uid,
                     refreshToken = acct.refreshToken,
                 )
             }
-            _state.update { it.copy(loading = false, isGuest = false, profile = profile, error = null) }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    isGuest = false,
+                    profile = resolved,
+                    fallbackName = resolved?.name?.ifBlank { null } ?: fbName,
+                    fallbackHandle = resolved?.handle?.ifBlank { null } ?: fbHandle,
+                    error = null,
+                )
+            }
+            // Background library & stats sync without blocking profile display
+            viewModelScope.launch {
+                val client = client() ?: return@launch
+                runCatching {
+                    val sync = CloudSync(database, settingsRepo)
+                    if (!sync.hasLocalData()) {
+                        val cloud = client.pullFullCloudSync(refreshedToken, acct.uid)
+                        if (cloud != null && (cloud.favorites.isNotEmpty() || cloud.playlists.isNotEmpty())) {
+                            app.votify.mobile.data.CloudSyncAuto.suppressFor(20000)
+                            sync.importBlob(cloud)
+                        }
+                    }
+                }
+                runCatching { app.votify.mobile.VotifyApp.instance.accountStats.syncNow() }
+            }
         }.onFailure { e ->
-            // Аккаунт есть, но профиль не загрузился: герой остаётся (как на ПК),
-            // подсказка об ошибке — под именем.
-            _state.update { it.copy(loading = false, isGuest = false, error = e.message ?: "error") }
+            // Аккаунт есть, но сеть/токен подвели: сохраняем кэшированный профиль (имя, @handle, аватар)
+            _state.update {
+                it.copy(
+                    loading = false,
+                    isGuest = false,
+                    profile = initialProfile,
+                    error = e.message ?: "error",
+                )
+            }
         }
     }
 
@@ -176,10 +264,75 @@ class ProfileViewModel(
     private suspend fun validToken(client: FirebaseRest, acct: app.votify.mobile.data.Account): String =
         runCatching { client.refreshIdToken(acct.refreshToken) }.getOrNull() ?: acct.token
 
+    private fun extProfilePrefs() =
+        appContext.getSharedPreferences("votify_external_profile", Context.MODE_PRIVATE)
+
+    private fun loadExternalProfile(uid: String): ProfileInfo? {
+        val raw = extProfilePrefs().getString("profile_$uid", null) ?: return null
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            val favObj = obj.optJSONObject("favTrack")
+            val fav = favObj?.let {
+                val t = it.optString("title")
+                if (t.isBlank()) null else FavTrackInfo(
+                    id = it.optString("id"),
+                    title = t,
+                    artist = it.optString("artist"),
+                    cover = it.optString("cover"),
+                    duration = it.optInt("duration"),
+                )
+            }
+            ProfileInfo(
+                uid = uid,
+                name = obj.optString("name"),
+                handle = obj.optString("handle"),
+                avatar = obj.optString("avatar"),
+                about = obj.optString("about"),
+                banner = obj.optString("banner"),
+                favTrack = fav,
+                status = obj.optString("status"),
+                tg = obj.optString("tg"),
+                ds = obj.optString("ds"),
+                site = obj.optString("site"),
+                color = obj.optString("color"),
+            )
+        }.getOrNull()
+    }
+
+    private fun saveExternalProfile(profile: ProfileInfo) {
+        val obj = org.json.JSONObject().apply {
+            put("name", profile.name)
+            put("handle", profile.handle)
+            put("avatar", profile.avatar)
+            put("about", profile.about)
+            put("banner", profile.banner)
+            put("status", profile.status)
+            put("tg", profile.tg)
+            put("ds", profile.ds)
+            put("site", profile.site)
+            put("color", profile.color)
+            profile.favTrack?.let { f ->
+                put("favTrack", org.json.JSONObject().apply {
+                    put("id", f.id)
+                    put("title", f.title)
+                    put("artist", f.artist)
+                    put("cover", f.cover)
+                    put("duration", f.duration)
+                })
+            }
+        }
+        extProfilePrefs().edit()
+            .putString("profile_${profile.uid}", obj.toString())
+            .putString("display_name", profile.name)
+            .putString("avatar_url", profile.avatar)
+            .apply()
+    }
+
     // ------------------------------------------------------------------ edit form
 
     fun startEdit() {
         if (_state.value.isGuest) return
+        handleCheckJob?.cancel()
         val s = _state.value
         val curName = s.profile?.name?.ifBlank { null } ?: s.fallbackName
         val curHandle = s.profile?.handle?.ifBlank { null } ?: s.fallbackHandle
@@ -205,13 +358,28 @@ class ProfileViewModel(
                 stagedAvatar = null,
                 stagedFav = null,
                 favCleared = false,
+                checkingHandle = false,
+                handleAvailable = null,
+                handleIsOwn = false,
                 handleError = null,
             )
         }
     }
 
     fun cancelEdit() {
-        _state.update { it.copy(editing = false, stagedAvatar = null, stagedFav = null, favCleared = false, handleError = null) }
+        handleCheckJob?.cancel()
+        _state.update {
+            it.copy(
+                editing = false,
+                stagedAvatar = null,
+                stagedFav = null,
+                favCleared = false,
+                checkingHandle = false,
+                handleAvailable = null,
+                handleIsOwn = false,
+                handleError = null,
+            )
+        }
     }
 
     /** Fast client-side Spotify profile importer for name & handle. */
@@ -229,14 +397,81 @@ class ProfileViewModel(
         _state.update {
             it.copy(
                 editName = nm.take(32),
-                editHandle = h,
             )
         }
+        setHandle(h)
         _events.tryEmit(ProfileEvent.Message("Данные импортированы из Spotify"))
     }
 
     fun setName(v: String) = _state.update { it.copy(editName = v) }
-    fun setHandle(v: String) = _state.update { it.copy(editHandle = v) }
+
+    fun setHandle(v: String) {
+        handleCheckJob?.cancel()
+        val clean = FirebaseRest.normalizeHandle(v)
+        if (clean.isEmpty()) {
+            _state.update {
+                it.copy(
+                    editHandle = v,
+                    checkingHandle = false,
+                    handleAvailable = null,
+                    handleIsOwn = false,
+                    handleError = null,
+                )
+            }
+            return
+        }
+        if (!FirebaseRest.isValidHandle(clean)) {
+            _state.update {
+                it.copy(
+                    editHandle = v,
+                    checkingHandle = false,
+                    handleAvailable = false,
+                    handleIsOwn = false,
+                    handleError = appContext.getString(R.string.profile_handle_invalid),
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                editHandle = v,
+                checkingHandle = true,
+                handleAvailable = null,
+                handleIsOwn = false,
+                handleError = null,
+            )
+        }
+        handleCheckJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(350)
+            val acct = settingsRepo.account.first()
+            val c = client()
+            if (c == null) {
+                _state.update { it.copy(checkingHandle = false) }
+                return@launch
+            }
+            val token = if (acct != null && acct.isFirebase) validToken(c, acct) else null
+            val excludeUid = if (acct != null && acct.isFirebase) acct.uid else null
+            val status = c.checkUsernameAvailability(clean, idToken = token, excludeUid = excludeUid)
+            if (FirebaseRest.normalizeHandle(_state.value.editHandle) != clean) return@launch
+            when (status) {
+                UsernameAvailability.AVAILABLE -> _state.update {
+                    it.copy(checkingHandle = false, handleAvailable = true, handleIsOwn = false, handleError = null)
+                }
+                UsernameAvailability.OWN -> _state.update {
+                    it.copy(checkingHandle = false, handleAvailable = true, handleIsOwn = true, handleError = null)
+                }
+                UsernameAvailability.TAKEN -> _state.update {
+                    it.copy(checkingHandle = false, handleAvailable = false, handleIsOwn = false, handleError = "Юзернейм @$clean уже занят")
+                }
+                UsernameAvailability.INVALID -> _state.update {
+                    it.copy(checkingHandle = false, handleAvailable = false, handleIsOwn = false, handleError = appContext.getString(R.string.profile_handle_invalid))
+                }
+                UsernameAvailability.UNKNOWN -> _state.update {
+                    it.copy(checkingHandle = false, handleAvailable = null, handleIsOwn = false, handleError = null)
+                }
+            }
+        }
+    }
     fun setAbout(v: String) = _state.update { it.copy(editAbout = v) }
     fun setBanner(v: String) = _state.update { it.copy(editBanner = v) }
     fun setStatus(v: String) = _state.update { it.copy(editStatus = v) }
@@ -288,6 +523,13 @@ class ProfileViewModel(
                 if (!_state.value.editing) {
                     val acct = settingsRepo.account.first() ?: return@launch
                     val p = _state.value.profile
+                    if (acct.uid.startsWith("ext_") && acct.token.isBlank()) {
+                        val updated = (p ?: ProfileInfo(acct.uid, _state.value.fallbackName, _state.value.fallbackHandle)).copy(banner = dataUrl)
+                        saveExternalProfile(updated)
+                        _state.update { it.copy(profile = updated) }
+                        _events.tryEmit(ProfileEvent.Message(appContext.getString(R.string.profile_banner_saved)))
+                        return@launch
+                    }
                     runCatching {
                         val client = client() ?: error("no config")
                         val token = validToken(client, acct)
@@ -350,12 +592,22 @@ class ProfileViewModel(
             }
             val acct = settingsRepo.account.first()
             val p = _state.value.profile
+            if (acct == null) {
+                _state.update { it.copy(savingAvatar = false) }
+                return@launch
+            }
+            if (acct.uid.startsWith("ext_") && acct.token.isBlank()) {
+                val updated = (p ?: ProfileInfo(acct.uid, _state.value.fallbackName, _state.value.fallbackHandle)).copy(avatar = dataUrl)
+                saveExternalProfile(updated)
+                _state.update { s -> s.copy(savingAvatar = false, stagedAvatar = dataUrl, profile = updated) }
+                _events.tryEmit(ProfileEvent.Message(appContext.getString(R.string.profile_avatar_saved)))
+                return@launch
+            }
             runCatching {
-                if (acct == null) error("no account")
                 val client = client() ?: error("no config")
                 val token = validToken(client, acct)
-                val curName = p?.name?.ifBlank { null } ?: acct.username.ifBlank { appContext.getString(R.string.profile_role_user) }
-                val curHandle = p?.handle?.ifBlank { null } ?: acct.username.substringBefore('@')
+                val curName = p?.name?.ifBlank { null } ?: _state.value.fallbackName
+                val curHandle = p?.handle?.ifBlank { null } ?: _state.value.fallbackHandle
                 client.saveProfile(
                     idToken = token,
                     uid = acct.uid,
@@ -368,7 +620,10 @@ class ProfileViewModel(
                 )
                 dataUrl
             }.onSuccess { saved ->
-                _state.update { s -> s.copy(savingAvatar = false, stagedAvatar = saved) }
+                val curProfile = (_state.value.profile ?: ProfileInfo(acct.uid, _state.value.fallbackName, _state.value.fallbackHandle))
+                    .copy(avatar = saved)
+                saveExternalProfile(curProfile)
+                _state.update { s -> s.copy(savingAvatar = false, stagedAvatar = saved, profile = curProfile) }
                 _events.tryEmit(ProfileEvent.Message(appContext.getString(R.string.profile_avatar_saved)))
                 load()
             }.onFailure {
@@ -381,25 +636,104 @@ class ProfileViewModel(
     fun save() {
         val s = _state.value
         if (s.isGuest) return
-        val handle = s.editHandle.trim().lowercase().removePrefix("@")
-        if (handle.isNotEmpty() && !handle.matches(Regex("[a-z0-9_]{3,20}"))) {
-            _state.update { it.copy(handleError = appContext.getString(R.string.profile_handle_invalid)) }
+        handleCheckJob?.cancel()
+        val handle = FirebaseRest.normalizeHandle(s.editHandle)
+        if (handle.isNotEmpty() && !FirebaseRest.isValidHandle(handle)) {
+            _state.update {
+                it.copy(
+                    checkingHandle = false,
+                    handleAvailable = false,
+                    handleIsOwn = false,
+                    handleError = appContext.getString(R.string.profile_handle_invalid),
+                )
+            }
             return
         }
-        _state.update { it.copy(saving = true, handleError = null) }
+        _state.update { it.copy(saving = true, checkingHandle = false, handleError = null) }
         viewModelScope.launch {
-            val acct = settingsRepo.account.first() ?: return@launch
+            val acct = settingsRepo.account.first()
+            if (acct == null) {
+                _state.update { it.copy(saving = false) }
+                return@launch
+            }
+            val c = client()
+            if (handle.isNotEmpty() && c != null) {
+                val checkToken = if (acct.isFirebase) validToken(c, acct) else null
+                val excludeUid = if (acct.isFirebase) acct.uid else null
+                val availability = c.checkUsernameAvailability(handle, idToken = checkToken, excludeUid = excludeUid)
+                if (availability == UsernameAvailability.TAKEN) {
+                    _state.update {
+                        it.copy(
+                            saving = false,
+                            handleAvailable = false,
+                            handleIsOwn = false,
+                            handleError = "Юзернейм @$handle уже занят",
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            val effName = s.editName.trim().ifBlank { acct.username }
+            val fav = if (s.favCleared) null else (s.stagedFav ?: s.profile?.favTrack)
+            val avatar = s.stagedAvatar ?: s.profile?.avatar.orEmpty()
+
+            if (acct.uid.startsWith("ext_") && acct.token.isBlank()) {
+                val effHandle = handle.ifBlank { s.fallbackHandle }
+                val domain = acct.email.substringAfter('@', "spotify.rize").ifBlank { "spotify.rize" }
+                val updatedProfile = ProfileInfo(
+                    uid = acct.uid,
+                    name = effName,
+                    handle = effHandle,
+                    avatar = avatar,
+                    about = s.editAbout.trim(),
+                    banner = s.editBanner.trim(),
+                    favTrack = fav,
+                    status = s.editStatus.trim(),
+                    tg = s.editTg.trim(),
+                    ds = s.editDs.trim(),
+                    site = s.editSite.trim(),
+                    color = s.editColor.trim(),
+                )
+                saveExternalProfile(updatedProfile)
+                settingsRepo.setAccount(
+                    email = "$effHandle@$domain",
+                    username = effName,
+                    token = "",
+                    uid = acct.uid,
+                    refreshToken = "",
+                )
+                _state.update {
+                    it.copy(
+                        saving = false,
+                        editing = false,
+                        fallbackName = effName,
+                        fallbackHandle = effHandle,
+                        profile = updatedProfile,
+                        stagedAvatar = null,
+                        stagedFav = null,
+                        favCleared = false,
+                        checkingHandle = false,
+                        handleAvailable = null,
+                        handleIsOwn = false,
+                        handleError = null,
+                    )
+                }
+                _events.tryEmit(ProfileEvent.Message(appContext.getString(R.string.profile_saved)))
+                return@launch
+            }
+
+            var freshToken = acct.token
             runCatching {
-                val client = client() ?: error("no config")
-                val token = validToken(client, acct)
-                val fav = if (s.favCleared) null else (s.stagedFav ?: s.profile?.favTrack)
-                val avatar = s.stagedAvatar ?: s.profile?.avatar
+                val client = c ?: error("no config")
+                freshToken = validToken(client, acct)
                 val curStatsPublic = parseCustomPrefs(settingsRepo.settings.first().customPrefs).statsPublic
                 val curStats = stats.value
+                client.updateAuthProfile(freshToken, effName)
                 client.saveProfile(
-                    idToken = token,
+                    idToken = freshToken,
                     uid = acct.uid,
-                    displayName = s.editName.ifBlank { acct.username },
+                    displayName = effName,
                     handle = handle,
                     photoUrl = avatar,
                     bio = s.editAbout,
@@ -415,19 +749,65 @@ class ProfileViewModel(
                     publicStats = if (curStatsPublic) curStats else null,
                 )
             }.onSuccess {
+                val prev = _state.value.profile
+                val savedProfile = ProfileInfo(
+                    uid = acct.uid,
+                    name = effName,
+                    handle = handle.ifBlank { prev?.handle ?: s.fallbackHandle },
+                    avatar = avatar,
+                    about = s.editAbout.trim(),
+                    banner = s.editBanner.trim(),
+                    frame = prev?.frame ?: "none",
+                    favTrack = fav,
+                    playlists = prev?.playlists.orEmpty(),
+                    status = s.editStatus.trim(),
+                    tg = s.editTg.trim(),
+                    ds = s.editDs.trim(),
+                    site = s.editSite.trim(),
+                    color = s.editColor.trim(),
+                    statsPublic = prev?.statsPublic ?: false,
+                    publicStats = prev?.publicStats,
+                )
+                saveExternalProfile(savedProfile)
                 settingsRepo.setAccount(
                     email = acct.email,
-                    username = s.editName.ifBlank { acct.username },
-                    token = acct.token,
+                    username = effName,
+                    token = freshToken,
                     uid = acct.uid,
                     refreshToken = acct.refreshToken,
                 )
-                _state.update { it.copy(saving = false, editing = false) }
+                _state.update {
+                    it.copy(
+                        saving = false,
+                        editing = false,
+                        profile = savedProfile,
+                        fallbackName = savedProfile.name,
+                        fallbackHandle = savedProfile.handle,
+                        stagedAvatar = null,
+                        stagedFav = null,
+                        favCleared = false,
+                        checkingHandle = false,
+                        handleAvailable = null,
+                        handleIsOwn = false,
+                        handleError = null,
+                    )
+                }
                 _events.tryEmit(ProfileEvent.Message(appContext.getString(R.string.profile_saved)))
                 load()
             }.onFailure { e ->
-                _state.update { it.copy(saving = false) }
-                _events.tryEmit(ProfileEvent.Message(e.message ?: "error"))
+                if (e is FirebaseRestException && e.code == "ALREADY_EXISTS") {
+                    _state.update {
+                        it.copy(
+                            saving = false,
+                            handleAvailable = false,
+                            handleIsOwn = false,
+                            handleError = e.message ?: "Этот юзернейм уже занят",
+                        )
+                    }
+                } else {
+                    _state.update { it.copy(saving = false) }
+                    _events.tryEmit(ProfileEvent.Message(e.message ?: "error"))
+                }
             }
         }
     }
@@ -448,8 +828,8 @@ class ProfileViewModel(
             runCatching {
                 val client = client() ?: return@runCatching
                 val token = validToken(client, acct)
-                val curName = p?.name?.ifBlank { null } ?: acct.username.ifBlank { appContext.getString(R.string.profile_role_user) }
-                val curHandle = p?.handle?.ifBlank { null } ?: acct.username.substringBefore('@')
+                val curName = p?.name?.ifBlank { null }.orEmpty()
+                val curHandle = p?.handle?.ifBlank { null }.orEmpty()
                 client.saveProfile(
                     idToken = token,
                     uid = acct.uid,
@@ -458,6 +838,130 @@ class ProfileViewModel(
                     statsPublic = public,
                     publicStats = if (public) stats.value else null,
                 )
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ account settings actions
+
+    fun clearDeleteState() {
+        _state.update { it.copy(deletingAccount = false, deleteError = null, deleteReauthProviders = emptySet()) }
+    }
+
+    fun sendPasswordReset() {
+        viewModelScope.launch {
+            val acct = settingsRepo.account.first() ?: return@launch
+            if (!acct.isFirebase || !acct.email.contains('@')) return@launch
+            val c = client() ?: return@launch
+            runCatching { c.sendPasswordReset(acct.email) }
+                .onSuccess {
+                    _events.tryEmit(ProfileEvent.Message("Письмо для смены пароля отправлено на ${acct.email}"))
+                }
+                .onFailure { e ->
+                    _events.tryEmit(ProfileEvent.Message(e.message ?: "Не удалось отправить письмо"))
+                }
+        }
+    }
+
+    private suspend fun wipeLocalSessionAndCookies(uid: String?, deleteStats: Boolean = false) {
+        app.votify.mobile.data.CloudSyncAuto.suppressFor(8_000)
+        runCatching {
+            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+            android.webkit.CookieManager.getInstance().flush()
+        }
+        app.votify.mobile.data.ServiceAccountImporter.clearCapturedSpotifyToken()
+        extProfilePrefs().edit().apply {
+            if (!uid.isNullOrBlank()) remove("profile_$uid")
+            remove("avatar_url")
+            remove("display_name")
+            remove("service")
+        }.apply()
+        if (deleteStats) {
+            app.votify.mobile.VotifyApp.instance.accountStats.clearStatsForAccount(uid)
+        }
+        appContext.getSharedPreferences("rize_account_sync", Context.MODE_PRIVATE)
+            .edit().remove("last_synced_uid").apply()
+        settingsRepo.clearAccount()
+        val app = app.votify.mobile.VotifyApp.instance
+        app.api.authToken = null
+        app.library.setCurrentUserId("")
+        app.library.clearUserSessionData()
+    }
+
+    fun logoutAccount(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val acct = settingsRepo.account.first()
+            wipeLocalSessionAndCookies(acct?.uid, deleteStats = false)
+            _events.tryEmit(ProfileEvent.Message("Вы вышли из аккаунта"))
+            onDone()
+        }
+    }
+
+    fun deleteAccount(
+        passwordForReauth: String? = null,
+        googleIdTokenForReauth: String? = null,
+        onDone: () -> Unit = {},
+    ) {
+        if (_state.value.deletingAccount) return
+        _state.update { it.copy(deletingAccount = true, deleteError = null) }
+        viewModelScope.launch {
+            val acct = settingsRepo.account.first()
+            if (acct == null) {
+                _state.update { it.copy(deletingAccount = false) }
+                onDone()
+                return@launch
+            }
+
+            if (acct.uid.startsWith("ext_") && acct.token.isBlank()) {
+                wipeLocalSessionAndCookies(acct.uid, deleteStats = true)
+                _state.update { it.copy(deletingAccount = false, deleteError = null, deleteReauthProviders = emptySet()) }
+                _events.tryEmit(ProfileEvent.Message("Аккаунт удалён"))
+                onDone()
+                return@launch
+            }
+
+            val c = client()
+            if (c == null || !acct.isFirebase) {
+                wipeLocalSessionAndCookies(acct.uid, deleteStats = true)
+                _state.update { it.copy(deletingAccount = false, deleteError = null, deleteReauthProviders = emptySet()) }
+                _events.tryEmit(ProfileEvent.Message("Локальные данные аккаунта удалены"))
+                onDone()
+                return@launch
+            }
+
+            val curHandle = _state.value.profile?.handle?.ifBlank { null } ?: _state.value.fallbackHandle
+            runCatching {
+                val freshToken = when {
+                    !passwordForReauth.isNullOrBlank() -> c.login(acct.email, passwordForReauth).idToken
+                    !googleIdTokenForReauth.isNullOrBlank() -> c.signInWithGoogle(googleIdTokenForReauth).idToken
+                    else -> validToken(c, acct)
+                }
+                c.deleteAccount(freshToken, acct.uid, curHandle)
+            }.onSuccess {
+                wipeLocalSessionAndCookies(acct.uid, deleteStats = true)
+                _state.update { it.copy(deletingAccount = false, deleteError = null, deleteReauthProviders = emptySet()) }
+                _events.tryEmit(ProfileEvent.Message("Аккаунт навсегда удалён"))
+                onDone()
+            }.onFailure { e ->
+                if (e is FirebaseRestException && e.code == "CREDENTIAL_TOO_OLD_LOGIN_AGAIN") {
+                    val tok = validToken(c, acct)
+                    val providers = c.lookupAuthInfo(tok)?.providers.orEmpty()
+                    val fallbackProviders = providers.ifEmpty { setOf("password") }
+                    _state.update {
+                        it.copy(
+                            deletingAccount = false,
+                            deleteReauthProviders = fallbackProviders,
+                            deleteError = null,
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            deletingAccount = false,
+                            deleteError = e.message ?: "Не удалось удалить аккаунт",
+                        )
+                    }
+                }
             }
         }
     }
@@ -484,4 +988,26 @@ class ProfileViewModel(
             }
         }
     }
+}
+
+/**
+ * Computes resilient display name and `@handle` fallbacks when cloud profile fields are still loading
+ * or unavailable: always prefers the account's saved username over the email prefix.
+ */
+internal fun resolveProfileFallbacks(
+    username: String,
+    email: String,
+    defaultUserLabel: String = "Пользователь",
+): Pair<String, String> {
+    val emailPrefix = email.substringBefore('@').lowercase()
+    val cleanUser = username.trim()
+    val fbName = cleanUser.ifBlank { emailPrefix }.ifBlank { defaultUserLabel }
+    val normalizedUserHandle = cleanUser
+        .lowercase()
+        .removePrefix("@")
+        .replace(Regex("[^a-z0-9_]"), "")
+    val fbHandle = normalizedUserHandle.ifBlank {
+        emailPrefix.replace(Regex("[^a-z0-9_]"), "")
+    }.ifBlank { "user" }
+    return fbName to fbHandle
 }

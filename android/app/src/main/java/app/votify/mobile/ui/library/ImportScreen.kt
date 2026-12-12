@@ -12,6 +12,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -38,39 +38,42 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,22 +85,47 @@ import app.votify.mobile.ui.components.pluralTracks
 import app.votify.mobile.ui.components.rememberVotifyHaptic
 import app.votify.mobile.ui.theme.LocalVotifyPalette
 import app.votify.mobile.ui.theme.VotifyColors
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val PREVIEW_LIMIT = 30
 private val ImportCrimson = Color(0xFFFF2438)
 
-private enum class OrbitService(val brandColor: Color) {
-    SPOTIFY(Color(0xFF1DB954)),
-    YANDEX(Color(0xFFFFCC00)),
-    SOUNDCLOUD(Color(0xFFFF5500)),
-    DEEZER(Color(0xFFA238FF)),
+/** Services drawn as white glyphs in the scattered collage (screenshot reference). */
+private enum class CollageService(val brandColor: Color) {
     YOUTUBE(Color(0xFFFF0033)),
+    SOUNDCLOUD(Color(0xFFFF5500)),
+    VK(Color(0xFF0077FF)),
+    YANDEX(Color(0xFFFFCC00)),
+    SPOTIFY(Color(0xFF1DB954)),
     APPLE(Color(0xFFFA243C)),
+    YTMUSIC(Color(0xFFFF0000)),
 }
+
+/** simple-icons glyphs (24×24 viewBox): YouTube, SoundCloud, Spotify, Apple, YT Music. */
+private val GlyphYouTube = "M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"
+
+private val GlyphSoundcloud = "M1.175 12.225c-.051 0-.094.046-.101.1l-.233 2.154.233 2.105c.007.058.05.098.101.098.05 0 .09-.04.099-.098l.255-2.105-.27-2.154c0-.057-.045-.1-.09-.1m-.899.828c-.06 0-.091.037-.104.094L0 14.479l.165 1.308c0 .055.045.094.09.094s.089-.045.104-.104l.21-1.319-.21-1.334c0-.061-.044-.09-.09-.09m1.83-1.229c-.061 0-.12.045-.12.104l-.21 2.563.225 2.458c0 .06.045.12.119.12.061 0 .105-.061.121-.12l.254-2.474-.254-2.548c-.016-.06-.061-.12-.121-.12m.945-.089c-.075 0-.135.06-.15.135l-.193 2.64.21 2.544c.016.077.075.138.149.138.075 0 .135-.061.15-.15l.24-2.532-.24-2.623c0-.075-.06-.135-.135-.135l-.031-.017zm1.155.36c-.005-.09-.075-.149-.159-.149-.09 0-.158.06-.164.149l-.217 2.43.2 2.563c0 .09.075.157.159.157.074 0 .148-.068.148-.158l.227-2.563-.227-2.444.033.015zm.809-1.709c-.101 0-.18.09-.18.181l-.21 3.957.187 2.563c0 .09.08.164.18.164.094 0 .174-.09.18-.18l.209-2.563-.209-3.972c-.008-.104-.088-.18-.18-.18m.959-.914c-.105 0-.195.09-.203.194l-.18 4.872.165 2.548c0 .12.09.209.195.209.104 0 .194-.089.21-.209l.193-2.548-.192-4.856c-.016-.12-.105-.21-.21-.21m.989-.449c-.121 0-.211.089-.225.209l-.165 5.275.165 2.52c.014.119.104.225.225.225.119 0 .225-.105.225-.225l.195-2.52-.196-5.275c0-.12-.105-.225-.225-.225m1.245.045c0-.135-.105-.24-.24-.24-.119 0-.24.105-.24.24l-.149 5.441.149 2.503c.016.135.121.24.256.24s.24-.105.24-.24l.164-2.503-.164-5.456-.016.015zm.749-.134c-.135 0-.255.119-.255.254l-.15 5.322.15 2.473c0 .15.12.255.255.255s.255-.12.255-.27l.15-2.474-.165-5.307c0-.148-.12-.27-.271-.27m1.005.166c-.164 0-.284.135-.284.285l-.103 5.143.135 2.474c0 .149.119.277.284.277.149 0 .271-.12.284-.285l.121-2.443-.135-5.112c-.012-.164-.135-.285-.285-.285m1.184-.945c-.045-.029-.105-.044-.165-.044s-.119.015-.165.044c-.09.054-.149.15-.149.255v.061l-.104 6.048.115 2.449v.008c.008.06.03.135.074.18.058.061.142.104.234.104.08 0 .158-.044.209-.09.058-.06.091-.135.091-.225l.015-.24.117-2.203-.135-6.086c0-.104-.061-.193-.135-.239l-.002-.022zm1.006-.547c-.045-.045-.09-.061-.15-.061-.074 0-.149.016-.209.061-.075.061-.119.15-.119.24v.029l-.137 6.609.076 1.215.061 1.185c0 .164.148.314.328.314.181 0 .33-.15.33-.329l.15-2.414-.15-6.637c0-.12-.074-.221-.165-.277m8.934 3.777c-.405 0-.795.086-1.139.232-.24-2.654-2.46-4.736-5.188-4.736-.659 0-1.305.135-1.889.359-.225.09-.27.18-.285.359v9.368c.016.18.15.33.33.345h8.185C22.681 17.218 24 15.914 24 14.28s-1.319-2.952-2.938-2.952"
+
+private val GlyphSpotify = "M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"
+
+private val GlyphApple = "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
+
+private val GlyphYtMusic = "M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"
+
+/** Four-point sparkle standing in for the Yandex burst from the reference. */
+private val GlyphYandexSparkle = "M12 2 C13 8 16 11 22 12 C16 13 13 16 12 22 C11 16 8 13 2 12 C8 11 11 8 12 2 Z"
+
+private data class CollageItem(
+    val service: CollageService?,
+    val dx: Dp,
+    val dy: Dp,
+    val size: Dp,
+    val rotation: Float,
+    val floatPhase: Float,
+)
 
 @Composable
 fun ImportScreen(
@@ -108,6 +136,44 @@ fun ImportScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptic = rememberVotifyHaptic()
+    val scope = rememberCoroutineScope()
+    var webLoginService by remember { mutableStateOf<app.votify.mobile.data.ExternalService?>(null) }
+    var extImporting by remember { mutableStateOf(false) }
+    var extStatus by remember { mutableStateOf<String?>(null) }
+    var extIsError by remember { mutableStateOf(false) }
+    var showListDialog by remember { mutableStateOf(false) }
+    var listText by remember { mutableStateOf("") }
+
+    if (webLoginService != null) {
+        val svc = webLoginService!!
+        app.votify.mobile.ui.account.ServiceWebLoginDialog(
+            service = svc,
+            onDismiss = { webLoginService = null },
+            onImported = { imported ->
+                webLoginService = null
+                extImporting = true
+                extStatus = null
+                extIsError = false
+                scope.launch {
+                    runCatching {
+                        app.votify.mobile.data.ServiceAccountImporter.applyImportedAccount(
+                            app.votify.mobile.VotifyApp.instance,
+                            imported,
+                            applyProfile = true,
+                        )
+                    }.onSuccess { summary ->
+                        extImporting = false
+                        extIsError = false
+                        extStatus = "Импортировано из ${summary.service.displayName}: ${summary.displayName}, плейлистов: ${summary.playlistsCount}, лайков: ${summary.likedCount}"
+                    }.onFailure { e ->
+                        extImporting = false
+                        extIsError = true
+                        extStatus = e.message ?: "Ошибка импорта аккаунта"
+                    }
+                }
+            },
+        )
+    }
 
     val isDark = LocalVotifyPalette.current.isDark
     val bg = if (isDark) Color(0xFF000000) else VotifyColors.SurfaceBase
@@ -115,6 +181,7 @@ fun ImportScreen(
     val cardElevated = if (isDark) Color(0xFF181820) else VotifyColors.SurfaceContainer
     val textPrimary = if (isDark) Color.White else VotifyColors.TextPrimary
     val textMuted = if (isDark) Color(0xFF8E8E98) else VotifyColors.TextMuted
+    val disabledBg = if (isDark) Color(0xFF1C1C22) else VotifyColors.SurfaceContainerHigh
 
     val localFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -124,16 +191,25 @@ fun ImportScreen(
         }
     }
 
+    val listFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (!uris.isNullOrEmpty()) {
+            haptic()
+            viewModel.importFromFiles(uris, context)
+        }
+    }
+
     val activeService = remember(state.url) {
         val u = state.url.lowercase().trim()
         when {
             u.isBlank() -> null
-            YandexMusicParser.isYandexMusicUrl(u) -> OrbitService.YANDEX
-            "spotify" in u -> OrbitService.SPOTIFY
-            "soundcloud" in u -> OrbitService.SOUNDCLOUD
-            "deezer" in u -> OrbitService.DEEZER
-            "youtube" in u || "youtu.be" in u -> OrbitService.YOUTUBE
-            "music.apple" in u -> OrbitService.APPLE
+            YandexMusicParser.isYandexMusicUrl(u) -> CollageService.YANDEX
+            "spotify" in u -> CollageService.SPOTIFY
+            "soundcloud" in u -> CollageService.SOUNDCLOUD
+            "music.apple" in u || "itunes.apple" in u -> CollageService.APPLE
+            "music.youtube.com" in u -> CollageService.YTMUSIC
+            "youtube" in u || "youtu.be" in u -> CollageService.YOUTUBE
             else -> null
         }
     }
@@ -196,33 +272,32 @@ fun ImportScreen(
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
 
-            // Orbital Ring of Real Streaming Brand Icons
-            StreamingServicesOrbit(
+            // Scattered service-logo collage with the Votify logo in the center
+            ServicesCollage(
                 activeService = activeService,
-                isDark = isDark,
-                centerBg = cardBg,
-                centerIconTint = textPrimary,
+                logoTint = textPrimary,
+                centerTint = textPrimary,
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(6.dp))
 
             Text(
-                text = "Перенесите музыку",
+                text = "Переносите музыку откуда угодно",
                 style = MaterialTheme.typography.headlineSmall,
                 color = textPrimary,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 23.sp,
+                fontSize = 21.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(20.dp))
 
             // Single Minimal URL Input Field
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = cardBg,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,7 +330,7 @@ fun ImportScreen(
                         decorationBox = { innerTextField ->
                             if (state.url.isEmpty()) {
                                 Text(
-                                    text = "Вставьте ссылку на плейлист или трек",
+                                    text = "Ссылка на плейлист, альбом или трек",
                                     color = textMuted.copy(alpha = 0.78f),
                                     fontSize = 14.sp,
                                     maxLines = 1,
@@ -300,9 +375,95 @@ fun ImportScreen(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            if (state.error != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = state.error.orEmpty(),
+                    color = if (isDark) Color(0xFFFF7A85) else Color(0xFFC81E2E),
+                    fontSize = 12.5.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 17.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                )
+            }
 
-            // Primary Import CTA
+            Spacer(Modifier.height(16.dp))
+
+            // «Нет ссылки?» — two no-link cards: file export or a pasted list
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            ) {
+                Text(
+                    text = "Нет ссылки?",
+                    color = textMuted,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    NoLinkCard(
+                        icon = { iconTint ->
+                            Icon(
+                                imageVector = Icons.Outlined.Description,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        title = "Из файла",
+                        subtitle = "TXT или CSV",
+                        color = cardBg,
+                        titleColor = textPrimary,
+                        subtitleColor = textMuted,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        haptic()
+                        listFilePicker.launch(
+                            arrayOf(
+                                "text/*",
+                                "text/plain",
+                                "text/csv",
+                                "text/comma-separated-values",
+                                "text/tab-separated-values",
+                                "application/json",
+                                "application/octet-stream",
+                            ),
+                        )
+                    }
+
+                    NoLinkCard(
+                        icon = { iconTint ->
+                            Icon(
+                                imageVector = Icons.Outlined.FormatListBulleted,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        title = "Списком",
+                        subtitle = "Исполнитель — Название",
+                        color = cardBg,
+                        titleColor = textPrimary,
+                        subtitleColor = textMuted,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        haptic()
+                        listText = ""
+                        showListDialog = true
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // Primary CTA
             val canSubmit = state.url.isNotBlank() && !state.loading
             Surface(
                 onClick = {
@@ -311,13 +472,17 @@ fun ImportScreen(
                         viewModel.import()
                     }
                 },
-                shape = RoundedCornerShape(18.dp),
-                color = if (canSubmit) ImportCrimson else cardBg,
+                shape = RoundedCornerShape(26.dp),
+                color = when {
+                    state.loading -> cardBg
+                    canSubmit -> ImportCrimson
+                    else -> disabledBg
+                },
                 contentColor = if (canSubmit) Color.White else textMuted,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .height(50.dp),
+                    .height(54.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -339,31 +504,44 @@ fun ImportScreen(
                         )
                     } else {
                         Text(
-                            text = "Импортировать",
-                            fontSize = 15.sp,
+                            text = "Перенести",
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.2.sp,
                         )
                     }
                 }
             }
 
-            if (state.error != null) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = state.error.orEmpty(),
-                    color = if (isDark) Color(0xFFFF7A85) else Color(0xFFC81E2E),
-                    fontSize = 12.5.sp,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 17.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                )
+            Spacer(Modifier.height(10.dp))
+
+            // Secondary: back
+            Surface(
+                onClick = onBack,
+                shape = RoundedCornerShape(26.dp),
+                color = cardBg,
+                contentColor = textPrimary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .height(52.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = "Назад",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // Minimal Local Audio Files Button
+            // Minimal Local Audio Files Button (existing feature)
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = cardBg,
@@ -409,8 +587,120 @@ fun ImportScreen(
                 }
             }
 
-            // Minimal Preview & Save Results
-            if (state.tracks.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+
+            // «Импортировать аккаунт из» — YouTube Music & Spotify WebView import
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            ) {
+                Text(
+                    text = "Импортировать аккаунт из",
+                    color = textMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        onClick = {
+                            if (!extImporting) {
+                                haptic()
+                                webLoginService = app.votify.mobile.data.ExternalService.YOUTUBE_MUSIC
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = cardBg,
+                        modifier = Modifier.weight(1f).height(50.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "YT",
+                                color = Color(0xFFFF3B5C),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "YouTube Music",
+                                color = textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            if (!extImporting) {
+                                haptic()
+                                webLoginService = app.votify.mobile.data.ExternalService.SPOTIFY
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = cardBg,
+                        modifier = Modifier.weight(1f).height(50.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "SP",
+                                color = Color(0xFF1DB954),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Spotify",
+                                color = textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (extImporting) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = textPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Сохраняем профиль и плейлисты...", color = textMuted, fontSize = 12.5.sp)
+                    }
+                }
+                if (extStatus != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = extStatus.orEmpty(),
+                        color = if (extIsError) Color(0xFFFF7A85) else Color(0xFF34D399),
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            // Results: named batches of resolved tracks
+            if (state.batches.isNotEmpty()) {
                 Spacer(Modifier.height(24.dp))
 
                 Column(
@@ -431,7 +721,7 @@ fun ImportScreen(
                             fontSize = 16.sp,
                         )
                         Text(
-                            text = pluralTracks(state.tracks.size),
+                            text = pluralTracks(state.batches.sumOf { it.tracks.size }),
                             color = if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -450,37 +740,68 @@ fun ImportScreen(
                                 .fillMaxWidth()
                                 .padding(16.dp),
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = cardElevated,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp),
-                            ) {
-                                Box(
+                            val first = state.batches.first()
+
+                            if (state.batches.size == 1) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = cardElevated,
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp),
-                                    contentAlignment = Alignment.CenterStart,
+                                        .fillMaxWidth()
+                                        .height(44.dp),
                                 ) {
-                                    BasicTextField(
-                                        value = state.name,
-                                        onValueChange = viewModel::onNameChange,
-                                        singleLine = true,
-                                        cursorBrush = SolidColor(textPrimary),
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 14.sp,
-                                            color = textPrimary,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 14.dp),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        BasicTextField(
+                                            value = state.name,
+                                            onValueChange = viewModel::onNameChange,
+                                            singleLine = true,
+                                            cursorBrush = SolidColor(textPrimary),
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 14.sp,
+                                                color = textPrimary,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
                                 }
+
+                                Spacer(Modifier.height(12.dp))
+                            } else {
+                                state.batches.forEach { batch ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = batch.name,
+                                            color = textPrimary,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            text = pluralTracks(batch.tracks.size),
+                                            color = textMuted,
+                                            fontSize = 12.sp,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
                             }
 
-                            Spacer(Modifier.height(12.dp))
-
-                            state.tracks.take(PREVIEW_LIMIT).forEach { track ->
+                            first.tracks.take(PREVIEW_LIMIT).forEach { track ->
                                 PreviewTrackRow(
                                     track = track,
                                     textPrimary = textPrimary,
@@ -488,9 +809,9 @@ fun ImportScreen(
                                 )
                             }
 
-                            if (state.tracks.size > PREVIEW_LIMIT) {
+                            if (first.tracks.size > PREVIEW_LIMIT) {
                                 Text(
-                                    text = "и ещё ${state.tracks.size - PREVIEW_LIMIT}",
+                                    text = "и ещё ${first.tracks.size - PREVIEW_LIMIT}",
                                     color = textMuted,
                                     fontSize = 12.sp,
                                     modifier = Modifier
@@ -541,7 +862,7 @@ fun ImportScreen(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = "Сохранить в медиатеку",
+                                            text = if (state.batches.size > 1) "Сохранить всё в медиатеку" else "Сохранить в медиатеку",
                                             fontSize = 14.5.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
@@ -554,261 +875,257 @@ fun ImportScreen(
             }
         }
     }
+
+    if (showListDialog) {
+        AlertDialog(
+            onDismissRequest = { showListDialog = false },
+            containerColor = cardElevated,
+            titleContentColor = textPrimary,
+            textContentColor = textPrimary,
+            title = {
+                Text(
+                    text = "Список треков",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Каждая строка — один трек:\nИсполнитель — Название",
+                        color = textMuted,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cardBg,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        BasicTextField(
+                            value = listText,
+                            onValueChange = { listText = it },
+                            cursorBrush = SolidColor(textPrimary),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.5.sp,
+                                color = textPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .padding(12.dp),
+                            decorationBox = { innerTextField ->
+                                if (listText.isEmpty()) {
+                                    Text(
+                                        text = "Deftones — Change\nКино — Группа крови",
+                                        color = textMuted.copy(alpha = 0.7f),
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                                innerTextField()
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showListDialog = false
+                        if (listText.isNotBlank()) {
+                            haptic()
+                            viewModel.importFromText(listText)
+                        }
+                    },
+                    enabled = listText.isNotBlank() && !state.loading,
+                ) {
+                    Text("Перенести", color = if (listText.isNotBlank()) ImportCrimson else textMuted)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showListDialog = false }) {
+                    Text("Отмена", color = textMuted)
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun StreamingServicesOrbit(
-    activeService: OrbitService?,
-    isDark: Boolean,
-    centerBg: Color,
-    centerIconTint: Color,
+private fun NoLinkCard(
+    icon: @Composable (Color) -> Unit,
+    title: String,
+    subtitle: String,
+    color: Color,
+    titleColor: Color,
+    subtitleColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
-    val transition = rememberInfiniteTransition(label = "orbit")
-    val orbitDeg by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 36000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "orbitDeg",
-    )
-
-    val containerSize = 212.dp
-    val orbitRadius = 74.dp
-    val iconSize = 44.dp
-    val density = LocalDensity.current
-    val radiusPx = with(density) { orbitRadius.toPx() }
-    val ringColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
-
-    Box(
-        modifier = Modifier.size(containerSize),
-        contentAlignment = Alignment.Center,
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = color,
+        modifier = modifier.height(92.dp),
     ) {
-        // Hairline orbit circle + subtle center hub
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                color = ringColor,
-                radius = radiusPx,
-                style = Stroke(width = 1.dp.toPx()),
-            )
-            drawCircle(
-                color = ringColor.copy(alpha = 0.04f),
-                radius = radiusPx * 0.56f,
-                style = Stroke(width = 0.8.dp.toPx()),
-            )
-        }
-
-        // Center hub badge
-        Surface(
-            shape = CircleShape,
-            color = centerBg,
-            modifier = Modifier.size(54.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.Link,
-                    contentDescription = null,
-                    tint = activeService?.brandColor ?: centerIconTint.copy(alpha = 0.85f),
-                    modifier = Modifier.size(22.dp),
+            icon(titleColor)
+            Column {
+                Text(
+                    text = title,
+                    color = titleColor,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
                 )
-            }
-        }
-
-        // 6 streaming services positioned evenly around the orbit circle
-        OrbitService.entries.forEachIndexed { idx, service ->
-            val angleRad = ((orbitDeg + idx * 60f - 90f) * (PI / 180.0))
-            val dx = (cos(angleRad) * radiusPx).roundToInt()
-            val dy = (sin(angleRad) * radiusPx).roundToInt()
-            val isHighlighted = activeService == service
-            val scale by animateFloatAsState(
-                targetValue = when {
-                    activeService == null -> 1f
-                    isHighlighted -> 1.18f
-                    else -> 0.88f
-                },
-                animationSpec = tween(260),
-                label = "svcScale_${service.name}",
-            )
-            val iconAlpha by animateFloatAsState(
-                targetValue = if (activeService == null || isHighlighted) 1f else 0.45f,
-                animationSpec = tween(260),
-                label = "svcAlpha_${service.name}",
-            )
-
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(dx, dy) }
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = iconAlpha
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                StreamingBrandBadge(
-                    service = service,
-                    size = iconSize,
-                    highlighted = isHighlighted,
+                Text(
+                    text = subtitle,
+                    color = subtitleColor,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
+/** Scattered brand-logo collage: 7 white glyphs floating around the Votify falling-man logo. */
 @Composable
-private fun StreamingBrandBadge(
-    service: OrbitService,
-    size: Dp,
-    highlighted: Boolean,
+private fun ServicesCollage(
+    activeService: CollageService?,
+    logoTint: Color,
+    centerTint: Color,
 ) {
-    Canvas(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape),
+    val transition = rememberInfiniteTransition(label = "collage")
+    val t by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 16000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "collageT",
+    )
+
+    val items = remember {
+        listOf(
+            CollageItem(CollageService.YOUTUBE, 2.dp, (-126).dp, 46.dp, -4f, 0.0f),
+            CollageItem(CollageService.SOUNDCLOUD, (-108).dp, (-68).dp, 44.dp, 3f, 1.3f),
+            CollageItem(CollageService.VK, 112.dp, (-60).dp, 42.dp, -6f, 2.6f),
+            CollageItem(CollageService.YANDEX, (-140).dp, 10.dp, 36.dp, 8f, 3.9f),
+            CollageItem(CollageService.SPOTIFY, 142.dp, 12.dp, 48.dp, -8f, 5.2f),
+            CollageItem(CollageService.YTMUSIC, (-86).dp, 112.dp, 48.dp, 5f, 6.5f),
+            CollageItem(CollageService.APPLE, 94.dp, 116.dp, 46.dp, -4f, 7.8f),
+        )
+    }
+
+    Box(
+        modifier = Modifier.size(340.dp, 320.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        val w = this.size.width
-        val h = this.size.height
-        val c = Offset(w / 2f, h / 2f)
-        val r = w / 2f
+        // Center: the Votify falling-man logo
+        val centerScale by animateFloatAsState(
+            targetValue = if (activeService == null) 1f else 0.92f,
+            animationSpec = tween(260),
+            label = "centerScale",
+        )
+        val centerFloatY = sin(t) * 4f
+        Image(
+            painter = painterResource(R.drawable.ic_votify_fall),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            colorFilter = ColorFilter.tint(centerTint),
+            modifier = Modifier
+                .size(116.dp)
+                .offset(y = centerFloatY.dp)
+                .graphicsLayer {
+                    scaleX = centerScale
+                    scaleY = centerScale
+                    rotationZ = -10f
+                },
+        )
 
-        if (highlighted) {
-            drawCircle(
-                color = service.brandColor.copy(alpha = 0.30f),
-                radius = r,
+        items.forEach { item ->
+            val isHighlighted = activeService != null && item.service == activeService
+            val scale by animateFloatAsState(
+                targetValue = when {
+                    activeService == null -> 1f
+                    isHighlighted -> 1.18f
+                    else -> 0.86f
+                },
+                animationSpec = tween(260),
+                label = "collageScale_${item.service?.name}",
             )
+            val alpha by animateFloatAsState(
+                targetValue = if (activeService == null || isHighlighted) 1f else 0.4f,
+                animationSpec = tween(260),
+                label = "collageAlpha_${item.service?.name}",
+            )
+            val floatDx = (cos(t + item.floatPhase) * 3f).dp
+            val floatDy = (sin(t * 1.35f + item.floatPhase) * 4f).dp
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = item.dx + floatDx, y = item.dy + floatDy)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = alpha
+                        rotationZ = item.rotation
+                    },
+            ) {
+                if (item.service == CollageService.VK) {
+                    // VK letter mark (closer to the reference than the full glyph path)
+                    Text(
+                        text = "VK",
+                        color = logoTint,
+                        fontSize = (item.size.value * 0.42f).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.5).sp,
+                    )
+                } else {
+                    BrandGlyph(
+                        service = item.service,
+                        size = item.size,
+                        tint = logoTint,
+                    )
+                }
+            }
         }
+    }
+}
 
-        when (service) {
-            OrbitService.SPOTIFY -> {
-                drawCircle(Color(0xFF1DB954), radius = r)
-                val sw = w * 0.085f
-                for (i in 0..2) {
-                    val yOff = h * (0.37f + i * 0.145f)
-                    val span = w * (0.29f - i * 0.045f)
-                    val bend = h * (0.085f - i * 0.015f)
-                    val path = Path().apply {
-                        moveTo(c.x - span, yOff)
-                        quadraticTo(c.x + w * 0.02f, yOff - bend, c.x + span, yOff + h * 0.025f)
-                    }
-                    drawPath(
-                        path = path,
-                        color = Color.White,
-                        style = Stroke(width = sw, cap = StrokeCap.Round),
-                    )
-                }
-            }
+/** Draws a simple-icons glyph (24×24 path data) scaled to [size], filled with [tint]. */
+@Composable
+private fun BrandGlyph(
+    service: CollageService?,
+    size: Dp,
+    tint: Color,
+) {
+    val path = remember(service) {
+        val data = when (service) {
+            CollageService.YOUTUBE -> GlyphYouTube
+            CollageService.SOUNDCLOUD -> GlyphSoundcloud
+            CollageService.SPOTIFY -> GlyphSpotify
+            CollageService.APPLE -> GlyphApple
+            CollageService.YTMUSIC -> GlyphYtMusic
+            CollageService.YANDEX -> GlyphYandexSparkle
+            else -> ""
+        }
+        PathParser().parsePathString(data).toPath()
+    }
 
-            OrbitService.YANDEX -> {
-                drawCircle(Color(0xFFFFCC00), radius = r)
-                val ink = Color(0xFF111114)
-                // Stylized Yandex Music note + pulse wave
-                drawCircle(
-                    color = ink,
-                    radius = w * 0.115f,
-                    center = Offset(w * 0.42f, h * 0.65f),
-                )
-                val stem = Path().apply {
-                    moveTo(w * 0.495f, h * 0.64f)
-                    lineTo(w * 0.495f, h * 0.28f)
-                    cubicTo(w * 0.495f, h * 0.25f, w * 0.67f, h * 0.29f, w * 0.69f, h * 0.41f)
-                }
-                drawPath(
-                    path = stem,
-                    color = ink,
-                    style = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
-
-            OrbitService.SOUNDCLOUD -> {
-                drawCircle(Color(0xFFFF5500), radius = r)
-                // Left equalizer bars + right cloud
-                val barX = listOf(0.24f, 0.31f, 0.38f, 0.45f)
-                val barTop = listOf(0.55f, 0.46f, 0.50f, 0.39f)
-                for (i in barX.indices) {
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(w * barX[i], h * 0.64f),
-                        end = Offset(w * barX[i], h * barTop[i]),
-                        strokeWidth = w * 0.042f,
-                        cap = StrokeCap.Round,
-                    )
-                }
-                drawRoundRect(
-                    color = Color.White,
-                    topLeft = Offset(w * 0.50f, h * 0.49f),
-                    size = Size(w * 0.31f, h * 0.17f),
-                    cornerRadius = CornerRadius(w * 0.085f, w * 0.085f),
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = w * 0.125f,
-                    center = Offset(w * 0.61f, h * 0.47f),
-                )
-            }
-
-            OrbitService.DEEZER -> {
-                drawCircle(Color(0xFFA238FF), radius = r)
-                // Modern Deezer equalizer heart
-                val colsX = listOf(0.29f, 0.395f, 0.50f, 0.605f, 0.71f)
-                val topY = listOf(0.38f, 0.31f, 0.42f, 0.31f, 0.38f)
-                val botY = listOf(0.54f, 0.63f, 0.71f, 0.63f, 0.54f)
-                for (i in colsX.indices) {
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(w * colsX[i], h * topY[i]),
-                        end = Offset(w * colsX[i], h * botY[i]),
-                        strokeWidth = w * 0.068f,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-
-            OrbitService.YOUTUBE -> {
-                drawCircle(Color(0xFFFF0033), radius = r)
-                drawCircle(
-                    color = Color.White,
-                    radius = w * 0.29f,
-                    style = Stroke(width = w * 0.065f),
-                )
-                val play = Path().apply {
-                    moveTo(w * 0.43f, h * 0.37f)
-                    lineTo(w * 0.64f, h * 0.50f)
-                    lineTo(w * 0.43f, h * 0.63f)
-                    close()
-                }
-                drawPath(play, color = Color.White)
-            }
-
-            OrbitService.APPLE -> {
-                drawCircle(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0xFFFA243C), Color(0xFFFB5C74)),
-                    ),
-                    radius = r,
-                )
-                // Double eighth note ♫
-                drawCircle(color = Color.White, radius = w * 0.095f, center = Offset(w * 0.36f, h * 0.66f))
-                drawCircle(color = Color.White, radius = w * 0.095f, center = Offset(w * 0.63f, h * 0.61f))
-                val notes = Path().apply {
-                    moveTo(w * 0.425f, h * 0.65f)
-                    lineTo(w * 0.425f, h * 0.32f)
-                    lineTo(w * 0.695f, h * 0.27f)
-                    lineTo(w * 0.695f, h * 0.60f)
-                }
-                drawPath(
-                    path = notes,
-                    color = Color.White,
-                    style = Stroke(width = w * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-                drawLine(
-                    color = Color.White,
-                    start = Offset(w * 0.425f, h * 0.34f),
-                    end = Offset(w * 0.695f, h * 0.29f),
-                    strokeWidth = w * 0.11f,
-                    cap = StrokeCap.Round,
-                )
-            }
+    Canvas(modifier = Modifier.size(size)) {
+        val s = this.size.width / 24f
+        withTransform({ scale(s, s, pivot = androidx.compose.ui.geometry.Offset.Zero) }) {
+            drawPath(path, tint)
         }
     }
 }

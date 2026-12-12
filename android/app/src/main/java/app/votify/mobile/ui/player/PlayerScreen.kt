@@ -11,17 +11,41 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,10 +57,22 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -47,8 +83,11 @@ import app.votify.mobile.data.PlayerDesign
 import app.votify.mobile.data.Track
 import app.votify.mobile.player.PlayerUiState
 import app.votify.mobile.ui.components.GlassSpec
+import app.votify.mobile.ui.components.resolveCoverModel
+import coil.compose.AsyncImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.graphics.drawable.toBitmap
@@ -57,6 +96,93 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
+
+/**
+ * Screen-space rectangle with corner radius used to interpolate the player container
+ * and its hero artwork smoothly between the MiniPlayer pill and fullscreen layout.
+ */
+data class MorphRect(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float,
+    val cornerRadius: Float,
+)
+
+internal fun lerpMorphRect(start: MorphRect, end: MorphRect, fraction: Float): MorphRect {
+    val t = fraction.coerceIn(0f, 1f)
+    return MorphRect(
+        left = start.left + (end.left - start.left) * t,
+        top = start.top + (end.top - start.top) * t,
+        width = start.width + (end.width - start.width) * t,
+        height = start.height + (end.height - start.height) * t,
+        cornerRadius = start.cornerRadius + (end.cornerRadius - start.cornerRadius) * t,
+    )
+}
+
+internal fun computeMiniArtworkMorphRect(
+    miniRect: MorphRect,
+    startPaddingPx: Float,
+    artworkSizePx: Float,
+): MorphRect {
+    val size = artworkSizePx.coerceAtLeast(1f)
+    return MorphRect(
+        left = miniRect.left + startPaddingPx,
+        top = miniRect.top + ((miniRect.height - size) / 2f).coerceAtLeast(0f),
+        width = size,
+        height = size,
+        cornerRadius = size / 2f,
+    )
+}
+
+internal fun computeFullArtworkMorphRect(
+    rootWidthPx: Float,
+    rootHeightPx: Float,
+    statusBarTopPx: Float,
+    density: Float,
+    design: PlayerDesign,
+): MorphRect {
+    val safeW = rootWidthPx.coerceAtLeast(1f)
+    val contentH = (rootHeightPx - statusBarTopPx).coerceAtLeast(200f)
+    return when (design) {
+        PlayerDesign.Rize -> {
+            val artH = (contentH * 0.58f)
+                .coerceIn(340f * density, 495f * density)
+                .coerceAtMost(contentH * 0.62f)
+            MorphRect(
+                left = 0f,
+                top = statusBarTopPx,
+                width = safeW,
+                height = artH,
+                cornerRadius = 0f,
+            )
+        }
+        PlayerDesign.Spotisy, PlayerDesign.Pixel -> {
+            val pad = 28f * density
+            val artSize = (safeW - pad * 2f).coerceIn(180f * density, 380f * density)
+            val left = (safeW - artSize) / 2f
+            val top = statusBarTopPx + 76f * density
+            MorphRect(
+                left = left,
+                top = top,
+                width = artSize,
+                height = artSize,
+                cornerRadius = 20f * density,
+            )
+        }
+    }
+}
+
+internal fun extractTopGradientColor(gradient: String?): Color {
+    if (gradient.isNullOrBlank()) return Color(0xFF16161A)
+    val match = Regex("rgb\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*\\)").find(gradient)
+        ?: return Color(0xFF16161A)
+    val r = match.groupValues[1].toIntOrNull()?.coerceIn(0, 255) ?: return Color(0xFF16161A)
+    val g = match.groupValues[2].toIntOrNull()?.coerceIn(0, 255) ?: return Color(0xFF16161A)
+    val b = match.groupValues[3].toIntOrNull()?.coerceIn(0, 255) ?: return Color(0xFF16161A)
+    return Color(r, g, b)
+}
 
 data class ArtworkPalette(val top: Color, val mid: Color, val bottom: Color)
 
@@ -124,6 +250,8 @@ class RizePlayerWebBridge(
     private val onSetAudioEffects: (tempo: Float, bass: Int, reverb: Int, eqBandsJson: String, preset: String) -> Unit,
     private val onOpenArtist: (String) -> Unit,
     private val onPlayQueueTrack: (String) -> Unit,
+    private val onSetSheetOpen: (Boolean) -> Unit = {},
+    private val onContentReady: () -> Unit = {},
 ) {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -181,6 +309,16 @@ class RizePlayerWebBridge(
     fun setAudioEffects(tempo: Float, bass: Int, reverb: Int, eqBandsJson: String, preset: String) {
         mainHandler.post { onSetAudioEffects(tempo, bass, reverb, eqBandsJson, preset) }
     }
+
+    @JavascriptInterface
+    fun setSheetOpen(open: Boolean) {
+        mainHandler.post { onSetSheetOpen(open) }
+    }
+
+    @JavascriptInterface
+    fun onContentReady() {
+        mainHandler.post { onContentReady() }
+    }
 }
 
 /**
@@ -227,6 +365,8 @@ fun PlayerScreen(
     onSaveEqualizer: (bands: List<Float>, preset: String) -> Unit = { _, _ -> },
     onDragY: (Float) -> Unit = {},
     onDragCancel: () -> Unit = {},
+    morphProgress: Float = 1f,
+    miniRectPx: MorphRect? = null,
 ) {
     val track = state.current
     val playerDesign = PlayerDesign.fromKey(visuals.playerDesign)
@@ -265,6 +405,8 @@ fun PlayerScreen(
     val currentOnDragY by rememberUpdatedState(onDragY)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
     val currentSwipeEnabled by rememberUpdatedState(visuals.swipeNavigation)
+    var webSheetOpen by remember { mutableStateOf(false) }
+    val currentSheetOpen by rememberUpdatedState(webSheetOpen)
     val playerOffsetX = remember { Animatable(0f) }
 
     LaunchedEffect(track?.cover) {
@@ -328,7 +470,7 @@ fun PlayerScreen(
     }
 
     // Sends track metadata and queue when track changes
-    fun sendMetadataUpdate(wv: WebView) {
+    fun sendMetadataUpdate(wv: WebView, onDone: (() -> Unit)? = null) {
         val nextTrack = if (state.queue.isNotEmpty() && state.currentIndex >= 0 && state.currentIndex + 1 < state.queue.size) {
             state.queue[state.currentIndex + 1]
         } else state.queue.firstOrNull()
@@ -391,7 +533,9 @@ fun PlayerScreen(
         }
 
         val jsCall = "window.onNativeMetadataUpdate && window.onNativeMetadataUpdate(${payload});"
-        wv.post { wv.evaluateJavascript(jsCall, null) }
+        wv.post {
+            wv.evaluateJavascript(jsCall) { onDone?.invoke() }
+        }
     }
 
     // 1. Reactive Track & Queue Metadata Update (Only runs when track or list changes)
@@ -427,20 +571,195 @@ fun PlayerScreen(
     }
 
     // 4. Reload WebView immediately when user switches player design in Settings
+    var pageFinished by remember(targetAssetUrl) { mutableStateOf(false) }
+    var webContentReady by remember(targetAssetUrl) { mutableStateOf(false) }
     LaunchedEffect(targetAssetUrl, webViewInstance) {
         val wv = webViewInstance ?: return@LaunchedEffect
         if (loadedAssetUrl != targetAssetUrl) {
+            pageFinished = false
+            webContentReady = false
             loadedAssetUrl = targetAssetUrl
             wv.loadUrl(targetAssetUrl)
         }
     }
 
+    LaunchedEffect(pageFinished, targetAssetUrl) {
+        if (pageFinished && !webContentReady) {
+            delay(120L)
+            webContentReady = true
+        }
+    }
+
+    LaunchedEffect(targetAssetUrl) {
+        delay(360L)
+        webContentReady = true
+    }
+
+    val targetTopColor = remember(themeGradient) { extractTopGradientColor(themeGradient) }
+    val animatedTopColor by animateColorAsState(
+        targetValue = targetTopColor,
+        animationSpec = tween(260),
+        label = "playerTopColor",
+    )
+    val webViewReadyAlpha by animateFloatAsState(
+        targetValue = if (webContentReady) 1f else 0f,
+        animationSpec = tween(120),
+        label = "webViewReadyAlpha",
+    )
+    val morphWebAlpha = ((morphProgress - 0.06f) / 0.30f).coerceIn(0f, 1f)
+    val effectiveWebAlpha = webViewReadyAlpha * morphWebAlpha
+    val density = LocalDensity.current
+    val statusBarTopPx = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val backdropBrush = remember(animatedTopColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                animatedTopColor,
+                Color(
+                    red = animatedTopColor.red * 0.42f,
+                    green = animatedTopColor.green * 0.42f,
+                    blue = animatedTopColor.blue * 0.42f,
+                ),
+                Color(0xFF0A0A0C),
+            ),
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF000000))
-            .statusBarsPadding()
+            .onSizeChanged { containerSize = it }
+            .background(backdropBrush)
     ) {
+        // Seamless native layer shown during morph expansion/collapse and while WebView paints first frame
+        if (effectiveWebAlpha < 0.999f || morphProgress < 0.999f) {
+            val containerW = containerSize.width.toFloat().coerceAtLeast(1f)
+            val containerH = containerSize.height.toFloat().coerceAtLeast(1f)
+            val fullArtRect = computeFullArtworkMorphRect(
+                rootWidthPx = containerW,
+                rootHeightPx = containerH,
+                statusBarTopPx = statusBarTopPx,
+                density = density.density,
+                design = playerDesign,
+            )
+            val activeArtRect = if (miniRectPx != null) {
+                val miniArtRect = computeMiniArtworkMorphRect(
+                    miniRect = miniRectPx,
+                    startPaddingPx = with(density) { 12.dp.toPx() },
+                    artworkSizePx = with(density) { 52.dp.toPx() },
+                )
+                lerpMorphRect(miniArtRect, fullArtRect, morphProgress)
+            } else {
+                fullArtRect
+            }
+            val coverModel = remember(track?.cover) { resolveCoverModel(track?.cover) ?: track?.cover }
+            val previewFadeMaskAlpha = ((morphProgress - 0.12f) / 0.55f).coerceIn(0f, 1f)
+            val miniEchoAlpha = ((0.34f - morphProgress) / 0.34f).coerceIn(0f, 1f) * (1f - effectiveWebAlpha)
+
+            // 1. Hero Cover transitioning from MiniPlayer circular cover -> Full Player artwork
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = (1f - effectiveWebAlpha).coerceIn(0f, 1f) }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = activeArtRect.left.roundToInt(),
+                                y = activeArtRect.top.roundToInt(),
+                            )
+                        }
+                        .size(
+                            width = with(density) { activeArtRect.width.toDp() },
+                            height = with(density) { activeArtRect.height.toDp() },
+                        )
+                        .clip(RoundedCornerShape(with(density) { activeArtRect.cornerRadius.toDp() }))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .then(
+                            if (playerDesign == PlayerDesign.Rize && previewFadeMaskAlpha > 0.01f) {
+                                Modifier
+                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                    .drawWithContent {
+                                        drawContent()
+                                        val maskTopAlpha = 1f
+                                        val maskMidAlpha = 1f - 0.6f * previewFadeMaskAlpha
+                                        val maskBotAlpha = 1f - previewFadeMaskAlpha
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0.0f to Color.Black.copy(alpha = maskTopAlpha),
+                                                0.72f to Color.Black.copy(alpha = maskTopAlpha),
+                                                0.88f to Color.Black.copy(alpha = maskMidAlpha),
+                                                1.0f to Color.Black.copy(alpha = maskBotAlpha),
+                                            ),
+                                            blendMode = BlendMode.DstIn,
+                                        )
+                                    }
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (coverModel != null) {
+                        AsyncImage(
+                            model = coverModel,
+                            contentDescription = track?.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.45f),
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+
+                // 2. MiniPlayer text echo when near collapsed state so pill handoff is seamless
+                if (miniEchoAlpha > 0.01f && miniRectPx != null) {
+                    val curContainer = lerpMorphRect(
+                        miniRectPx,
+                        MorphRect(0f, 0f, containerW, containerH, 0f),
+                        morphProgress,
+                    )
+                    val textLeftPx = activeArtRect.left + activeArtRect.width + with(density) { 12.dp.toPx() }
+                    val textWidthPx = (curContainer.left + curContainer.width - textLeftPx - with(density) { 96.dp.toPx() }).coerceAtLeast(60f)
+                    Column(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = textLeftPx.roundToInt(),
+                                    y = (activeArtRect.top + with(density) { 6.dp.toPx() }).roundToInt(),
+                                )
+                            }
+                            .width(with(density) { textWidthPx.toDp() })
+                            .graphicsLayer { alpha = miniEchoAlpha },
+                    ) {
+                        Text(
+                            text = track?.title.orEmpty(),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = track?.artist.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = Color.White.copy(alpha = 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
@@ -448,8 +767,8 @@ fun PlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    setBackgroundColor(0xFF000000.toInt())
-                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    setLayerType(View.LAYER_TYPE_NONE, null)
                     overScrollMode = View.OVER_SCROLL_NEVER
 
                     settings.apply {
@@ -493,7 +812,9 @@ fun PlayerScreen(
                             currentOnSaveEqualizer(parsedBands, preset)
                         },
                         onOpenArtist = { currentOnOpenArtist(it) },
-                        onPlayQueueTrack = { currentOnPlayQueueTrack(it) }
+                        onPlayQueueTrack = { currentOnPlayQueueTrack(it) },
+                        onSetSheetOpen = { webSheetOpen = it },
+                        onContentReady = { webContentReady = true },
                     )
                     addJavascriptInterface(bridge, "RizePlayerBridge")
                     addJavascriptInterface(bridge, "AndroidBridge")
@@ -526,7 +847,9 @@ fun PlayerScreen(
                                 val absDy = kotlin.math.abs(dy)
                                 when (dragMode) {
                                     0 -> {
-                                        if (dy > touchSlop && dy > absDx * 1.25f) {
+                                        if (currentSheetOpen) {
+                                            false
+                                        } else if (dy > touchSlop && dy > absDx * 1.25f) {
                                             dragMode = 1
                                             currentOnDragY((dy - touchSlop).coerceAtLeast(0f))
                                             true
@@ -622,7 +945,9 @@ fun PlayerScreen(
                             super.onPageFinished(view, url)
                             val curLang = app.votify.mobile.data.AppLocale.language(context)
                             evaluateJavascript("window.setPlayerLanguage && window.setPlayerLanguage('$curLang');", null)
-                            sendMetadataUpdate(this@apply)
+                            sendMetadataUpdate(this@apply) {
+                                webContentReady = true
+                            }
                             themeGradient?.let { grad ->
                                 evaluateJavascript("window.onNativeThemeUpdate && window.onNativeThemeUpdate('$grad');", null)
                             }
@@ -635,6 +960,7 @@ fun PlayerScreen(
                             val jsProg = "window.onNativeProgressUpdate && window.onNativeProgressUpdate(${posSec}, ${durSec});"
                             evaluateJavascript(jsPlay, null)
                             evaluateJavascript(jsProg, null)
+                            pageFinished = true
                         }
                     }
 
@@ -648,9 +974,10 @@ fun PlayerScreen(
             },
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .graphicsLayer {
                     translationX = playerOffsetX.value
-                    alpha = (1f - kotlin.math.abs(playerOffsetX.value) / 900f).coerceIn(0.35f, 1f)
+                    alpha = effectiveWebAlpha * (1f - kotlin.math.abs(playerOffsetX.value) / 900f).coerceIn(0.35f, 1f)
                 }
         )
     }

@@ -199,7 +199,33 @@ fun WelcomeOverlay(
     var isRegistering by remember { mutableStateOf(false) }
     var registerError by remember { mutableStateOf<String?>(null) }
     var loginHint by remember { mutableStateOf<String?>(null) }
+    var webLoginService by remember { mutableStateOf<app.votify.mobile.data.ExternalService?>(null) }
     val scope = rememberCoroutineScope()
+
+    if (webLoginService != null) {
+        val svc = webLoginService!!
+        ServiceWebLoginDialog(
+            service = svc,
+            onDismiss = { webLoginService = null },
+            onImported = { imported ->
+                webLoginService = null
+                scope.launch {
+                    runCatching {
+                        app.votify.mobile.data.ServiceAccountImporter.applyImportedAccount(
+                            app.votify.mobile.VotifyApp.instance,
+                            imported,
+                            applyProfile = true,
+                        )
+                    }.onSuccess {
+                        onRegisterSuccess?.invoke()
+                        step = OnboardingStep.PLAYER_STYLE
+                    }.onFailure { e ->
+                        registerError = e.message ?: "Ошибка импорта аккаунта"
+                    }
+                }
+            },
+        )
+    }
 
     fun finishAll() {
         onSelectPlayerDesign?.invoke(selectedDesign)
@@ -239,6 +265,8 @@ fun WelcomeOverlay(
                         step = OnboardingStep.LOGIN
                     },
                     onGoogle = { onGoogleSignIn?.invoke() ?: run { step = OnboardingStep.LOGIN } },
+                    onYoutubeMusic = { webLoginService = app.votify.mobile.data.ExternalService.YOUTUBE_MUSIC },
+                    onSpotify = { webLoginService = app.votify.mobile.data.ExternalService.SPOTIFY },
                     onGuestLocal = { step = OnboardingStep.PLAYER_STYLE },
                 )
                 OnboardingStep.LOGIN -> LoginStep(
@@ -254,6 +282,8 @@ fun WelcomeOverlay(
                         step = OnboardingStep.EMAIL
                     },
                     onGoogle = { onGoogleSignIn?.invoke() },
+                    onYoutubeMusic = { webLoginService = app.votify.mobile.data.ExternalService.YOUTUBE_MUSIC },
+                    onSpotify = { webLoginService = app.votify.mobile.data.ExternalService.SPOTIFY },
                     onLoginSuccess = {
                         onRegisterSuccess?.invoke()
                         step = OnboardingStep.PLAYER_STYLE
@@ -405,6 +435,8 @@ private fun WelcomeStep(
     onContinueEmail: () -> Unit,
     onOpenLogin: () -> Unit,
     onGoogle: () -> Unit,
+    onYoutubeMusic: () -> Unit = {},
+    onSpotify: () -> Unit = {},
     onGuestLocal: () -> Unit,
 ) {
     Column(
@@ -509,23 +541,13 @@ private fun WelcomeStep(
                     color = TextSecondary,
                 )
 
-                Surface(
-                    onClick = onGoogle,
-                    shape = CircleShape,
-                    color = Color(0xFF0A0A0D),
-                    border = BorderStroke(1.5.dp, BorderMuted),
-                    modifier = Modifier.size(52.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "G",
-                            fontFamily = RizeDisplayFont,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                        )
-                    }
-                }
+                ExternalAuthCirclesRow(
+                    onGoogle = onGoogle,
+                    onYoutubeMusic = onYoutubeMusic,
+                    onSpotify = onSpotify,
+                    buttonSizeDp = 52,
+                    borderColor = BorderMuted,
+                )
 
                 Text(
                     text = "Продолжить локально без аккаунта →",
@@ -556,6 +578,8 @@ private fun LoginStep(
     onForgotPassword: () -> Unit,
     onGoToRegister: () -> Unit,
     onGoogle: () -> Unit,
+    onYoutubeMusic: () -> Unit = {},
+    onSpotify: () -> Unit = {},
     onLoginSuccess: () -> Unit,
     accountVm: AccountViewModel? = null,
 ) {
@@ -720,17 +744,13 @@ private fun LoginStep(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(text = "или", fontSize = 13.5.sp, color = TextSecondary)
-            Surface(
-                onClick = onGoogle,
-                shape = CircleShape,
-                color = Color(0xFF0A0A0D),
-                border = BorderStroke(1.5.dp, BorderMuted),
-                modifier = Modifier.size(50.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("G", fontFamily = RizeDisplayFont, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                }
-            }
+            ExternalAuthCirclesRow(
+                onGoogle = onGoogle,
+                onYoutubeMusic = onYoutubeMusic,
+                onSpotify = onSpotify,
+                buttonSizeDp = 50,
+                borderColor = BorderMuted,
+            )
             Text(
                 text = "Нет аккаунта? Зарегистрироваться",
                 fontSize = 14.sp,
@@ -1119,27 +1139,34 @@ private fun UsernameStep(
     accountVm: AccountViewModel? = null,
 ) {
     var isChecking by remember { mutableStateOf(false) }
-    var isTaken by remember { mutableStateOf<Boolean?>(null) }
-    val cleanUsername = username.trim().removePrefix("@")
+    var status by remember { mutableStateOf<app.votify.mobile.data.UsernameAvailability?>(null) }
+    val cleanUsername = app.votify.mobile.data.FirebaseRest.normalizeHandle(username)
 
     LaunchedEffect(cleanUsername) {
-        if (cleanUsername.length < 3) {
+        if (cleanUsername.isEmpty()) {
             isChecking = false
-            isTaken = null
+            status = null
+            return@LaunchedEffect
+        }
+        if (!app.votify.mobile.data.FirebaseRest.isValidHandle(cleanUsername)) {
+            isChecking = false
+            status = app.votify.mobile.data.UsernameAvailability.INVALID
             return@LaunchedEffect
         }
         if (accountVm == null) {
-            isTaken = false
+            status = app.votify.mobile.data.UsernameAvailability.AVAILABLE
             return@LaunchedEffect
         }
         isChecking = true
-        delay(400)
-        val available = runCatching { accountVm.isUsernameAvailable(cleanUsername) }.getOrDefault(true)
+        delay(350)
+        status = runCatching { accountVm.checkUsernameAvailability(cleanUsername) }
+            .getOrDefault(app.votify.mobile.data.UsernameAvailability.UNKNOWN)
         isChecking = false
-        isTaken = !available
     }
 
-    val isValid = cleanUsername.length >= 3 && !isChecking && (isTaken == false || accountVm == null)
+    val isTaken = status == app.votify.mobile.data.UsernameAvailability.TAKEN
+    val isInvalid = status == app.votify.mobile.data.UsernameAvailability.INVALID
+    val isValid = app.votify.mobile.data.FirebaseRest.isValidHandle(cleanUsername) && !isChecking && !isTaken
 
     Column(
         modifier = Modifier
@@ -1166,15 +1193,21 @@ private fun UsernameStep(
             value = username,
             onValueChange = onUsernameChange,
             placeholder = "Имя пользователя",
-            isError = isTaken == true,
+            isError = isTaken || isInvalid,
         )
 
         if (isChecking) {
             Spacer(Modifier.height(8.dp))
             Text("Проверяем доступность...", fontSize = 12.5.sp, color = TextSecondary)
-        } else if (isTaken == true) {
+        } else if (isTaken) {
             Spacer(Modifier.height(8.dp))
             Text("Этот никнейм уже занят", fontSize = 13.sp, color = VotifyColors.Error)
+        } else if (isInvalid) {
+            Spacer(Modifier.height(8.dp))
+            Text("3–20 символов: латиница, цифры, _", fontSize = 13.sp, color = VotifyColors.Error)
+        } else if (status == app.votify.mobile.data.UsernameAvailability.AVAILABLE) {
+            Spacer(Modifier.height(8.dp))
+            Text("Никнейм @$cleanUsername свободен", fontSize = 12.5.sp, color = Color(0xFF22C55E))
         }
 
         Spacer(Modifier.height(20.dp))

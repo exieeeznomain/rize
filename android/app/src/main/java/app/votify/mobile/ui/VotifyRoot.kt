@@ -41,7 +41,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,15 +74,22 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -89,6 +103,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -108,6 +124,7 @@ import app.votify.mobile.data.Track
 import app.votify.mobile.ui.account.AccountEvent
 import app.votify.mobile.ui.account.WelcomeOverlay
 import app.votify.mobile.ui.account.AccountScreen
+import app.votify.mobile.ui.account.AccountSettingsScreen
 import app.votify.mobile.ui.account.FriendsScreen
 import app.votify.mobile.ui.account.FriendsViewModel
 import app.votify.mobile.ui.account.ProfileScreen
@@ -133,7 +150,9 @@ import app.votify.mobile.ui.library.ImportViewModel
 import app.votify.mobile.ui.library.LibraryScreen
 import app.votify.mobile.ui.library.LibraryViewModel
 import app.votify.mobile.ui.library.PlaylistScreen
+import app.votify.mobile.ui.player.MorphRect
 import app.votify.mobile.ui.player.PlayerScreen
+import app.votify.mobile.ui.player.lerpMorphRect
 import app.votify.mobile.ui.player.PlayerVisuals
 import app.votify.mobile.ui.player.PlayerViewModel
 import app.votify.mobile.ui.search.SearchScreen
@@ -155,7 +174,9 @@ import app.votify.mobile.ui.settings.PlayerSettingsScreen
 import app.votify.mobile.ui.settings.PresetsScreen
 import app.votify.mobile.ui.settings.ProxySettingsScreen
 import androidx.compose.runtime.CompositionLocalProvider
+import app.votify.mobile.ui.components.BackgroundMediaLayer
 import app.votify.mobile.ui.components.LocalCustomPrefs
+import app.votify.mobile.ui.components.LocalHasAppBackground
 import app.votify.mobile.ui.components.LocalHazeState
 import app.votify.mobile.ui.components.LocalLiquidGlass
 import app.votify.mobile.ui.components.rememberGlassSpec
@@ -181,11 +202,13 @@ private enum class Tab(val route: String, val label: Int, val icon: Int, val ico
 }
 
 private object Routes {
+    const val TABS = "tabs"
     const val FAVORITES = "favorites"
     const val DOWNLOADED = "downloaded"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
     const val ACCOUNT = "account"
+    const val ACCOUNT_SETTINGS = "account/settings"
     const val PROFILE = "profile"
     const val IMPORT = "import"
     const val PLAYLIST = "playlist/{id}"
@@ -238,12 +261,29 @@ fun VotifyRoot() {
 @Composable
 private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mobile.data.CustomPrefs) {
     val player = app.player
-    val playerState by player.state.collectAsStateWithLifecycle()
+    val playerState by remember(player) {
+        player.state
+            .map { s -> s.copy(positionMs = 0L, durationMs = 0L) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = player.state.value.copy(positionMs = 0L, durationMs = 0L))
     val context = LocalContext.current
 
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentDestination = backStack?.destination
+    val focusManager = LocalFocusManager.current
+    var activeTab by rememberSaveable { mutableStateOf(Tab.Home) }
+    val visitedTabs = remember { mutableStateListOf(Tab.Home) }
+    val switchTab: (Tab) -> Unit = { tab ->
+        if (activeTab != tab) {
+            focusManager.clearFocus(force = true)
+            activeTab = tab
+            if (tab !in visitedTabs) visitedTabs.add(tab)
+        }
+        if (currentDestination?.route != Routes.TABS) {
+            navController.popBackStack(Routes.TABS, inclusive = false)
+        }
+    }
 
     var playerExpanded by remember { mutableStateOf(false) }
     var showWrapped by remember { mutableStateOf(false) }
@@ -488,10 +528,31 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
     val bgBlurDp = cp.bgBlur.coerceIn(0, 28)
     val bgDimAlpha = cp.bgDim.coerceIn(0, 92) / 100f
     val glassSpec = remember(cp) { cp.toGlassSpec() }
-    val dockNeedsContentHaze = cp.dockBlur > 0 && cp.dockDim < 99
+    val dockNeedsContentHaze = glassSpec.enabled
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }.coerceAtLeast(400f)
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }.coerceAtLeast(800f)
+    var rootTopLeftInWindow by remember { mutableStateOf(Offset.Zero) }
+    var rootSizePx by remember { mutableStateOf(Size(screenWidthPx, screenHeightPx)) }
+    var miniRectInRoot by remember { mutableStateOf<MorphRect?>(null) }
+    val expandProgress = remember { Animatable(0f) }
+    val isPlayerActive = playerExpanded && playerState.current != null
+
     // imePadding: with edge-to-edge the keyboard would cover the bottom nav — on the search
     // screen that made it impossible to return to Home without the system back gesture.
-    Box(Modifier.fillMaxSize().imePadding().background(VotifyColors.SurfaceBase)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .imePadding()
+            .background(VotifyColors.SurfaceBase)
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                rootTopLeftInWindow = Offset(b.left, b.top)
+                if (b.width > 1f && b.height > 1f) {
+                    rootSizePx = Size(b.width, b.height)
+                }
+            }
+    ) {
         // ДВА независимых состояния размытия, потому что в haze 0.7.x на одно состояние
         // допускается только один узел-источник, а источникам нужно разное содержимое:
         //  • contentHazeState — фон + содержимое; на него смотрят панель и мини-плеер,
@@ -501,10 +562,12 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
         // (вместе со своим текстом), а не фон под ней.
         val contentHazeState = remember { HazeState() }
         val bgHazeState = remember { HazeState() }
+        val hasAppBackground = workshopBgUrl.isNotBlank()
         CompositionLocalProvider(
             LocalCustomPrefs provides cp,
             LocalLiquidGlass provides glassSpec.enabled,
             LocalHazeState provides bgHazeState,
+            LocalHasAppBackground provides hasAppBackground,
         ) {
             Scaffold(
                 containerColor = Color.Transparent,
@@ -525,19 +588,12 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                             // Базовая подложка: даже без обоев есть что размывать.
                             Box(Modifier.fillMaxSize().background(VotifyColors.SurfaceBase))
                             if (workshopBgUrl.isNotBlank()) {
-                                coil.compose.AsyncImage(
-                                    model = workshopBgUrl,
-                                    contentDescription = null,
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                    alignment = androidx.compose.ui.Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(if (bgBlurDp > 0) Modifier.blur(bgBlurDp.dp) else Modifier),
-                                )
-                                Box(
-                                    Modifier.fillMaxSize().background(
-                                        androidx.compose.ui.graphics.Color.Black.copy(alpha = bgDimAlpha),
-                                    ),
+                                BackgroundMediaLayer(
+                                    url = workshopBgUrl,
+                                    blurDp = bgBlurDp,
+                                    dimAlpha = bgDimAlpha,
+                                    paused = isPlayerActive,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
                                 AmbientCoverBackground(
@@ -548,219 +604,212 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                             }
                         }
                         val rootTabs = listOf(Tab.Home.route, Tab.Library.route, Tab.Search.route, Tab.Settings.route)
-                        val ribbonDuration = 260
-                        val ribbonEasing = androidx.compose.animation.core.FastOutSlowInEasing
 
                         NavHost(
                             navController,
-                            startDestination = Tab.Home.route,
+                            startDestination = Routes.TABS,
                             modifier = Modifier.fillMaxSize(),
                             enterTransition = {
                                 val from = initialState.destination.route.orEmpty()
                                 val to = targetState.destination.route.orEmpty()
-                                val fromIdx = rootTabs.indexOf(from)
-                                val toIdx = rootTabs.indexOf(to)
-                                if (fromIdx != -1 && toIdx != -1) {
-                                    if (toIdx > fromIdx) {
-                                        androidx.compose.animation.slideInHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
-                                            initialOffsetX = { it },
-                                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
-                                    } else {
-                                        androidx.compose.animation.slideInHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
-                                            initialOffsetX = { -it },
-                                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
-                                    }
+                                if (from == Routes.TABS && to == Routes.TABS) {
+                                    androidx.compose.animation.EnterTransition.None
                                 } else {
                                     androidx.compose.animation.slideInHorizontally(
                                         initialOffsetX = { fullWidth -> (fullWidth * 0.35f).toInt() },
-                                        animationSpec = androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-                                    ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220))
+                                        animationSpec = androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                    ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(180))
                                 }
                             },
                             exitTransition = {
                                 val from = initialState.destination.route.orEmpty()
                                 val to = targetState.destination.route.orEmpty()
-                                val fromIdx = rootTabs.indexOf(from)
-                                val toIdx = rootTabs.indexOf(to)
-                                if (fromIdx != -1 && toIdx != -1) {
-                                    if (toIdx > fromIdx) {
-                                        androidx.compose.animation.slideOutHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
-                                            targetOffsetX = { -it },
-                                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
-                                    } else {
-                                        androidx.compose.animation.slideOutHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
-                                            targetOffsetX = { it },
-                                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
-                                    }
+                                if (from == Routes.TABS && to == Routes.TABS) {
+                                    androidx.compose.animation.ExitTransition.None
                                 } else {
                                     androidx.compose.animation.slideOutHorizontally(
                                         targetOffsetX = { fullWidth -> -(fullWidth * 0.25f).toInt() },
-                                        animationSpec = androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-                                    ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+                                        animationSpec = androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                    ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(160))
                                 }
                             },
                             popEnterTransition = {
                                 val from = initialState.destination.route.orEmpty()
                                 val to = targetState.destination.route.orEmpty()
-                                val fromIdx = rootTabs.indexOf(from)
-                                val toIdx = rootTabs.indexOf(to)
-                                if (fromIdx != -1 && toIdx != -1) {
-                                    if (toIdx > fromIdx) {
-                                        androidx.compose.animation.slideInHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
-                                            initialOffsetX = { it },
-                                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
-                                    } else {
-                                        androidx.compose.animation.slideInHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
-                                            initialOffsetX = { -it },
-                                        ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
-                                    }
+                                if (from == Routes.TABS && to == Routes.TABS) {
+                                    androidx.compose.animation.EnterTransition.None
                                 } else {
                                     androidx.compose.animation.slideInHorizontally(
                                         initialOffsetX = { fullWidth -> -(fullWidth * 0.25f).toInt() },
-                                        animationSpec = androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-                                    ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(200))
+                                        animationSpec = androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                    ) + androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(160))
                                 }
                             },
                             popExitTransition = {
                                 val from = initialState.destination.route.orEmpty()
                                 val to = targetState.destination.route.orEmpty()
-                                val fromIdx = rootTabs.indexOf(from)
-                                val toIdx = rootTabs.indexOf(to)
-                                if (fromIdx != -1 && toIdx != -1) {
-                                    if (toIdx > fromIdx) {
-                                        androidx.compose.animation.slideOutHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
-                                            targetOffsetX = { -it },
-                                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
-                                    } else {
-                                        androidx.compose.animation.slideOutHorizontally(
-                                            animationSpec = androidx.compose.animation.core.tween(ribbonDuration, easing = ribbonEasing),
-                                            targetOffsetX = { it },
-                                        ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(ribbonDuration))
-                                    }
+                                if (from == Routes.TABS && to == Routes.TABS) {
+                                    androidx.compose.animation.ExitTransition.None
                                 } else {
                                     androidx.compose.animation.slideOutHorizontally(
                                         targetOffsetX = { fullWidth -> (fullWidth * 0.35f).toInt() },
-                                        animationSpec = androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-                                    ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+                                        animationSpec = androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                    ) + androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(180))
                                 }
                             },
                         ) {
-                            composable(Tab.Home.route) {
-                            HomeScreen(
-                                viewModel = homeVm,
-                                contentPadding = contentPadding,
-                                onPlay = play,
-                                playerState = playerState,
-                                onSeek = player::seekTo,
-                                iosSlider = parseCustomPrefs(settings.customPrefs).sliderStyle == "ios",
-                                onOpenSearch = { navController.navigate(Tab.Search.route) { launchSingleTop = true } },
-                                onOpenHistory = { navController.navigate(Routes.HISTORY) { launchSingleTop = true } },
-                                onOpenFavorites = { navController.navigate(Routes.FAVORITES) { launchSingleTop = true } },
-                                onOpenSettings = { navController.navigate(Tab.Settings.route) { launchSingleTop = true } },
-                                onOpenAccount = { navController.navigate(Routes.ACCOUNT) { launchSingleTop = true } },
-                                onOpenTrending = { navController.navigate(Routes.TRENDING) { launchSingleTop = true } },
-                                onOpenSite = { openSite(context) },
-                                onOpenPlaylist = { id -> navController.navigate("playlist/$id") { launchSingleTop = true } },
-                                onOpenArtist = { name -> navController.navigate("artist/${android.net.Uri.encode(name)}") { launchSingleTop = true } },
-                                onPlayPause = player::togglePlayPause,
-                                favoriteIds = favoriteIds,
-                                onToggleFavorite = { libraryVm.toggleFavorite(it) },
-                                userAvatar = profileVm.state.value.profile?.avatar,
-                                userName = globalAccount?.username ?: "Гость",
-                                onOpenWrapped = { showWrapped = true },
-                            )
-                        }
-                        composable(Tab.Search.route) {
-                            SearchScreen(
-                                viewModel = searchVm,
-                                currentTrackId = playerState.current?.id,
-                                contentPadding = contentPadding,
-                                onPlay = play,
-                                onMore = openMenu,
-                                onBack = { navController.popBackStack() },
-                                onOpenSettings = {
-                                    navController.navigate(Tab.Settings.route) { launchSingleTop = true }
-                                },
-                                onOpenArtist = { name ->
-                                    navController.navigate("artist/${android.net.Uri.encode(name)}") { launchSingleTop = true }
-                                },
-                                onOpenDeezerCollection = { kind, id, title, cover ->
-                                    navController.navigate(Routes.deezerCollection(kind, id, title, cover)) {
-                                        launchSingleTop = true
+                            composable(Routes.TABS) { tabsEntry ->
+                                val isTabsTop = backStack?.id == tabsEntry.id
+                                BackHandler(enabled = activeTab != Tab.Home) {
+                                    switchTab(Tab.Home)
+                                }
+                                Box(Modifier.fillMaxSize()) {
+                                    visitedTabs.forEach { tab ->
+                                        val isActive = tab == activeTab
+                                        key(tab) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .zIndex(if (isActive) 1f else -1f)
+                                                    .graphicsLayer { alpha = if (isActive) 1f else 0f }
+                                                    .then(if (!isActive) Modifier.drawWithContent {} else Modifier),
+                                            ) {
+                                                CompositionLocalProvider(
+                                                    LocalHazeState provides if (isActive && isTabsTop) bgHazeState else null,
+                                                ) {
+                                                    when (tab) {
+                                                        Tab.Home -> HomeScreen(
+                                                        viewModel = homeVm,
+                                                        contentPadding = contentPadding,
+                                                        onPlay = play,
+                                                        playerState = playerState,
+                                                        onSeek = player::seekTo,
+                                                        iosSlider = cp.sliderStyle == "ios",
+                                                        onOpenSearch = { switchTab(Tab.Search) },
+                                                        onOpenHistory = { navController.navigate(Routes.HISTORY) { launchSingleTop = true } },
+                                                        onOpenFavorites = { navController.navigate(Routes.FAVORITES) { launchSingleTop = true } },
+                                                        onOpenSettings = { switchTab(Tab.Settings) },
+                                                        onOpenAccount = { navController.navigate(Routes.ACCOUNT) { launchSingleTop = true } },
+                                                        onOpenTrending = { navController.navigate(Routes.TRENDING) { launchSingleTop = true } },
+                                                        onOpenSite = { openSite(context) },
+                                                        onOpenPlaylist = { id -> navController.navigate("playlist/$id") { launchSingleTop = true } },
+                                                        onOpenArtist = { name -> navController.navigate("artist/${android.net.Uri.encode(name)}") { launchSingleTop = true } },
+                                                        onPlayPause = player::togglePlayPause,
+                                                        favoriteIds = favoriteIds,
+                                                        onToggleFavorite = { libraryVm.toggleFavorite(it) },
+                                                        userAvatar = profileVm.state.value.profile?.avatar,
+                                                        userName = globalAccount?.username ?: "Гость",
+                                                        onOpenWrapped = { showWrapped = true },
+                                                    )
+                                                    Tab.Search -> SearchScreen(
+                                                        viewModel = searchVm,
+                                                        currentTrackId = playerState.current?.id,
+                                                        contentPadding = contentPadding,
+                                                        onPlay = play,
+                                                        onMore = openMenu,
+                                                        onBack = { switchTab(Tab.Home) },
+                                                        onOpenSettings = { switchTab(Tab.Settings) },
+                                                        onOpenArtist = { name ->
+                                                            navController.navigate("artist/${android.net.Uri.encode(name)}") { launchSingleTop = true }
+                                                        },
+                                                        onOpenDeezerCollection = { kind, id, title, cover ->
+                                                            navController.navigate(Routes.deezerCollection(kind, id, title, cover)) {
+                                                                launchSingleTop = true
+                                                            }
+                                                        },
+                                                    )
+                                                    Tab.Library -> LibraryScreen(
+                                                        viewModel = libraryVm,
+                                                        currentTrackId = playerState.current?.id,
+                                                        contentPadding = contentPadding,
+                                                        onPlay = play,
+                                                        onOpenFavorites = { navController.navigate(Routes.FAVORITES) { launchSingleTop = true } },
+                                                        onOpenDownloaded = { navController.navigate(Routes.DOWNLOADED) { launchSingleTop = true } },
+                                                        onOpenHistory = { navController.navigate(Routes.HISTORY) { launchSingleTop = true } },
+                                                        onOpenPlaylist = { id -> navController.navigate(Routes.playlist(id)) { launchSingleTop = true } },
+                                                        onOpenSettings = { switchTab(Tab.Settings) },
+                                                        onImport = { navController.navigate(Routes.IMPORT) { launchSingleTop = true } },
+                                                        onOpenAccount = { navController.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                                                        onOpenSearch = { switchTab(Tab.Search) },
+                                                        onOpenArtist = { name -> navController.navigate(Routes.artist(name)) { launchSingleTop = true } },
+                                                    )
+                                                    Tab.Settings -> SettingsScreen(
+                                                        contentPadding = contentPadding,
+                                                        onBack = { switchTab(Tab.Home) },
+                                                        onOpenGeneral = { navController.navigate(Routes.GENERAL) { launchSingleTop = true } },
+                                                        onOpenAudio = { navController.navigate(Routes.AUDIO) { launchSingleTop = true } },
+                                                        onOpenStorage = { navController.navigate(Routes.STORAGE) { launchSingleTop = true } },
+                                                        onOpenInterface = { navController.navigate(Routes.INTERFACE) { launchSingleTop = true } },
+                                                        onOpenPlayer = { navController.navigate(Routes.PLAYER) { launchSingleTop = true } },
+                                                        onOpenArtwork = { navController.navigate(Routes.ARTWORK) { launchSingleTop = true } },
+                                                        onOpenAppIcon = { navController.navigate(Routes.APP_ICON) { launchSingleTop = true } },
+                                                        onOpenBackgrounds = { navController.navigate(Routes.BACKGROUNDS) { launchSingleTop = true } },
+                                                        onOpenPresets = { navController.navigate(Routes.PRESETS) { launchSingleTop = true } },
+                                                        onOpenWorkshop = { navController.navigate(Routes.WORKSHOP) { launchSingleTop = true } },
+                                                        onOpenProxy = { navController.navigate(Routes.PROXY) { launchSingleTop = true } },
+                                                        onOpenSwipes = { navController.navigate(Routes.SWIPES) { launchSingleTop = true } },
+                                                    )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                },
-                            )
+                                }
+                            }
+                        composable(Routes.FAVORITES) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                FavoritesScreen(
+                                    viewModel = libraryVm,
+                                    currentTrackId = playerState.current?.id,
+                                    isPlaying = playerState.isPlaying,
+                                    onTogglePlay = { player.togglePlayPause() },
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlay = play,
+                                    onShufflePlay = shufflePlay,
+                                )
+                            }
                         }
-                        composable(Tab.Library.route) {
-                            LibraryScreen(
-                                viewModel = libraryVm,
-                                currentTrackId = playerState.current?.id,
-                                contentPadding = contentPadding,
-                                onPlay = play,
-                                onOpenFavorites = { navController.navigate(Routes.FAVORITES) { launchSingleTop = true } },
-                                onOpenDownloaded = { navController.navigate(Routes.DOWNLOADED) { launchSingleTop = true } },
-                                onOpenHistory = { navController.navigate(Routes.HISTORY) { launchSingleTop = true } },
-                                onOpenPlaylist = { id -> navController.navigate(Routes.playlist(id)) { launchSingleTop = true } },
-                                onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                                onImport = { navController.navigate(Routes.IMPORT) { launchSingleTop = true } },
-                                onOpenAccount = { navController.navigate(Routes.PROFILE) { launchSingleTop = true } },
-                                onOpenSearch = { navController.navigate(Tab.Search.route) { launchSingleTop = true } },
-                                onOpenArtist = { name -> navController.navigate(Routes.artist(name)) { launchSingleTop = true } },
-                            )
+                        composable(Routes.DOWNLOADED) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                DownloadedScreen(
+                                    viewModel = libraryVm,
+                                    currentTrackId = playerState.current?.id,
+                                    isPlaying = playerState.isPlaying,
+                                    onTogglePlay = { player.togglePlayPause() },
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlay = play,
+                                    onShufflePlay = shufflePlay,
+                                )
+                            }
                         }
-                        composable(Routes.FAVORITES) {
-                            FavoritesScreen(
-                                viewModel = libraryVm,
-                                currentTrackId = playerState.current?.id,
-                                isPlaying = playerState.isPlaying,
-                                onTogglePlay = { player.togglePlayPause() },
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPlay = play,
-                                onShufflePlay = shufflePlay,
-                            )
-                        }
-                        composable(Routes.DOWNLOADED) {
-                            DownloadedScreen(
-                                viewModel = libraryVm,
-                                currentTrackId = playerState.current?.id,
-                                isPlaying = playerState.isPlaying,
-                                onTogglePlay = { player.togglePlayPause() },
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPlay = play,
-                                onShufflePlay = shufflePlay,
-                            )
-                        }
-                        composable(Routes.HISTORY) {
-                            HistoryScreen(
-                                viewModel = libraryVm,
-                                currentTrackId = playerState.current?.id,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPlay = play,
-                            )
+                        composable(Routes.HISTORY) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                HistoryScreen(
+                                    viewModel = libraryVm,
+                                    currentTrackId = playerState.current?.id,
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlay = play,
+                                )
+                            }
                         }
                         composable(Routes.PLAYLIST, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                             val id = entry.arguments?.getLong("id") ?: return@composable
-                            PlaylistScreen(
-                                viewModel = libraryVm,
-                                playlistId = id,
-                                currentTrackId = playerState.current?.id,
-                                isPlaying = playerState.isPlaying,
-                                onTogglePlay = { player.togglePlayPause() },
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPlay = play,
-                                onShufflePlay = shufflePlay,
-                            )
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                PlaylistScreen(
+                                    viewModel = libraryVm,
+                                    playlistId = id,
+                                    currentTrackId = playerState.current?.id,
+                                    isPlaying = playerState.isPlaying,
+                                    onTogglePlay = { player.togglePlayPause() },
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlay = play,
+                                    onShufflePlay = shufflePlay,
+                                )
+                            }
                         }
                         composable(
                             Routes.DEEZER_COLLECTION,
@@ -775,126 +824,190 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                             val id = entry.arguments?.getLong("id") ?: return@composable
                             val title = entry.arguments?.getString("title").orEmpty()
                             val cover = entry.arguments?.getString("cover").orEmpty()
-                            DeezerCollectionScreen(
-                                viewModel = libraryVm,
-                                kind = kind,
-                                collectionId = id,
-                                title = title,
-                                coverUrl = cover,
-                                currentTrackId = playerState.current?.id,
-                                isPlaying = playerState.isPlaying,
-                                onTogglePlay = { player.togglePlayPause() },
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPlay = play,
-                                onShufflePlay = shufflePlay,
-                            )
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                DeezerCollectionScreen(
+                                    viewModel = libraryVm,
+                                    kind = kind,
+                                    collectionId = id,
+                                    title = title,
+                                    coverUrl = cover,
+                                    currentTrackId = playerState.current?.id,
+                                    isPlaying = playerState.isPlaying,
+                                    onTogglePlay = { player.togglePlayPause() },
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlay = play,
+                                    onShufflePlay = shufflePlay,
+                                )
+                            }
                         }
                         composable(Routes.ARTIST, arguments = listOf(navArgument("name") { type = NavType.StringType })) { entry ->
                             val name = entry.arguments?.getString("name").orEmpty()
-                            ArtistScreen(
-                                viewModel = artistVm,
-                                name = name,
-                                currentTrackId = playerState.current?.id,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPlay = play,
-                                onMore = openMenu,
-                                onOpenArtist = { newName -> navController.navigate("artist/${android.net.Uri.encode(newName)}") { launchSingleTop = true } },
-                            )
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                ArtistScreen(
+                                    viewModel = artistVm,
+                                    name = name,
+                                    currentTrackId = playerState.current?.id,
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlay = play,
+                                    onMore = openMenu,
+                                    onOpenArtist = { newName -> navController.navigate("artist/${android.net.Uri.encode(newName)}") { launchSingleTop = true } },
+                                )
+                            }
                         }
-                        composable(Routes.SETTINGS) {
-                            SettingsScreen(
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onOpenGeneral = { navController.navigate(Routes.GENERAL) { launchSingleTop = true } },
-                                onOpenAudio = { navController.navigate(Routes.AUDIO) { launchSingleTop = true } },
-                                onOpenStorage = { navController.navigate(Routes.STORAGE) { launchSingleTop = true } },
-                                onOpenInterface = { navController.navigate(Routes.INTERFACE) { launchSingleTop = true } },
-                                onOpenPlayer = { navController.navigate(Routes.PLAYER) { launchSingleTop = true } },
-                                onOpenArtwork = { navController.navigate(Routes.ARTWORK) { launchSingleTop = true } },
-                                onOpenAppIcon = { navController.navigate(Routes.APP_ICON) { launchSingleTop = true } },
-                                onOpenBackgrounds = { navController.navigate(Routes.BACKGROUNDS) { launchSingleTop = true } },
-                                onOpenPresets = { navController.navigate(Routes.PRESETS) { launchSingleTop = true } },
-                                onOpenWorkshop = { navController.navigate(Routes.WORKSHOP) { launchSingleTop = true } },
-                                onOpenProxy = { navController.navigate(Routes.PROXY) { launchSingleTop = true } },
-                                onOpenSwipes = { navController.navigate(Routes.SWIPES) { launchSingleTop = true } },
-                            )
+                        composable(Routes.SETTINGS) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                SettingsScreen(
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenGeneral = { navController.navigate(Routes.GENERAL) { launchSingleTop = true } },
+                                    onOpenAudio = { navController.navigate(Routes.AUDIO) { launchSingleTop = true } },
+                                    onOpenStorage = { navController.navigate(Routes.STORAGE) { launchSingleTop = true } },
+                                    onOpenInterface = { navController.navigate(Routes.INTERFACE) { launchSingleTop = true } },
+                                    onOpenPlayer = { navController.navigate(Routes.PLAYER) { launchSingleTop = true } },
+                                    onOpenArtwork = { navController.navigate(Routes.ARTWORK) { launchSingleTop = true } },
+                                    onOpenAppIcon = { navController.navigate(Routes.APP_ICON) { launchSingleTop = true } },
+                                    onOpenBackgrounds = { navController.navigate(Routes.BACKGROUNDS) { launchSingleTop = true } },
+                                    onOpenPresets = { navController.navigate(Routes.PRESETS) { launchSingleTop = true } },
+                                    onOpenWorkshop = { navController.navigate(Routes.WORKSHOP) { launchSingleTop = true } },
+                                    onOpenProxy = { navController.navigate(Routes.PROXY) { launchSingleTop = true } },
+                                    onOpenSwipes = { navController.navigate(Routes.SWIPES) { launchSingleTop = true } },
+                                )
+                            }
                         }
-                        composable(Routes.SWIPES) {
-                            SwipeSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.SWIPES) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                SwipeSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.GENERAL) {
-                            GeneralSettingsScreen(
-                                viewModel = settingsVm,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onOpenAccount = { navController.navigate(Routes.PROFILE) { launchSingleTop = true } },
-                            )
+                        composable(Routes.GENERAL) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                GeneralSettingsScreen(
+                                    viewModel = settingsVm,
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenAccount = { navController.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                                )
+                            }
                         }
-                        composable(Routes.AUDIO) {
-                            AudioSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.AUDIO) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                AudioSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.STORAGE) {
-                            StorageSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.STORAGE) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                StorageSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.INTERFACE) {
-                            InterfaceSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.INTERFACE) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                InterfaceSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.PLAYER) {
-                            PlayerSettingsScreen(
-                                settingsVm,
-                                contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onOpenPresets = { navController.navigate(Routes.PRESETS) { launchSingleTop = true } },
-                            )
+                        composable(Routes.PLAYER) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                PlayerSettingsScreen(
+                                    settingsVm,
+                                    contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenPresets = { navController.navigate(Routes.PRESETS) { launchSingleTop = true } },
+                                )
+                            }
                         }
-                        composable(Routes.ARTWORK) {
-                            ArtworkSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.ARTWORK) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                ArtworkSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.APP_ICON) {
-                            AppIconSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.APP_ICON) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                AppIconSettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.BACKGROUNDS) {
-                            BackgroundsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.BACKGROUNDS) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                BackgroundsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.PRESETS) {
-                            PresetsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.PRESETS) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                PresetsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.PROXY) {
-                            ProxySettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                        composable(Routes.PROXY) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                ProxySettingsScreen(settingsVm, contentPadding, onBack = { navController.popBackStack() })
+                            }
                         }
-                        composable(Routes.TRENDING) {
-                            TrendingScreen(
-                                viewModel = trendingVm,
-                                currentTrackId = playerState.current?.id,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPlay = play,
-                                onMore = openMenu,
-                            )
+                        composable(Routes.TRENDING) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                TrendingScreen(
+                                    viewModel = trendingVm,
+                                    currentTrackId = playerState.current?.id,
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlay = play,
+                                    onMore = openMenu,
+                                )
+                            }
                         }
-                        composable(Routes.WORKSHOP) {
-                            WorkshopScreen(
-                                viewModel = workshopVm,
-                                currentTheme = settings.theme,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPickBuiltIn = { theme ->
-                                    settingsVm.setTheme(theme)
-                                    if (theme != AppTheme.Workshop) settingsVm.clearCustomTheme()
-                                },
-                            )
+                        composable(Routes.WORKSHOP) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                WorkshopScreen(
+                                    viewModel = workshopVm,
+                                    currentTheme = settings.theme,
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPickBuiltIn = { theme ->
+                                        settingsVm.setTheme(theme)
+                                        if (theme != AppTheme.Workshop) settingsVm.clearCustomTheme()
+                                    },
+                                )
+                            }
                         }
-                        composable(Routes.ACCOUNT) {
+                        composable(Routes.ACCOUNT) { entry ->
                             val acct by accountVm.account.collectAsStateWithLifecycle()
-                            if (acct != null) {
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                if (acct != null) {
+                                    ProfileScreen(
+                                        viewModel = profileVm,
+                                        contentPadding = contentPadding,
+                                        onBack = { navController.popBackStack() },
+                                        onOpenFriends = { navController.navigate(Routes.FRIENDS) },
+                                        onOpenSettings = { navController.navigate(Routes.ACCOUNT_SETTINGS) { launchSingleTop = true } },
+                                        onToast = { snackbarScope.launch { snackbar.showSnackbar(it) } },
+                                        onPlayFav = { fav ->
+                                            val id = Regex("[?&]v=([a-zA-Z0-9_-]{11})")
+                                                .find(fav.id)?.groupValues?.get(1)
+                                                ?: Regex("""youtu\.be/([a-zA-Z0-9_-]{11})""")
+                                                    .find(fav.id)?.groupValues?.get(1)
+                                                    ?: fav.id
+                                            if (id.length == 11) {
+                                                player.playTrack(Track(id, fav.title, fav.artist, fav.cover, "", fav.duration))
+                                            }
+                                        },
+                                        onOpenLogin = { navController.navigate(Routes.ACCOUNT) },
+                                        onLogout = { accountVm.logout() },
+                                    )
+                                } else {
+                                    AccountScreen(
+                                        viewModel = accountVm,
+                                        contentPadding = contentPadding,
+                                        onBack = { navController.popBackStack() },
+                                    )
+                                }
+                            }
+                        }
+                        composable(Routes.PROFILE) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
                                 ProfileScreen(
                                     viewModel = profileVm,
                                     contentPadding = contentPadding,
                                     onBack = { navController.popBackStack() },
                                     onOpenFriends = { navController.navigate(Routes.FRIENDS) },
-                                    onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                                    onOpenSettings = { navController.navigate(Routes.ACCOUNT_SETTINGS) { launchSingleTop = true } },
                                     onToast = { snackbarScope.launch { snackbar.showSnackbar(it) } },
                                     onPlayFav = { fav ->
                                         val id = Regex("[?&]v=([a-zA-Z0-9_-]{11})")
@@ -909,67 +1022,62 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                                     onOpenLogin = { navController.navigate(Routes.ACCOUNT) },
                                     onLogout = { accountVm.logout() },
                                 )
-                            } else {
-                                AccountScreen(
-                                    viewModel = accountVm,
+                            }
+                        }
+                        composable(Routes.ACCOUNT_SETTINGS) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                AccountSettingsScreen(
+                                    viewModel = profileVm,
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onEditProfile = { navController.popBackStack() },
+                                    onOpenImport = { navController.navigate(Routes.IMPORT) { launchSingleTop = true } },
+                                    onOpenLogin = { navController.navigate(Routes.ACCOUNT) { launchSingleTop = true } },
+                                    onOpenAppSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                                    onAfterLogoutOrDelete = {
+                                        navController.popBackStack(Routes.TABS, inclusive = false)
+                                    },
+                                    onToast = { snackbarScope.launch { snackbar.showSnackbar(it) } },
+                                )
+                            }
+                        }
+                        composable(Routes.FRIENDS) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                FriendsScreen(
+                                    viewModel = friendsVm,
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenUser = { uid -> navController.navigate("user/$uid") },
+                                )
+                            }
+                        }
+                        composable(Routes.USER_PROFILE, arguments = listOf(navArgument("uid") { type = NavType.StringType })) { entry ->
+                            val uid = entry.arguments?.getString("uid").orEmpty()
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                UserScreen(
+                                    viewModel = friendsVm,
+                                    uid = uid,
+                                    contentPadding = contentPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onPlayFav = { fav ->
+                                        val id = Regex("[?&]v=([a-zA-Z0-9_-]{11})")
+                                            .find(fav.id)?.groupValues?.get(1)
+                                            ?: fav.id
+                                        if (id.length == 11) {
+                                            player.playTrack(Track(id, fav.title, fav.artist, fav.cover, "", fav.duration))
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        composable(Routes.IMPORT) { entry ->
+                            ScopedRouteHaze(backStack?.id == entry.id, bgHazeState) {
+                                ImportScreen(
+                                    viewModel = importVm,
                                     contentPadding = contentPadding,
                                     onBack = { navController.popBackStack() },
                                 )
                             }
-                        }
-                        composable(Routes.PROFILE) {
-                            ProfileScreen(
-                                viewModel = profileVm,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onOpenFriends = { navController.navigate(Routes.FRIENDS) },
-                                onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                                onToast = { snackbarScope.launch { snackbar.showSnackbar(it) } },
-                                onPlayFav = { fav ->
-                                    val id = Regex("[?&]v=([a-zA-Z0-9_-]{11})")
-                                        .find(fav.id)?.groupValues?.get(1)
-                                        ?: Regex("""youtu\.be/([a-zA-Z0-9_-]{11})""")
-                                            .find(fav.id)?.groupValues?.get(1)
-                                            ?: fav.id
-                                    if (id.length == 11) {
-                                        player.playTrack(Track(id, fav.title, fav.artist, fav.cover, "", fav.duration))
-                                    }
-                                },
-                                onOpenLogin = { navController.navigate(Routes.ACCOUNT) },
-                                onLogout = { accountVm.logout() },
-                            )
-                        }
-                        composable(Routes.FRIENDS) {
-                            FriendsScreen(
-                                viewModel = friendsVm,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onOpenUser = { uid -> navController.navigate("user/$uid") },
-                            )
-                        }
-                        composable(Routes.USER_PROFILE, arguments = listOf(navArgument("uid") { type = NavType.StringType })) { entry ->
-                            val uid = entry.arguments?.getString("uid").orEmpty()
-                            UserScreen(
-                                viewModel = friendsVm,
-                                uid = uid,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                                onPlayFav = { fav ->
-                                    val id = Regex("[?&]v=([a-zA-Z0-9_-]{11})")
-                                        .find(fav.id)?.groupValues?.get(1)
-                                        ?: fav.id
-                                    if (id.length == 11) {
-                                        player.playTrack(Track(id, fav.title, fav.artist, fav.cover, "", fav.duration))
-                                    }
-                                },
-                            )
-                        }
-                        composable(Routes.IMPORT) {
-                            ImportScreen(
-                                viewModel = importVm,
-                                contentPadding = contentPadding,
-                                onBack = { navController.popBackStack() },
-                            )
                         }
                     }
                 }
@@ -995,8 +1103,33 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                         enter = slideInVertically { it } + fadeIn(),
                         exit = slideOutVertically { it } + fadeOut(),
                     ) {
-                        MiniPlayer(
-                            state = playerState,
+                        val miniPlayerState by player.state.collectAsStateWithLifecycle()
+                        val pillCornerPx = with(density) { 34.dp.toPx() }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    val b = coords.boundsInWindow()
+                                    if (b.width > 1f && b.height > 1f) {
+                                        miniRectInRoot = MorphRect(
+                                            left = b.left - rootTopLeftInWindow.x,
+                                            top = b.top - rootTopLeftInWindow.y,
+                                            width = b.width,
+                                            height = b.height,
+                                            cornerRadius = (b.height / 2f).coerceAtMost(pillCornerPx),
+                                        )
+                                    }
+                                }
+                                .graphicsLayer {
+                                    val p = expandProgress.value.coerceIn(0f, 1f)
+                                    alpha = (1f - p * 4.5f).coerceIn(0f, 1f)
+                                    val s = 1f - 0.025f * p
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                        ) {
+                            MiniPlayer(
+                            state = miniPlayerState,
                             isFavorite = currentIsFavorite,
                             onClick = { playerExpanded = true },
                             onPlayPause = player::togglePlayPause,
@@ -1020,43 +1153,29 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                             },
                             hazeState = contentHazeState,
                             playerDesign = PlayerDesign.fromKey(cp.playerDesign),
-                            style = MiniStyle(
-                                pillShape = true,
-                                cornerRadiusDp = 999.dp,
-                                roundCover = true,
-                                ringProgress = true,
-                                barProgress = false,
-                                showLike = true,
-                                filledPlay = true,
-                                artworkTint = false,
-                            ),
-                        )
+                                style = MiniStyle(
+                                    pillShape = true,
+                                    cornerRadiusDp = 999.dp,
+                                    roundCover = true,
+                                    ringProgress = true,
+                                    barProgress = false,
+                                    showLike = true,
+                                    filledPlay = true,
+                                    artworkTint = false,
+                                ),
+                            )
+                        }
                     }
                 }
 
                 // Docked bottom navigation bar matching user screenshot (solid black, no island, top-rounded)
                 VotifyNavBar(
-                    selected = Tab.entries.firstOrNull { t -> currentDestination?.hierarchy?.any { it.route == t.route } == true } ?: Tab.Home,
-                    onSelect = { tab ->
-                        if (tab == Tab.Home) {
-                            navController.navigate(Tab.Home.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    inclusive = false
-                                    saveState = false
-                                }
-                                launchSingleTop = true
-                                restoreState = false
-                            }
-                        } else {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
+                    selected = when {
+                        currentDestination?.route == Routes.TABS -> activeTab
+                        currentDestination?.route?.startsWith("settings") == true -> Tab.Settings
+                        else -> activeTab
                     },
+                    onSelect = switchTab,
                     cp = cp,
                     hazeState = contentHazeState,
                 )
@@ -1065,43 +1184,80 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
     }
 }
 
-        val density = LocalDensity.current
-        val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }.coerceAtLeast(800f)
-        val playerOffsetY = remember(screenHeightPx) { Animatable(screenHeightPx) }
-        val isPlayerActive = playerExpanded && playerState.current != null
+        val effectiveRootW = rootSizePx.width.coerceAtLeast(screenWidthPx)
+        val effectiveRootH = rootSizePx.height.coerceAtLeast(screenHeightPx)
+        val fallbackBottomOffset = with(density) { (navHeightDp + islandExtra + navBarInset + 6.dp + 68.dp).toPx() }
+        val fallbackH = with(density) { 68.dp.toPx() }
+        val fallbackPadH = with(density) { 14.dp.toPx() }
+        val fallbackCorner = with(density) { 34.dp.toPx() }
+        val startRect = miniRectInRoot ?: MorphRect(
+            left = fallbackPadH,
+            top = (effectiveRootH - fallbackBottomOffset).coerceAtLeast(0f),
+            width = (effectiveRootW - fallbackPadH * 2f).coerceAtLeast(100f),
+            height = fallbackH,
+            cornerRadius = fallbackCorner,
+        )
+        val currentStartRect by rememberUpdatedState(startRect)
 
-        LaunchedEffect(isPlayerActive, screenHeightPx) {
+        LaunchedEffect(isPlayerActive) {
             if (isPlayerActive) {
-                playerOffsetY.animateTo(
-                    targetValue = 0f,
+                expandProgress.animateTo(
+                    targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = 0.88f,
-                        stiffness = 380f,
+                        dampingRatio = 0.86f,
+                        stiffness = 360f,
+                        visibilityThreshold = 0.002f,
                     ),
                 )
             } else {
-                playerOffsetY.animateTo(
-                    targetValue = screenHeightPx,
-                    animationSpec = tween(
-                        durationMillis = 220,
-                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                expandProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.92f,
+                        stiffness = 430f,
+                        visibilityThreshold = 0.002f,
                     ),
                 )
             }
         }
 
-        if (playerState.current != null) {
-            val cp = parseCustomPrefs(settings.customPrefs)
+        if (playerState.current != null && (isPlayerActive || expandProgress.value > 0.005f)) {
+            val fullPlayerState by player.state.collectAsStateWithLifecycle()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = (expandProgress.value * 0.48f).coerceIn(0f, 0.48f) }
+                    .background(Color.Black),
+            )
+            val morphClipShape = remember {
+                object : Shape {
+                    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                        val endRect = MorphRect(0f, 0f, size.width, size.height, 0f)
+                        val cur = lerpMorphRect(currentStartRect, endRect, expandProgress.value)
+                        val r = cur.cornerRadius.coerceAtLeast(0f)
+                        return Outline.Rounded(
+                            RoundRect(
+                                left = cur.left,
+                                top = cur.top,
+                                right = cur.left + cur.width,
+                                bottom = cur.top + cur.height,
+                                cornerRadius = CornerRadius(r, r),
+                            ),
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = playerOffsetY.value
-                        alpha = if (playerOffsetY.value >= screenHeightPx - 2f) 0f else 1f
+                        shape = morphClipShape
+                        clip = expandProgress.value < 0.998f
+                        alpha = (expandProgress.value * 6f).coerceIn(0f, 1f)
                     }
             ) {
                 PlayerScreen(
-                state = playerState,
+                state = fullPlayerState,
                 artworkStyle = settings.artworkStyle,
                 background = settings.playerBackground,
                 // Плеер вызывается вне провайдера настроек, поэтому стекло передаём явно —
@@ -1197,17 +1353,25 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                 },
                 onDragY = { dy ->
                     snackbarScope.launch {
-                        playerOffsetY.snapTo(dy.coerceIn(0f, screenHeightPx))
+                        val dragRange = (effectiveRootH * 0.58f).coerceAtLeast(360f)
+                        val target = (1f - dy / dragRange).coerceIn(0.22f, 1f)
+                        expandProgress.snapTo(target)
                     }
                 },
                 onDragCancel = {
                     snackbarScope.launch {
-                        playerOffsetY.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 440f),
+                        expandProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.86f,
+                                stiffness = 420f,
+                                visibilityThreshold = 0.002f,
+                            ),
                         )
                     }
                 },
+                morphProgress = expandProgress.value,
+                miniRectPx = startRect,
             )
         }
     }
@@ -1379,11 +1543,10 @@ private fun VotifyNavBar(
     val effectiveDim = if (isDark) dimFraction else dimFraction.coerceAtLeast(0.90f)
     val blurDp = cp.dockBlur.coerceIn(0, 24)
     val isFullDim = effectiveDim >= 0.99f
-    val useBlur = !isFullDim && blurDp > 0
+    val useBlur = cp.glassEnabled && !isFullDim && blurDp > 0
     val navShape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = cornerDp, topEnd = cornerDp)
-    val palette = LocalVotifyPalette.current
     val tintBase = if (isDark) {
-        if (palette.surfaceBase == Color.Black) Color(0xFF000000) else Color(0xFF08090C)
+        Color(0xFF1A1A1A)
     } else {
         Color(0xFFF9F9FB)
     }
@@ -1404,7 +1567,7 @@ private fun VotifyNavBar(
                             ),
                         )
                         .background(
-                            color = tintBase.copy(alpha = (effectiveDim * effectiveDim).coerceIn(0f, 1f)),
+                            color = tintBase.copy(alpha = (effectiveDim * 0.72f).coerceIn(0f, 1f)),
                             shape = navShape,
                         )
                 } else {
@@ -1514,12 +1677,23 @@ private fun AmbientCoverBackground(
                     alpha = 0.35f
                     scaleX = 2.2f
                     scaleY = 2.2f
-                }
-                .blur(26.dp),
+                },
         )
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.40f)),
         )
+    }
+}
+
+/** Only the active top destination / tab may register HazeAreas into bgHazeState. */
+@Composable
+private fun ScopedRouteHaze(
+    isCurrent: Boolean,
+    bgHazeState: HazeState,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalHazeState provides if (isCurrent) bgHazeState else null) {
+        content()
     }
 }
 

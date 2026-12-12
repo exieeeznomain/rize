@@ -146,9 +146,16 @@ class AccountViewModel(
         return client.checkEmailRegistered(email)
     }
 
+    suspend fun checkUsernameAvailability(username: String): app.votify.mobile.data.UsernameAvailability {
+        val client = firebase ?: FirebaseRest.effectiveConfig("")?.let { FirebaseRest(it) }
+            ?: return app.votify.mobile.data.UsernameAvailability.UNKNOWN
+        return client.checkUsernameAvailability(username)
+    }
+
     suspend fun isUsernameAvailable(username: String): Boolean {
-        val client = firebase ?: FirebaseRest.effectiveConfig("")?.let { FirebaseRest(it) } ?: return true
-        return client.isUsernameAvailable(username)
+        val status = checkUsernameAvailability(username)
+        return status != app.votify.mobile.data.UsernameAvailability.TAKEN &&
+            status != app.votify.mobile.data.UsernameAvailability.INVALID
     }
 
     fun setMode(mode: AccountMode) {

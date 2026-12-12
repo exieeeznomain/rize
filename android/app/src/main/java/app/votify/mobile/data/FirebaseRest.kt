@@ -71,6 +71,19 @@ data class WorkshopThemeUiSpec(
 
 class FirebaseRestException(val code: String, message: String) : Exception(message)
 
+data class AuthLookupInfo(
+    val lastLoginAtMs: Long,
+    val providers: Set<String>,
+)
+
+enum class UsernameAvailability {
+    AVAILABLE,
+    TAKEN,
+    OWN,
+    INVALID,
+    UNKNOWN,
+}
+
 /**
  * Firebase accounts + community theme Workshop over plain REST — the same Firebase project the
  * PC version used, but no Firebase SDK / google-services.json needed, so it works fully
@@ -118,7 +131,74 @@ class FirebaseRest(private val config: FirebaseConfig) {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    @Volatile
+    private var cachedCheckToken: String? = null
+    @Volatile
+    private var cachedCheckTokenAt: Long = 0L
+
     val isConfigured: Boolean get() = config.apiKey.isNotBlank() && config.projectId.isNotBlank()
+
+    private suspend fun ensureCheckIdToken(explicitToken: String?): String? {
+        if (!explicitToken.isNullOrBlank()) return explicitToken
+        val now = System.currentTimeMillis()
+        cachedCheckToken?.let { tok ->
+            if (now - cachedCheckTokenAt < 45 * 60 * 1000L) return tok
+        }
+        val body = runCatching {
+            postJson(
+                "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${config.apiKey}",
+                buildJsonObject { put("returnSecureToken", true) },
+            )
+        }.getOrNull() ?: return null
+        val tok = body["idToken"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return null
+        cachedCheckToken = tok
+        cachedCheckTokenAt = now
+        return tok
+    }
+
+    private fun queryHandleConflict(
+        collection: String,
+        handleLower: String,
+        idToken: String,
+        excludeUid: String?,
+    ): Pair<Int, Boolean> {
+        val url = "https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents:runQuery?key=${config.apiKey}"
+        val body = buildJsonObject {
+            put("structuredQuery", buildJsonObject {
+                put("from", buildJsonArray {
+                    add(buildJsonObject { put("collectionId", collection) })
+                })
+                put("where", buildJsonObject {
+                    put("fieldFilter", buildJsonObject {
+                        put("field", buildJsonObject { put("fieldPath", "handle") })
+                        put("op", "EQUAL")
+                        put("value", buildJsonObject { put("stringValue", handleLower) })
+                    })
+                })
+                put("limit", 5)
+            })
+        }
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $idToken")
+            .post(body.toString().toRequestBody(JSON))
+            .build()
+        return runCatching {
+            http.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@use resp.code to false
+                }
+                val rows = json.parseToJsonElement(text).jsonArray
+                val takenByOther = rows.any { row ->
+                    val doc = row.jsonObject["document"]?.jsonObject ?: return@any false
+                    val docUid = doc["name"]?.jsonPrimitive?.content?.substringAfterLast('/').orEmpty()
+                    docUid.isNotBlank() && docUid != excludeUid
+                }
+                resp.code to takenByOther
+            }
+        }.getOrDefault(0 to false)
+    }
 
     // ------------------------------------------------------------ auth
 
@@ -126,8 +206,8 @@ class FirebaseRest(private val config: FirebaseConfig) {
         withContext(Dispatchers.IO) {
             val handleLower = username.trim().lowercase().removePrefix("@")
             if (handleLower.isNotBlank()) {
-                val taken = !isUsernameAvailable(handleLower)
-                if (taken) {
+                val availability = checkUsernameAvailability(handleLower)
+                if (availability == UsernameAvailability.TAKEN) {
                     throw FirebaseRestException("ALREADY_EXISTS", "Юзернейм @$handleLower уже занят")
                 }
             }
@@ -146,6 +226,9 @@ class FirebaseRest(private val config: FirebaseConfig) {
                 refreshToken = body["refreshToken"]?.jsonPrimitive?.content ?: "",
                 uid = body["localId"]?.jsonPrimitive?.content ?: "",
             )
+            if (username.isNotBlank()) {
+                runCatching { updateAuthProfile(account.idToken, username.trim()) }
+            }
             if (handleLower.isNotBlank()) {
                 runCatching {
                     reserveUsername(account.idToken, account.uid, handleLower)
@@ -154,6 +237,22 @@ class FirebaseRest(private val config: FirebaseConfig) {
             }
             account
         }
+
+    /** Обновить displayName у записи Firebase Auth (чтобы при следующем входе возвращался ник, а не пустая строка). */
+    suspend fun updateAuthProfile(idToken: String, displayName: String): Unit = withContext(Dispatchers.IO) {
+        val clean = displayName.trim().take(40)
+        if (idToken.isBlank() || clean.isBlank()) return@withContext
+        runCatching {
+            postJson(
+                "https://identitytoolkit.googleapis.com/v1/accounts:update?key=${config.apiKey}",
+                buildJsonObject {
+                    put("idToken", idToken)
+                    put("displayName", clean)
+                    put("returnSecureToken", false)
+                },
+            )
+        }
+    }
 
     /** Проверяет, зарегистрирован ли уже email в Firebase Auth. */
     suspend fun checkEmailRegistered(email: String): Boolean = withContext(Dispatchers.IO) {
@@ -174,26 +273,108 @@ class FirebaseRest(private val config: FirebaseConfig) {
         }.getOrDefault(false)
     }
 
-    /** Проверяет, свободен ли юзернейм в базе (коллекция usernames). */
-    suspend fun isUsernameAvailable(username: String): Boolean = withContext(Dispatchers.IO) {
-        val handleLower = username.trim().lowercase().removePrefix("@")
-        if (handleLower.length < 3) return@withContext false
-        runCatching {
-            val docUrl = "https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/usernames/$handleLower?key=${config.apiKey}"
-            val checkReq = Request.Builder().url(docUrl).get().build()
+    /**
+     * Проверяет, свободен ли юзернейм в базе (коллекции usernames, profiles и users).
+     * Никогда не считает HTTP 403/401 «свободным» — без прав возвращает [UsernameAvailability.UNKNOWN].
+     */
+    suspend fun checkUsernameAvailability(
+        username: String,
+        idToken: String? = null,
+        excludeUid: String? = null,
+    ): UsernameAvailability = withContext(Dispatchers.IO) {
+        val handleLower = normalizeHandle(username)
+        if (!isValidHandle(handleLower)) return@withContext UsernameAvailability.INVALID
+
+        val token = ensureCheckIdToken(idToken) ?: return@withContext UsernameAvailability.UNKNOWN
+        val docUrl = "https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/usernames/$handleLower?key=${config.apiKey}"
+        val checkReq = Request.Builder()
+            .url(docUrl)
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+
+        val result = runCatching {
             http.newCall(checkReq).execute().use { resp ->
-                // Если статус успешный (200 OK) — документ существует, значит занят.
-                // Если 404 (или !resp.isSuccessful) — документ не найден, значит свободен.
-                !resp.isSuccessful
+                val bodyText = resp.body?.string().orEmpty()
+                when (resp.code) {
+                    200 -> {
+                        val fields = runCatching {
+                            json.parseToJsonElement(bodyText).jsonObject["fields"]?.jsonObject
+                        }.getOrNull()
+                        val ownerUid = fStr(fields, "uid")
+                        classifyUsernameGetResult(
+                            httpCode = 200,
+                            ownerUid = ownerUid,
+                            excludeUid = excludeUid,
+                            conflictInCollections = false,
+                            queryHttpCode = 200,
+                        )
+                    }
+                    404 -> {
+                        val (profCode, profTaken) = queryHandleConflict("profiles", handleLower, token, excludeUid)
+                        val (userCode, userTaken) = if (!profTaken) {
+                            queryHandleConflict("users", handleLower, token, excludeUid)
+                        } else {
+                            200 to false
+                        }
+                        val queryCode = if (profCode == 401 || profCode == 403) profCode else userCode
+                        classifyUsernameGetResult(
+                            httpCode = 404,
+                            ownerUid = null,
+                            excludeUid = excludeUid,
+                            conflictInCollections = profTaken || userTaken,
+                            queryHttpCode = queryCode,
+                        )
+                    }
+                    401, 403 -> {
+                        if (idToken.isNullOrBlank()) {
+                            cachedCheckToken = null
+                        }
+                        UsernameAvailability.UNKNOWN
+                    }
+                    else -> UsernameAvailability.UNKNOWN
+                }
             }
-        }.getOrDefault(true)
+        }.getOrDefault(UsernameAvailability.UNKNOWN)
+        result
+    }
+
+    /** Проверяет, свободен ли юзернейм в базе (коллекция usernames + profiles/users). */
+    suspend fun isUsernameAvailable(
+        username: String,
+        idToken: String? = null,
+        excludeUid: String? = null,
+    ): Boolean {
+        val status = checkUsernameAvailability(username, idToken, excludeUid)
+        return status == UsernameAvailability.AVAILABLE || status == UsernameAvailability.OWN
     }
 
     /** Reserve handleLower in usernames collection. Fails with ALREADY_EXISTS if taken. */
     suspend fun reserveUsername(idToken: String, uid: String, handle: String): String = withContext(Dispatchers.IO) {
-        val handleLower = handle.trim().lowercase().removePrefix("@")
+        val handleLower = normalizeHandle(handle)
         if (handleLower.isBlank()) return@withContext ""
-        val docUrl = "https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/usernames/$handleLower"
+        if (!isValidHandle(handleLower)) {
+            throw FirebaseRestException("INVALID_HANDLE", "Юзернейм: 3–20 символов (латинские буквы, цифры, _)")
+        }
+
+        val existing = httpGetJsonWithStatus(docUrl("usernames/$handleLower"), idToken)
+        if (existing.first == 200) {
+            val fields = existing.second?.get("fields")?.jsonObject
+            val ownerUid = fStr(fields, "uid")
+            if (ownerUid == uid) return@withContext handleLower
+            if (ownerUid.isNotBlank()) {
+                throw FirebaseRestException("ALREADY_EXISTS", "Юзернейм @$handleLower уже занят")
+            }
+        }
+        val (_, profTaken) = queryHandleConflict("profiles", handleLower, idToken, uid)
+        if (profTaken) {
+            throw FirebaseRestException("ALREADY_EXISTS", "Юзернейм @$handleLower уже занят")
+        }
+        val (_, userTaken) = queryHandleConflict("users", handleLower, idToken, uid)
+        if (userTaken) {
+            throw FirebaseRestException("ALREADY_EXISTS", "Юзернейм @$handleLower уже занят")
+        }
+
         val fields = buildJsonObject {
             put("uid", buildJsonObject { put("stringValue", uid) })
         }
@@ -234,12 +415,21 @@ class FirebaseRest(private val config: FirebaseConfig) {
                 put("returnSecureToken", true)
             },
         )
+        val resolvedEmail = body["email"]?.jsonPrimitive?.content ?: email
+        val idToken = body["idToken"]?.jsonPrimitive?.content ?: error("no idToken")
+        val refreshToken = body["refreshToken"]?.jsonPrimitive?.content ?: ""
+        val uid = body["localId"]?.jsonPrimitive?.content ?: ""
+        val authDisplayName = body["displayName"]?.jsonPrimitive?.content.orEmpty().trim()
+        val prof = runCatching { getProfile(idToken, uid) }.getOrNull()
+        val resolvedUsername = prof?.name?.takeIf { it.isNotBlank() && it != "Пользователь" }
+            ?: prof?.handle?.ifBlank { null }
+            ?: authDisplayName.ifBlank { resolvedEmail.substringBefore('@') }
         FirebaseAccount(
-            email = body["email"]?.jsonPrimitive?.content ?: email,
-            username = body["displayName"]?.jsonPrimitive?.content ?: email.substringBefore('@'),
-            idToken = body["idToken"]?.jsonPrimitive?.content ?: error("no idToken"),
-            refreshToken = body["refreshToken"]?.jsonPrimitive?.content ?: "",
-            uid = body["localId"]?.jsonPrimitive?.content ?: "",
+            email = resolvedEmail,
+            username = resolvedUsername,
+            idToken = idToken,
+            refreshToken = refreshToken,
+            uid = uid,
         )
     }
 
@@ -262,6 +452,77 @@ class FirebaseRest(private val config: FirebaseConfig) {
             uid = body["localId"]?.jsonPrimitive?.content ?: "",
         )
     }
+
+    /** Проверяет дату последнего входа и провайдеров токена через accounts:lookup. */
+    suspend fun lookupAuthInfo(idToken: String): AuthLookupInfo? = withContext(Dispatchers.IO) {
+        if (idToken.isBlank()) return@withContext null
+        runCatching {
+            val body = postJson(
+                "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${config.apiKey}",
+                buildJsonObject { put("idToken", idToken) },
+            )
+            parseAuthLookupInfo(body)
+        }.getOrNull()
+    }
+
+    /**
+     * Полное удаление аккаунта (Firestore + Firebase Auth).
+     * Если последний вход был > 4 минут назад, заранее бросает CREDENTIAL_TOO_OLD_LOGIN_AGAIN,
+     * чтобы не удалить данные Firestore до подтверждения повторного входа.
+     */
+    suspend fun deleteAccount(idToken: String, uid: String, handle: String = ""): Unit =
+        withContext(Dispatchers.IO) {
+            val lookup = lookupAuthInfo(idToken)
+            if (lookup != null && lookup.lastLoginAtMs > 0L && requiresRecentReauth(lookup.lastLoginAtMs)) {
+                throw FirebaseRestException(
+                    "CREDENTIAL_TOO_OLD_LOGIN_AGAIN",
+                    "Для удаления аккаунта подтвердите вход заново",
+                )
+            }
+
+            // 1. Clean up Firestore data owned by uid while idToken is still active
+            val handleLower = normalizeHandle(handle)
+            if (handleLower.isNotBlank()) {
+                val hDoc = httpGetJsonOrNull(docUrl("usernames/$handleLower"), idToken)?.jsonObject?.get("fields")?.jsonObject
+                if (fStr(hDoc, "uid") == uid) {
+                    runCatching { httpDelete(idToken, "usernames/$handleLower") }
+                }
+            }
+            val profDoc = httpGetJsonOrNull(docUrl("profiles/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
+            val profHandle = normalizeHandle(fStr(profDoc, "handle"))
+            if (profHandle.isNotBlank() && profHandle != handleLower) {
+                val hDoc = httpGetJsonOrNull(docUrl("usernames/$profHandle"), idToken)?.jsonObject?.get("fields")?.jsonObject
+                if (fStr(hDoc, "uid") == uid) {
+                    runCatching { httpDelete(idToken, "usernames/$profHandle") }
+                }
+            }
+            listDocs(idToken, "users/$uid/friends", 200).forEach { (friendUid, _) ->
+                runCatching { httpDelete(idToken, "users/$uid/friends/$friendUid") }
+                val shipId = listOf(uid, friendUid).sorted().joinToString("_")
+                runCatching { httpDelete(idToken, "friendships/$shipId") }
+            }
+            runCatching { httpDelete(idToken, "users/$uid/sync/library") }
+            runCatching { httpDelete(idToken, "profiles/$uid") }
+            runCatching { httpDelete(idToken, "users/$uid") }
+
+            // 2. Delete Firebase Auth account
+            val request = Request.Builder()
+                .url("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=${config.apiKey}")
+                .post(buildJsonObject { put("idToken", idToken) }.toString().toRequestBody(JSON))
+                .build()
+            http.newCall(request).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    if (text.contains("CREDENTIAL_TOO_OLD_LOGIN_AGAIN") || text.contains("TOKEN_EXPIRED")) {
+                        throw FirebaseRestException(
+                            "CREDENTIAL_TOO_OLD_LOGIN_AGAIN",
+                            "Для удаления аккаунта подтвердите вход заново",
+                        )
+                    }
+                    throw FirebaseRestException("HTTP ${resp.code}", firebaseError(text, resp.code))
+                }
+            }
+        }
 
     /** Firebase emails a reset link — there is no inline code like the local server had. */
     suspend fun sendPasswordReset(email: String) = withContext(Dispatchers.IO) {
@@ -513,16 +774,20 @@ class FirebaseRest(private val config: FirebaseConfig) {
     private fun docUrl(path: String) =
         "https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/$path?key=${config.apiKey}"
 
-    private fun httpGetJsonOrNull(url: String, idToken: String? = null): JsonObject? = runCatching {
+    private fun httpGetJsonWithStatus(url: String, idToken: String? = null): Pair<Int, JsonObject?> = runCatching {
         val req = Request.Builder().url(url)
         if (!idToken.isNullOrBlank()) {
             req.header("Authorization", "Bearer $idToken")
         }
         http.newCall(req.build()).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) null else json.parseToJsonElement(text).jsonObject
+            val body = if (resp.isSuccessful) runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() else null
+            resp.code to body
         }
-    }.getOrNull()
+    }.getOrDefault(0 to null)
+
+    private fun httpGetJsonOrNull(url: String, idToken: String? = null): JsonObject? =
+        httpGetJsonWithStatus(url, idToken).second
 
     private fun httpDelete(idToken: String, path: String) {
         val request = Request.Builder().url(docUrl(path))
@@ -565,6 +830,9 @@ class FirebaseRest(private val config: FirebaseConfig) {
 
     private fun fInt(fields: JsonObject?, key: String): Int =
         fields?.get(key)?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+
+    private fun fLong(fields: JsonObject?, key: String): Long =
+        fields?.get(key)?.jsonObject?.get("integerValue")?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
 
     private fun fBool(fields: JsonObject?, key: String): Boolean? =
         fields?.get(key)?.jsonObject?.get("booleanValue")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
@@ -680,25 +948,35 @@ class FirebaseRest(private val config: FirebaseConfig) {
         )
     }
 
-    /** Публичный профиль пользователя (для своей страницы и для друзей). */
+    /** Публичный профиль пользователя (для своей страницы и для друзей).
+     *  Бросает [FirebaseRestException] при сетевой ошибке / 401 / 403 / 5xx, чтобы UI не затирал кэш на сбое. */
     suspend fun getProfile(idToken: String, uid: String): ProfileInfo? = withContext(Dispatchers.IO) {
-        runCatching {
-            val userDoc = httpGetJsonOrNull(docUrl("users/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
-            val profDoc = httpGetJsonOrNull(docUrl("profiles/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
-            if (userDoc == null && profDoc == null) return@withContext null
-            val merged = buildJsonObject {
-                userDoc?.let { u -> u.keys.forEach { k -> put(k, u.getValue(k)) } }
-                profDoc?.let { pr -> pr.keys.forEach { k -> put(k, pr.getValue(k)) } }
+        val (userCode, userRaw) = httpGetJsonWithStatus(docUrl("users/$uid"), idToken)
+        val (profCode, profRaw) = httpGetJsonWithStatus(docUrl("profiles/$uid"), idToken)
+        val userDoc = userRaw?.get("fields")?.jsonObject
+        val profDoc = profRaw?.get("fields")?.jsonObject
+        if (userDoc == null && profDoc == null) {
+            val badCode = when {
+                profCode == 401 || userCode == 401 -> 401
+                profCode == 403 || userCode == 403 -> 403
+                profCode == 0 || userCode == 0 -> 0
+                profCode >= 500 -> profCode
+                userCode >= 500 -> userCode
+                else -> 0
             }
-            var info = profileFromFields(uid, profDoc, userDoc)
-            if (info.playlists.isEmpty() && profDoc?.containsKey("playlists") != true) {
-                val webLib = httpGetJsonOrNull(docUrl("users/$uid/sync/library"), idToken)
-                    ?.jsonObject?.get("fields")?.jsonObject
-                val pl = playlistsFromWebLibrary(webLib)
-                if (pl.isNotEmpty()) info = info.copy(playlists = pl)
+            if (badCode != 0 || profCode == 0 || userCode == 0) {
+                throw FirebaseRestException("HTTP $badCode", "Не удалось загрузить профиль (HTTP $badCode)")
             }
-            info
-        }.getOrNull()
+            return@withContext null
+        }
+        var info = profileFromFields(uid, profDoc, userDoc)
+        if (info.playlists.isEmpty() && profDoc?.containsKey("playlists") != true) {
+            val webLib = httpGetJsonOrNull(docUrl("users/$uid/sync/library"), idToken)
+                ?.jsonObject?.get("fields")?.jsonObject
+            val pl = playlistsFromWebLibrary(webLib)
+            if (pl.isNotEmpty()) info = info.copy(playlists = pl)
+        }
+        info
     }
 
     /** Полная синхронизация: читает как Android-формат (users/$uid.sync), так и ПК-формат (users/$uid/sync/library). */
@@ -766,7 +1044,7 @@ class FirebaseRest(private val config: FirebaseConfig) {
                 val artist = fStr(tf, "artist").ifBlank { fStr(tf, "a") }
                 val cover = fStr(tf, "cover").ifBlank { fStr(tf, "c") }
                 val duration = fInt(tf, "duration").let { if (it > 0) it else fInt(tf, "d") }
-                val playedAt = fInt(tf, "playedAt").let { if (it > 0) it.toLong() else System.currentTimeMillis() }
+                val playedAt = fLong(tf, "playedAt").let { if (it > 0L) it else System.currentTimeMillis() }
                 if (id.isBlank() && title.isBlank()) null else SyncHistoryItem(playedAt, SyncTrack(id, title, artist, cover, duration))
             } ?: emptyList()
 
@@ -841,16 +1119,17 @@ class FirebaseRest(private val config: FirebaseConfig) {
         statsPublic: Boolean? = null,
         publicStats: ListeningStats? = null,
     ): Unit = withContext(Dispatchers.IO) {
-        val handleLower = handle.trim().lowercase().removePrefix("@")
+        val handleLower = normalizeHandle(handle)
         val existingDoc = httpGetJsonOrNull(docUrl("profiles/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
             ?: httpGetJsonOrNull(docUrl("users/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
-        val oldHandle = fStr(existingDoc, "handle")
-        if (handleLower.isNotBlank() && handleLower != oldHandle) {
-            if (oldHandle.isNotBlank()) {
+        val oldHandle = normalizeHandle(fStr(existingDoc, "handle"))
+        if (handleLower.isNotBlank() && isValidHandle(handleLower)) {
+            // Reserve the new handle BEFORE releasing the old one; propagate ALREADY_EXISTS.
+            reserveUsername(idToken, uid, handleLower)
+            if (oldHandle.isNotBlank() && handleLower != oldHandle) {
                 val oldDoc = httpGetJsonOrNull(docUrl("usernames/$oldHandle"), idToken)?.jsonObject?.get("fields")?.jsonObject
                 if (fStr(oldDoc, "uid") == uid) runCatching { httpDelete(idToken, "usernames/$oldHandle") }
             }
-            if (handleLower.length in 3..20) runCatching { reserveUsername(idToken, uid, handleLower) }
         }
 
         val effDisplayName = displayName.trim().take(40).ifBlank {
@@ -1252,6 +1531,49 @@ class FirebaseRest(private val config: FirebaseConfig) {
     companion object {
 
         private val JSON = "application/json; charset=utf-8".toMediaType()
+        private val HANDLE_REGEX = Regex("[a-z0-9_]{3,20}")
+
+        fun normalizeHandle(raw: String): String = raw.trim().lowercase().removePrefix("@")
+
+        fun isValidHandle(normalized: String): Boolean = HANDLE_REGEX.matches(normalized)
+
+        internal const val REAUTH_WINDOW_MS = 4 * 60 * 1000L
+
+        internal fun requiresRecentReauth(
+            lastLoginAtMs: Long,
+            nowMs: Long = System.currentTimeMillis(),
+        ): Boolean = lastLoginAtMs > 0L && (nowMs - lastLoginAtMs) > REAUTH_WINDOW_MS
+
+        internal fun parseAuthLookupInfo(body: JsonObject): AuthLookupInfo? {
+            val user = body["users"]?.jsonArray?.firstOrNull()?.jsonObject ?: return null
+            val lastLogin = user["lastLoginAt"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+            val providers = user["providerUserInfo"]?.jsonArray
+                ?.mapNotNull { it.jsonObject["providerId"]?.jsonPrimitive?.content?.takeIf { p -> p.isNotBlank() } }
+                ?.toSet()
+                .orEmpty()
+            return AuthLookupInfo(lastLoginAtMs = lastLogin, providers = providers)
+        }
+
+        internal fun classifyUsernameGetResult(
+            httpCode: Int,
+            ownerUid: String?,
+            excludeUid: String?,
+            conflictInCollections: Boolean,
+            queryHttpCode: Int,
+        ): UsernameAvailability = when (httpCode) {
+            200 -> {
+                if (!excludeUid.isNullOrBlank() && ownerUid == excludeUid) UsernameAvailability.OWN
+                else UsernameAvailability.TAKEN
+            }
+            404 -> {
+                when {
+                    conflictInCollections -> UsernameAvailability.TAKEN
+                    queryHttpCode == 401 || queryHttpCode == 403 -> UsernameAvailability.UNKNOWN
+                    else -> UsernameAvailability.AVAILABLE
+                }
+            }
+            else -> UsernameAvailability.UNKNOWN
+        }
 
         /** Parses a Firebase Web Config JSON (either the raw file or {"config": {...}} wrapper). */
         /**
