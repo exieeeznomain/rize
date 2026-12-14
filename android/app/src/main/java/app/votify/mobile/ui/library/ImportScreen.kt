@@ -1062,7 +1062,7 @@ private fun ServicesCollage(
                 animationSpec = tween(260),
                 label = "collageScale_${item.service?.name}",
             )
-            val alpha by animateFloatAsState(
+            val alphaAnimated by animateFloatAsState(
                 targetValue = if (activeService == null || isHighlighted) 1f else 0.4f,
                 animationSpec = tween(260),
                 label = "collageAlpha_${item.service?.name}",
@@ -1077,7 +1077,7 @@ private fun ServicesCollage(
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
-                        alpha = alpha
+                        alpha = alphaAnimated
                         rotationZ = item.rotation
                     },
             ) {
