@@ -129,11 +129,16 @@ class MusicRepository(
      * «Нет ссылки?» — imported text lists (TXT/CSV/JSON export or a pasted
      * «Исполнитель — Название» list): resolve every entry to a playable track.
      */
-    suspend fun importTrackList(batches: List<TrackListParser.Batch>): List<TrackListParser.Batch> =
+    suspend fun importTrackList(
+        batches: List<TrackListParser.Batch<TrackListParser.Candidate>>,
+    ): List<TrackListParser.Batch<Track>> =
         if (isServerMode) {
             io {
                 batches.map { batch ->
-                    batch.copy(tracks = batch.tracks.mapNotNull { cand -> resolveQueryCandidate(cand) })
+                    TrackListParser.Batch(
+                        batch.name,
+                        batch.tracks.mapNotNull { cand -> resolveQueryCandidate(cand) },
+                    )
                 }
             }
         } else {
@@ -272,5 +277,5 @@ class MusicRepository(
         coverUrl: String = "",
     ): Boolean = EmbeddedMusicSource.exportTrackToTreeUri(context, treeUri, trackId, title, artist, format, coverUrl)
 
-    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 }

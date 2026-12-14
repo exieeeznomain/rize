@@ -1710,7 +1710,9 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
      * like the URL importers. Unmatched entries are kept with a placeholder id so the
      * user can still see (and later fix) them — same "never drop" behavior as Spotify.
      */
-    suspend fun importTrackList(batches: List<TrackListParser.Batch>): List<TrackListParser.Batch> =
+    suspend fun importTrackList(
+        batches: List<TrackListParser.Batch<TrackListParser.Candidate>>,
+    ): List<TrackListParser.Batch<Track>> =
         withContext(Dispatchers.IO) {
             ensureInit()
             batches.map { batch ->

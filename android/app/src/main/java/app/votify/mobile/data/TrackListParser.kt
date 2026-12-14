@@ -1,5 +1,8 @@
 package app.votify.mobile.data
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+
 /**
  * Pure parser for "no link" imports: a pasted list (`Исполнитель — Название`, one per
  * line) or exported files (TXT / CSV / JSON, including Apple Music "Export Library" text
@@ -16,9 +19,9 @@ object TrackListParser {
     )
 
     /** A named group of tracks — one future playlist. */
-    data class Batch(val name: String, val tracks: List<Candidate>)
+    data class Batch<T>(val name: String, val tracks: List<T>)
 
-    data class ParsedExport(val likes: List<Candidate>, val playlists: List<Batch>)
+    data class ParsedExport(val likes: List<Candidate>, val playlists: List<Batch<Candidate>>)
 
     private const val MAX_TRACKS_PER_BATCH = 1000
 

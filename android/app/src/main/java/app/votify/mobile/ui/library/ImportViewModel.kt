@@ -102,12 +102,12 @@ class ImportViewModel(
         _state.update { it.copy(loading = true, error = null, url = "", batches = emptyList(), name = "") }
         viewModelScope.launch {
             runCatching { music.importTrackList(listOf(TrackListParser.Batch("Импорт из списка", candidates))) }
-                .onSuccess { batches ->
+                .onSuccess { resolved ->
                     _state.update { st ->
                         st.copy(
                             loading = false,
-                            batches = batches,
-                            name = batches.firstOrNull()?.name ?: defaultName(),
+                            batches = resolved.map { ImportBatch(it.name, it.tracks) },
+                            name = resolved.firstOrNull()?.name ?: defaultName(),
                         )
                     }
                 }
@@ -126,7 +126,7 @@ class ImportViewModel(
             runCatching {
                 withContext(Dispatchers.IO) {
                     val likes = mutableListOf<TrackListParser.Candidate>()
-                    val playlists = mutableListOf<TrackListParser.Batch>()
+                    val playlists = mutableListOf<TrackListParser.Batch<TrackListParser.Candidate>>()
                     var plainCandidates = mutableListOf<TrackListParser.Candidate>()
                     for (uri in uris) {
                         val text = readText(uri, context) ?: continue
@@ -155,7 +155,7 @@ class ImportViewModel(
                     _state.update { st ->
                         st.copy(
                             loading = false,
-                            batches = resolved,
+                            batches = resolved.map { ImportBatch(it.name, it.tracks) },
                             name = resolved.firstOrNull()?.name ?: defaultName(),
                         )
                     }
@@ -346,10 +346,10 @@ class ImportViewModel(
 
     private fun buildBatches(
         likes: List<TrackListParser.Candidate>,
-        playlists: List<TrackListParser.Batch>,
+        playlists: List<TrackListParser.Batch<TrackListParser.Candidate>>,
         plain: List<TrackListParser.Candidate>,
-    ): List<TrackListParser.Batch> {
-        val batches = mutableListOf<TrackListParser.Batch>()
+    ): List<TrackListParser.Batch<TrackListParser.Candidate>> {
+        val batches = mutableListOf<TrackListParser.Batch<TrackListParser.Candidate>>()
         if (likes.isNotEmpty()) batches.add(TrackListParser.Batch("Любимые треки", likes))
         batches.addAll(playlists)
         if (batches.isEmpty() && plain.isNotEmpty()) {

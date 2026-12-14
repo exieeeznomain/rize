@@ -242,4 +242,10 @@ object AppleMusicParser {
             .joinToString(", ")
         else -> ""
     }
+
+    /** Artist name for the artist-page featured section (best effort: name → artistName → title). */
+    private fun artistNameOf(item: JsonObject): String =
+        listOf("name", "artistName", "title")
+            .firstNotNullOfOrNull { key -> (item[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() } }
+            .orEmpty()
 }
