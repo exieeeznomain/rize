@@ -754,6 +754,7 @@
     <string name="profile_banner_saved">Banner saved</string>
     <string name="friends_profile_not_found">User profile not found</string>
     <string name="friends_load_error">Loading error</string>
+    <string name="friends_add_failed">Action failed</string>
     <string name="workshop_no_server">No server connected — paste the config manually</string>
     <string name="workshop_server_no_firebase">Firebase is not configured on the server (firebase-config.json)</string>
     <string name="workshop_name_length">Theme name — 3 to 60 characters</string>

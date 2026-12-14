@@ -84,6 +84,7 @@ import app.votify.mobile.data.Track
 import app.votify.mobile.player.PlayerUiState
 import app.votify.mobile.ui.components.GlassSpec
 import app.votify.mobile.ui.components.resolveCoverModel
+import app.votify.mobile.ui.theme.VotifyColors
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -744,14 +745,14 @@ fun PlayerScreen(
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = Color.White,
+                            color = VotifyColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = track?.artist.orEmpty(),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                            color = Color.White.copy(alpha = 0.68f),
+                            color = VotifyColors.TextPrimary.copy(alpha = 0.68f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

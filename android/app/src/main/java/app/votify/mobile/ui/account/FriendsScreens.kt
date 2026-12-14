@@ -100,7 +100,7 @@ fun FriendsScreen(
                 Text(
                     stringRes(R.string.friends_title),
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
+                    color = VotifyColors.TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                 )
@@ -108,7 +108,7 @@ fun FriendsScreen(
                     Text(
                         stringRes(R.string.friends_count, state.friends.size),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFA3A3A3),
+                        color = VotifyColors.TextMuted,
                         fontSize = 12.sp,
                     )
                 }
@@ -130,7 +130,7 @@ fun FriendsScreen(
                 // 1. Search Friends Card
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF181818),
+                    color = VotifyColors.SurfaceContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(16.dp)) {
@@ -138,7 +138,7 @@ fun FriendsScreen(
                             stringRes(R.string.friends_search),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = VotifyColors.TextPrimary,
                             fontSize = 15.sp,
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
@@ -156,13 +156,14 @@ fun FriendsScreen(
                                 Text(
                                     stringRes(R.string.friends_search_empty),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF737373),
+                                    color = VotifyColors.TextMuted,
                                     modifier = Modifier.padding(vertical = 10.dp),
                                 )
                             } else {
                                 state.results.forEach { r ->
                                     FriendRow(
                                         profile = r,
+                                        onClick = { onOpenUser(r.uid) },
                                         trailing = {
                                             if (state.addingUid == r.uid) {
                                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = VotifyColors.Primary)
@@ -190,10 +191,20 @@ fun FriendsScreen(
                     }
                 }
 
+                // Ошибка добавления/удаления (например, «Добавить» не прошло)
+                if (state.actionError != null) {
+                    Text(
+                        state.actionError ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VotifyColors.Error,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+
                 // 2. Friends List Card
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF181818),
+                    color = VotifyColors.SurfaceContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(16.dp)) {
@@ -201,7 +212,7 @@ fun FriendsScreen(
                             stringRes(R.string.friends_list),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = VotifyColors.TextPrimary,
                             fontSize = 15.sp,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
@@ -209,7 +220,7 @@ fun FriendsScreen(
                             Text(
                                 stringRes(R.string.friends_empty),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF737373),
+                                color = VotifyColors.TextMuted,
                                 modifier = Modifier.padding(vertical = 8.dp),
                             )
                         } else {
@@ -225,7 +236,7 @@ fun FriendsScreen(
                                                 Icon(
                                                     Icons.Outlined.Delete,
                                                     contentDescription = stringRes(R.string.friends_remove),
-                                                    tint = Color(0xFF737373),
+                                                    tint = VotifyColors.TextMuted,
                                                     modifier = Modifier.size(18.dp),
                                                 )
                                             }
@@ -290,7 +301,7 @@ private fun FriendRow(
                 profile.name,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = VotifyColors.TextPrimary,
                 fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -298,7 +309,7 @@ private fun FriendRow(
             Text(
                 "@" + profile.handle,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFA3A3A3),
+                color = VotifyColors.TextMuted,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -482,6 +493,17 @@ fun UserScreen(
                     }
                 }
 
+                // Ошибка добавления/удаления друга — видна прямо под кнопкой
+                if (state.actionError != null) {
+                    Text(
+                        state.actionError ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VotifyColors.Error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
                 // 2. Listening Stats (blurred with lock overlay when private)
                 val pubStats = p.publicStats
                 if (!p.statsPublic) {
@@ -575,7 +597,7 @@ fun UserScreen(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     state.error ?: stringRes(R.string.profile_load_error),
-                    color = Color(0xFFA3A3A3),
+                    color = VotifyColors.TextMuted,
                 )
             }
         }

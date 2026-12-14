@@ -185,7 +185,7 @@ fun SettingsCard(
     val base = modifier
         .padding(horizontal = 16.dp, vertical = 2.dp)
         .fillMaxWidth()
-        .votifyGlass(shape = shape, baseColor = baseColor, spec = spec, showBorder = spec.enabled)
+        .votifyGlass(shape = shape, baseColor = baseColor, spec = spec, showBorder = false)
 
     val clickableModifier = if (onClick != null) {
         base.clickable {

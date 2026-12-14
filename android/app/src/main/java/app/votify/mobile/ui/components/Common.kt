@@ -1,6 +1,5 @@
 package app.votify.mobile.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -305,7 +304,6 @@ fun TrackRow(
             Text(
                 buildString {
                     append(track.artist)
-                    if (track.duration > 0) append(" • ").append(formatDuration(track.duration * 1000L))
                     if (downloadFraction != null) append(" • ").append((downloadFraction * 100).toInt()).append('%')
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -313,6 +311,21 @@ fun TrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        // Длительность — отдельной пилюлей справа (эталонный дизайн поиска)
+        if (track.duration > 0) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(VotifyColors.SurfaceContainerHigh)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = formatDuration(track.duration * 1000L),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VotifyColors.TextSecondary,
+                )
+            }
         }
         if (onMore != null) {
             IconButton(onClick = onMore) {
@@ -356,7 +369,6 @@ fun PillChip(
         shape = CircleShape,
         color = if (selected) VotifyColors.Primary else VotifyColors.SurfaceContainer,
         contentColor = if (selected) VotifyColors.OnPrimary else VotifyColors.TextMuted,
-        border = if (selected) null else BorderStroke(1.dp, VotifyColors.BorderSubtle),
         modifier = modifier.height(36.dp),
     ) {
         Row(

@@ -137,9 +137,10 @@ fun ProfileScreen(
 
     val isDark = LocalVotifyPalette.current.isDark
     val hasBg = app.votify.mobile.ui.components.LocalHasAppBackground.current
-    val bg = if (hasBg) Color.Transparent else if (isDark) Color(0xFF000000) else VotifyColors.SurfaceBase
-    val surfaceTonal = if (isDark) Color(0xFF101015) else VotifyColors.SurfaceContainerLow
-    val surfaceTonalHigh = if (isDark) Color(0xFF181820) else VotifyColors.SurfaceContainerHigh
+    // Фон и карточки берём из палитры темы (#0A0A0A / #1B1B1B в «Графите»).
+    val bg = if (hasBg) Color.Transparent else VotifyColors.SurfaceBase
+    val surfaceTonal = VotifyColors.SurfaceContainerLow
+    val surfaceTonalHigh = VotifyColors.SurfaceContainerHigh
     val textPrimary = VotifyColors.TextPrimary
     val textSecondary = VotifyColors.TextSecondary
     val textMuted = VotifyColors.TextMuted
@@ -165,6 +166,12 @@ fun ProfileScreen(
         ?: if (guest) stringResource(R.string.profile_guest_name) else state.fallbackName
     val profHandle = (p?.handle ?: "").takeIf { it.isNotBlank() }
         ?: if (guest) "guest" else state.fallbackHandle
+
+    // Общий скролл контента: баннер едет вверх вместе с аватаркой (параллакс 1:1).
+    val scrollState = rememberScrollState()
+    LaunchedEffect(state.editing) {
+        scrollState.scrollTo(0)
+    }
 
     Box(
         Modifier
@@ -198,6 +205,7 @@ fun ProfileScreen(
                     Modifier
                         .fillMaxWidth()
                         .height(300.dp)
+                        .graphicsLayer { translationY = -scrollState.value.toFloat() }
                         .then(bannerFadeMask),
                 ) {
                     BannerBox(
@@ -346,10 +354,6 @@ fun ProfileScreen(
                     CircularProgressIndicator(color = RizeCrimson)
                 }
             } else {
-                val scrollState = rememberScrollState()
-                LaunchedEffect(state.editing) {
-                    scrollState.scrollTo(0)
-                }
                 Column(
                     Modifier
                         .weight(1f)
@@ -1233,7 +1237,7 @@ fun AvatarBox(url: String, size: androidx.compose.ui.unit.Dp, border: Boolean = 
 
     Surface(
         shape = CircleShape,
-        color = if (isDark) Color(0xFF181820) else VotifyColors.SurfaceContainerHigh,
+        color = VotifyColors.SurfaceContainerHigh,
         border = if (border) BorderStroke(2.dp, if (isDark) Color(0x33FFFFFF) else VotifyColors.BorderSubtle) else null,
         modifier = Modifier.size(size),
     ) {

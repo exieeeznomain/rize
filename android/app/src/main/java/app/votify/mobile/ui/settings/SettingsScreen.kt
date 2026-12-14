@@ -313,7 +313,7 @@ private fun SettingsContainerCard(
                 shape = shape,
                 baseColor = VotifyColors.SurfaceContainer,
                 spec = spec,
-                showBorder = spec.enabled,
+                showBorder = false,
             ),
         shape = shape,
         color = Color.Transparent,

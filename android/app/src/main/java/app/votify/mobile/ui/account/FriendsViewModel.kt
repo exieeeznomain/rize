@@ -27,6 +27,8 @@ data class FriendsUiState(
     // add/remove in flight
     val addingUid: String? = null,
     val removingUid: String? = null,
+    /** Ошибка последнего действия (например, «Добавить») — показывается под списком. */
+    val actionError: String? = null,
 )
 
 data class UserUiState(
@@ -36,6 +38,8 @@ data class UserUiState(
     val isFriend: Boolean = false,
     val adding: Boolean = false,
     val removing: Boolean = false,
+    /** Ошибка добавления/удаления друга — показывается под кнопкой. */
+    val actionError: String? = null,
 )
 
 /**
@@ -108,34 +112,58 @@ class FriendsViewModel(
 
     fun addFriend(target: ProfileInfo) {
         viewModelScope.launch {
-            val acct = settingsRepo.account.first() ?: return@launch
-            _state.update { it.copy(addingUid = target.uid) }
+            val acct = settingsRepo.account.first()
+            if (acct == null || !acct.isFirebase) {
+                _state.update { it.copy(actionError = appContext.getString(R.string.sync_need_login)) }
+                return@launch
+            }
+            _state.update { it.copy(addingUid = target.uid, actionError = null) }
             runCatching {
                 val client = client() ?: error("no firebase config")
                 val token = validToken(client, acct)
-                client.addFriend(token, acct.uid, target.uid, target.name)
+                val myUid = if (acct.uid.isNotBlank()) acct.uid else uidFromToken(token)
+                if (myUid.isBlank()) error("no uid")
+                client.addFriend(token, myUid, target.uid, target.name)
             }.onSuccess {
-                _state.update { it.copy(addingUid = null) }
+                _state.update { it.copy(addingUid = null, actionError = null) }
                 loadFriends()
-            }.onFailure {
-                _state.update { it.copy(addingUid = null) }
+            }.onFailure { e ->
+                _state.update {
+                    it.copy(
+                        addingUid = null,
+                        actionError = e.message?.takeIf { msg -> msg != "no uid" && msg != "no firebase config" }
+                            ?: appContext.getString(R.string.friends_add_failed),
+                    )
+                }
             }
         }
     }
 
     fun removeFriend(target: ProfileInfo) {
         viewModelScope.launch {
-            val acct = settingsRepo.account.first() ?: return@launch
-            _state.update { it.copy(removingUid = target.uid) }
+            val acct = settingsRepo.account.first()
+            if (acct == null || !acct.isFirebase) {
+                _state.update { it.copy(actionError = appContext.getString(R.string.sync_need_login)) }
+                return@launch
+            }
+            _state.update { it.copy(removingUid = target.uid, actionError = null) }
             runCatching {
                 val client = client() ?: error("no firebase config")
                 val token = validToken(client, acct)
-                client.removeFriend(token, acct.uid, target.uid)
+                val myUid = if (acct.uid.isNotBlank()) acct.uid else uidFromToken(token)
+                if (myUid.isBlank()) error("no uid")
+                client.removeFriend(token, myUid, target.uid)
             }.onSuccess {
-                _state.update { it.copy(removingUid = null) }
+                _state.update { it.copy(removingUid = null, actionError = null) }
                 loadFriends()
-            }.onFailure {
-                _state.update { it.copy(removingUid = null) }
+            }.onFailure { e ->
+                _state.update {
+                    it.copy(
+                        removingUid = null,
+                        actionError = e.message?.takeIf { msg -> msg != "no uid" && msg != "no firebase config" }
+                            ?: appContext.getString(R.string.friends_add_failed),
+                    )
+                }
             }
         }
     }
@@ -153,8 +181,10 @@ class FriendsViewModel(
             runCatching {
                 val client = client() ?: error("no firebase config")
                 val token = validToken(client, acct)
+                val myUid = if (acct.uid.isNotBlank()) acct.uid else uidFromToken(token)
                 val profile = client.getProfile(token, uid)
-                val isFriend = client.getFriends(token, acct.uid).any { it.uid == uid }
+                val isFriend = myUid.isNotBlank() &&
+                    client.getFriends(token, myUid).any { it.uid == uid }
                 profile to isFriend
             }.onSuccess { (profile, isFriend) ->
                 _userState.update {
@@ -174,17 +204,29 @@ class FriendsViewModel(
     fun addCurrentFriend() {
         val p = _userState.value.profile ?: return
         viewModelScope.launch {
-            val acct = settingsRepo.account.first() ?: return@launch
-            _userState.update { it.copy(adding = true) }
+            val acct = settingsRepo.account.first()
+            if (acct == null || !acct.isFirebase) {
+                _userState.update { it.copy(actionError = appContext.getString(R.string.sync_need_login)) }
+                return@launch
+            }
+            _userState.update { it.copy(adding = true, actionError = null) }
             runCatching {
                 val client = client() ?: error("no firebase config")
                 val token = validToken(client, acct)
-                client.addFriend(token, acct.uid, p.uid, p.name)
+                val myUid = if (acct.uid.isNotBlank()) acct.uid else uidFromToken(token)
+                if (myUid.isBlank()) error("no uid")
+                client.addFriend(token, myUid, p.uid, p.name)
             }.onSuccess {
-                _userState.update { it.copy(adding = false, isFriend = true) }
+                _userState.update { it.copy(adding = false, isFriend = true, actionError = null) }
                 loadFriends()
-            }.onFailure {
-                _userState.update { it.copy(adding = false) }
+            }.onFailure { e ->
+                _userState.update {
+                    it.copy(
+                        adding = false,
+                        actionError = e.message?.takeIf { msg -> msg != "no uid" && msg != "no firebase config" }
+                            ?: appContext.getString(R.string.friends_add_failed),
+                    )
+                }
             }
         }
     }
@@ -192,22 +234,51 @@ class FriendsViewModel(
     fun removeCurrentFriend() {
         val p = _userState.value.profile ?: return
         viewModelScope.launch {
-            val acct = settingsRepo.account.first() ?: return@launch
-            _userState.update { it.copy(removing = true) }
+            val acct = settingsRepo.account.first()
+            if (acct == null || !acct.isFirebase) {
+                _userState.update { it.copy(actionError = appContext.getString(R.string.sync_need_login)) }
+                return@launch
+            }
+            _userState.update { it.copy(removing = true, actionError = null) }
             runCatching {
                 val client = client() ?: error("no firebase config")
                 val token = validToken(client, acct)
-                client.removeFriend(token, acct.uid, p.uid)
+                val myUid = if (acct.uid.isNotBlank()) acct.uid else uidFromToken(token)
+                if (myUid.isBlank()) error("no uid")
+                client.removeFriend(token, myUid, p.uid)
             }.onSuccess {
-                _userState.update { it.copy(removing = false, isFriend = false) }
+                _userState.update { it.copy(removing = false, isFriend = false, actionError = null) }
                 loadFriends()
-            }.onFailure {
-                _userState.update { it.copy(removing = false) }
+            }.onFailure { e ->
+                _userState.update {
+                    it.copy(
+                        removing = false,
+                        actionError = e.message?.takeIf { msg -> msg != "no uid" && msg != "no firebase config" }
+                            ?: appContext.getString(R.string.friends_add_failed),
+                    )
+                }
             }
         }
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /**
+     * uid из Firebase idToken (claim `sub`/`user_id`) — на случай, если в аккаунте
+     * не сохранился uid (правила Firestore требуют `fromUid == auth.uid`).
+     */
+    private fun uidFromToken(token: String): String = runCatching {
+        val part = token.split(".").getOrNull(1) ?: return ""
+        val json = String(
+            android.util.Base64.decode(
+                part,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP,
+            ),
+            Charsets.UTF_8,
+        )
+        val obj = org.json.JSONObject(json)
+        obj.optString("sub").ifBlank { obj.optString("user_id") }
+    }.getOrDefault("")
 
     private suspend fun client(): FirebaseRest? =
         FirebaseRest.effectiveConfig(settingsRepo.settings.first().firebaseConfig)?.let { FirebaseRest(it) }

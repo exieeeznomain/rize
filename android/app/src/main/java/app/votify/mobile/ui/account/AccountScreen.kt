@@ -129,7 +129,7 @@ fun AccountScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black),
+                .background(VotifyColors.SurfaceBase),
             contentAlignment = Alignment.Center,
         ) {
             CircularProgressIndicator(color = RizeRed)
@@ -174,7 +174,7 @@ fun AccountScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(VotifyColors.SurfaceBase)
             .verticalScroll(rememberScrollState())
             .padding(
                 top = contentPadding.calculateTopPadding(),
@@ -202,7 +202,7 @@ fun AccountScreen(
                     fontFamily = RizeDisplayFont,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = VotifyColors.TextPrimary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -246,7 +246,7 @@ fun AccountScreen(
                     text = "Забыли пароль?",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = TextSecondary,
+                    color = VotifyColors.TextMuted,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .clip(RoundedCornerShape(10.dp))
@@ -261,7 +261,7 @@ fun AccountScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(text = "или", fontSize = 13.5.sp, color = TextSecondary)
+                    Text(text = "или", fontSize = 13.5.sp, color = VotifyColors.TextMuted)
                     ExternalAuthCirclesRow(
                         onGoogle = ::startGoogleSignIn,
                         onYoutubeMusic = { webLoginService = app.votify.mobile.data.ExternalService.YOUTUBE_MUSIC },
@@ -317,7 +317,7 @@ fun AccountScreen(
                     fontFamily = RizeDisplayFont,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = VotifyColors.TextPrimary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -341,7 +341,7 @@ fun AccountScreen(
                 )
                 if (isCheckingUsername) {
                     Spacer(Modifier.height(6.dp))
-                    Text("Проверяем никнейм...", fontSize = 12.5.sp, color = TextSecondary)
+                    Text("Проверяем никнейм...", fontSize = 12.5.sp, color = VotifyColors.TextMuted)
                 } else if (isUsernameTaken) {
                     Spacer(Modifier.height(6.dp))
                     Text("Никнейм @$cleanUsername уже занят", fontSize = 13.sp, color = VotifyColors.Error)
@@ -371,7 +371,7 @@ fun AccountScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Пароль должен включать", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Пароль должен включать", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = VotifyColors.TextPrimary)
                         PasswordRuleItem("Как минимум 8 символов", hasLen)
                         PasswordRuleItem("Как минимум одну букву", hasLet)
                         PasswordRuleItem("Как минимум одну цифру", hasDig)
@@ -413,7 +413,7 @@ fun AccountScreen(
                     fontFamily = RizeDisplayFont,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = VotifyColors.TextPrimary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -423,7 +423,7 @@ fun AccountScreen(
                 Text(
                     text = "Отправим ссылку для смены пароля на вашу почту.",
                     fontSize = 14.sp,
-                    color = TextSecondary,
+                    color = VotifyColors.TextMuted,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -452,12 +452,12 @@ fun AccountScreen(
                                 fontFamily = RizeDisplayFont,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = VotifyColors.TextPrimary,
                             )
                             Text(
                                 text = "Проверьте почту $email и перейдите по ссылке для создания нового пароля.",
                                 fontSize = 13.5.sp,
-                                color = TextSecondary,
+                                color = VotifyColors.TextMuted,
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -497,7 +497,7 @@ fun AccountScreen(
                     fontFamily = RizeDisplayFont,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = VotifyColors.TextPrimary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -567,7 +567,7 @@ private fun RizePasswordField(
                 Icon(
                     if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                     contentDescription = null,
-                    tint = TextSecondary,
+                    tint = VotifyColors.TextMuted,
                 )
             }
         },
@@ -578,8 +578,8 @@ private fun RizePasswordField(
             unfocusedContainerColor = SurfaceInput,
             focusedBorderColor = RizeRed,
             unfocusedBorderColor = RizeRed.copy(alpha = 0.7f),
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
+            focusedTextColor = VotifyColors.TextPrimary,
+            unfocusedTextColor = VotifyColors.TextPrimary,
             cursorColor = RizeRed,
         ),
         modifier = Modifier.fillMaxWidth(),

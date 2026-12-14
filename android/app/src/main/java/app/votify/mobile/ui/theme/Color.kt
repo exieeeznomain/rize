@@ -111,7 +111,8 @@ private fun textPrimaryFor(background: Color): Color =
 private fun pairPalette(
     background: Color,
     accent: Color,
-    cards: Color = mixOf(background, Color.White, 0.06f),
+    // 7 % белого поверх тёмного фона даёт эталонный #1B1B1B для карточек.
+    cards: Color = mixOf(background, Color.White, 0.07f),
     focus: Color = mixOf(background, Color.White, 0.14f),
     borders: Color = mixOf(background, Color.White, 0.12f),
 ): VotifyPalette = OledBlackPalette.copy(
@@ -197,7 +198,7 @@ enum class ColorPair(
         primary = accentHex,
         background = backgroundHex,
         text = textHex,
-        cards = hexOf(mixOf(background, Color.White, 0.06f)),
+        cards = hexOf(mixOf(background, Color.White, 0.07f)),
         borders = hexOf(mixOf(background, Color.White, 0.12f)),
         focus = hexOf(mixOf(background, Color.White, 0.14f)),
         mode = "dark",
@@ -212,7 +213,7 @@ enum class ColorPair(
         "primary" to accentHex,
         "background" to backgroundHex,
         "text" to textHex,
-        "cards" to hexOf(mixOf(background, Color.White, 0.06f)),
+        "cards" to hexOf(mixOf(background, Color.White, 0.07f)),
         "borders" to hexOf(mixOf(background, Color.White, 0.12f)),
     )
 
@@ -229,18 +230,21 @@ internal fun hexOf(c: Color): String =
         (c.blue * 255f).toInt().coerceIn(0, 255),
     )
 
-/** "Графит" — deep rich dark charcoal (no washed-out bright gray). */
+/**
+ * "Графит" — тёмный уголь без выцветшей серости.
+ * Фон #0A0A0A, карточки/объекты #1B1B1B — эталонные цвета интерфейса с ПК-версии.
+ */
 val GraphitePalette = OledBlackPalette.copy(
-    pitchBlack = Color(0xFF080808),
-    surfaceBase = Color(0xFF0B0B0B),
-    surfaceContainerLowest = Color(0xFF080808),
-    surfaceContainerLow = Color(0xFF111111),
-    surfaceContainer = Color(0xFF151515),
-    surfaceContainerHigh = Color(0xFF1D1D1D),
-    surfaceContainerHighest = Color(0xFF262626),
-    surfaceBright = Color(0xFF303030),
-    borderSubtle = Color(0xFF1F1F1F),
-    borderProminent = Color(0xFF323232),
+    pitchBlack = Color(0xFF0A0A0A),
+    surfaceBase = Color(0xFF0A0A0A),
+    surfaceContainerLowest = Color(0xFF0A0A0A),
+    surfaceContainerLow = Color(0xFF161616),
+    surfaceContainer = Color(0xFF1B1B1B),
+    surfaceContainerHigh = Color(0xFF242424),
+    surfaceContainerHighest = Color(0xFF2E2E2E),
+    surfaceBright = Color(0xFF383838),
+    borderSubtle = Color(0xFF232323),
+    borderProminent = Color(0xFF3A3A3A),
     textMuted = Color(0xFF9A9A9A),
 )
 

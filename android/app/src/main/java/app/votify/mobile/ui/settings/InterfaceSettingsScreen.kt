@@ -164,7 +164,7 @@ fun InterfaceSettingsScreen(
                     shape = cardShape,
                     baseColor = VotifyColors.SurfaceContainer,
                     spec = liveSpec,
-                    showBorder = liveSpec.enabled,
+                    showBorder = false,
                 ),
             shape = cardShape,
             color = Color.Transparent,
@@ -253,7 +253,7 @@ fun InterfaceSettingsScreen(
                     shape = cardShape,
                     baseColor = VotifyColors.SurfaceContainer,
                     spec = liveSpec,
-                    showBorder = liveSpec.enabled,
+                    showBorder = false,
                 ),
             shape = cardShape,
             color = Color.Transparent,
@@ -319,8 +319,8 @@ fun InterfaceSettingsScreen(
                                 .clip(CircleShape)
                                 .background(swatchColor ?: MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.22f),
+                                    width = if (isSelected) 2.dp else 0.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                     shape = CircleShape,
                                 )
                                 .clickable {
@@ -375,7 +375,7 @@ fun InterfaceSettingsScreen(
                     shape = cardShape,
                     baseColor = VotifyColors.SurfaceContainer,
                     spec = liveSpec,
-                    showBorder = liveSpec.enabled,
+                    showBorder = false,
                 ),
             shape = cardShape,
             color = Color.Transparent,
@@ -526,7 +526,7 @@ fun InterfaceSettingsScreen(
                     shape = cardShape,
                     baseColor = VotifyColors.SurfaceContainer,
                     spec = liveSpec,
-                    showBorder = liveSpec.enabled,
+                    showBorder = false,
                 ),
             shape = cardShape,
             color = Color.Transparent,
@@ -693,7 +693,7 @@ private fun ThemeModeCard(
                 shape = cardShape,
                 baseColor = if (selected) VotifyColors.SurfaceContainerHigh else VotifyColors.SurfaceContainer,
                 spec = spec,
-                showBorder = spec.enabled,
+                showBorder = false,
             )
             .clickable(onClick = onClick),
         shape = cardShape,

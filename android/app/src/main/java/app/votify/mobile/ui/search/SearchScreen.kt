@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,9 +33,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -117,7 +120,7 @@ fun SearchScreen(
                     shape = barShape,
                     baseColor = if (isFocused) VotifyColors.SurfaceContainerHigh else VotifyColors.SurfaceContainer,
                     spec = glassSpec,
-                    showBorder = glassSpec.enabled,
+                    showBorder = false,
                 )
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -538,7 +541,48 @@ fun SearchScreen(
                 }
 
                 else -> {
-                    // Artist results
+                    // Лучший результат: первый трек крупной строкой (эталонный дизайн)
+                    val showTopTrack = state.results.isNotEmpty() && state.filter == SearchFilter.All
+                    if (showTopTrack) {
+                        item {
+                            TopResultCard(
+                                track = state.results.first(),
+                                onClick = {
+                                    viewModel.addTrackToHistory(state.results.first())
+                                    onPlay(state.results, 0)
+                                },
+                                onMore = { onMore(state.results.first()) },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
+                    }
+
+                    // Треки
+                    if (state.results.isNotEmpty() && (state.filter == SearchFilter.All || state.filter == SearchFilter.Tracks)) {
+                        item {
+                            SectionHeader(
+                                title = "Треки",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                        }
+
+                        val tracks = if (showTopTrack) state.results.drop(1) else state.results
+                        itemsIndexed(tracks, key = { i, t -> "$i-${t.id}" }) { i, t ->
+                            TrackRow(
+                                track = t,
+                                isCurrent = t.id == currentTrackId,
+                                onClick = {
+                                    viewModel.addTrackToHistory(t)
+                                    onPlay(state.results, if (showTopTrack) i + 1 else i)
+                                },
+                                onMore = { onMore(t) },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
+                        item { Spacer(Modifier.height(12.dp)) }
+                    }
+
+                    // Артисты
                     if (state.artistResults.isNotEmpty() && (state.filter == SearchFilter.All || state.filter == SearchFilter.Artists)) {
                         item {
                             SectionHeader(
@@ -560,49 +604,41 @@ fun SearchScreen(
                         }
                     }
 
-                    // Album results
+                    // Альбомы — сеткой в две колонки
                     if (state.albumResults.isNotEmpty() && (state.filter == SearchFilter.All || state.filter == SearchFilter.Albums)) {
                         item {
                             SectionHeader(
                                 title = "Альбомы",
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
+                        }
+                        items(state.albumResults.chunked(2)) { rowAlbums ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                items(state.albumResults) { album ->
+                                rowAlbums.forEach { album ->
                                     AlbumSearchResultCard(
                                         album = album,
-                                        onClick = { onOpenArtist(album.artistName) },
+                                        onClick = {
+                                            onOpenDeezerCollection(
+                                                "album",
+                                                album.id,
+                                                album.title,
+                                                album.coverBig.ifBlank { album.cover },
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
+                                if (rowAlbums.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
-                            Spacer(Modifier.height(12.dp))
                         }
-                    }
-
-                    // Track results
-                    if (state.results.isNotEmpty() && (state.filter == SearchFilter.All || state.filter == SearchFilter.Tracks)) {
-                        item {
-                            SectionHeader(
-                                title = "Треки",
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                            )
-                        }
-
-                        itemsIndexed(state.results, key = { i, t -> "$i-${t.id}" }) { i, t ->
-                            TrackRow(
-                                track = t,
-                                isCurrent = t.id == currentTrackId,
-                                onClick = {
-                                    viewModel.addTrackToHistory(t)
-                                    onPlay(state.results, i)
-                                },
-                                onMore = { onMore(t) },
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            )
-                        }
+                        item { Spacer(Modifier.height(12.dp)) }
                     }
                 }
             }
@@ -661,24 +697,71 @@ private fun ArtistSearchResultCard(
     }
 }
 
+/** Крупная карточка лучшего совпадения — как в эталонном дизайне поиска. */
+@Composable
+private fun TopResultCard(
+    track: Track,
+    onClick: () -> Unit,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(
+            url = track.cover,
+            size = 64.dp,
+            shape = RoundedCornerShape(12.dp),
+            contentDescription = track.title,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = VotifyColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.bodyMedium,
+                color = VotifyColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onMore) {
+            Icon(Icons.Outlined.MoreVert, contentDescription = null, tint = VotifyColors.TextMuted)
+        }
+    }
+}
+
 @Composable
 private fun AlbumSearchResultCard(
     album: DeezerAlbum,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
-            .width(120.dp)
-            .clickable(onClick = onClick),
+        modifier = modifier.clickable(onClick = onClick),
     ) {
-        Artwork(
-            url = album.coverBig.ifBlank { album.cover },
-            size = 120.dp,
-            shape = RoundedCornerShape(12.dp),
-            contentDescription = album.title,
-        )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Artwork(
+                url = album.coverBig.ifBlank { album.cover },
+                size = maxWidth,
+                shape = RoundedCornerShape(12.dp),
+                contentDescription = album.title,
+            )
+        }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
 
         Text(
             text = album.title,
@@ -689,8 +772,9 @@ private fun AlbumSearchResultCard(
             overflow = TextOverflow.Ellipsis,
         )
 
+        val year = album.releaseDate.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }.orEmpty()
         Text(
-            text = album.artistName,
+            text = listOf(album.artistName, year).filter { it.isNotBlank() }.joinToString(", "),
             style = MaterialTheme.typography.bodySmall,
             color = VotifyColors.TextMuted,
             maxLines = 1,

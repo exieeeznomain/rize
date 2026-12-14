@@ -756,6 +756,7 @@
     <string name="profile_banner_saved">Баннер сохранён</string>
     <string name="friends_profile_not_found">Профиль пользователя не найден</string>
     <string name="friends_load_error">Ошибка загрузки</string>
+    <string name="friends_add_failed">Не удалось выполнить действие</string>
     <string name="workshop_no_server">Сервер не подключён — вставьте конфиг вручную</string>
     <string name="workshop_server_no_firebase">На сервере не настроен Firebase (firebase-config.json)</string>
     <string name="workshop_name_length">Название темы — от 3 до 60 символов</string>
