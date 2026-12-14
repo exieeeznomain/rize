@@ -541,9 +541,18 @@ fun SearchScreen(
                 }
 
                 else -> {
-                    // Лучший результат: первый трек крупной строкой (эталонный дизайн)
-                    val showTopTrack = state.results.isNotEmpty() && state.filter == SearchFilter.All
-                    if (showTopTrack) {
+                    // Лучший результат — всегда автор (если найден), иначе первый трек
+                    val topArtist = if (state.filter == SearchFilter.All) state.artistResults.firstOrNull() else null
+                    val showTopTrack = topArtist == null && state.results.isNotEmpty() && state.filter == SearchFilter.All
+                    if (topArtist != null) {
+                        item {
+                            TopArtistCard(
+                                artist = topArtist,
+                                onClick = { onOpenArtist(topArtist.name) },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
+                    } else if (showTopTrack) {
                         item {
                             TopResultCard(
                                 track = state.results.first(),
@@ -593,7 +602,7 @@ fun SearchScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                items(state.artistResults) { artist ->
+                                items(if (topArtist != null) state.artistResults.drop(1) else state.artistResults) { artist ->
                                     ArtistSearchResultCard(
                                         artist = artist,
                                         onClick = { onOpenArtist(artist.name) },
@@ -739,6 +748,47 @@ private fun TopResultCard(
         }
         IconButton(onClick = onMore) {
             Icon(Icons.Outlined.MoreVert, contentDescription = null, tint = VotifyColors.TextMuted)
+        }
+    }
+}
+
+/** Карточка лучшего совпадения — автор (круглая аватарка), всегда в самом верху поиска. */
+@Composable
+private fun TopArtistCard(
+    artist: DeezerArtist,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(
+            url = artist.pictureBig.ifBlank { artist.picture },
+            size = 64.dp,
+            shape = CircleShape,
+            contentDescription = artist.name,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = VotifyColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = "Артист",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VotifyColors.TextMuted,
+                maxLines = 1,
+            )
         }
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -193,240 +195,188 @@ fun SettingsScreen(
                 bottom = contentPadding.calculateBottomPadding() + 24.dp
             ),
     ) {
-        // Editorial Header matching Home & Library
-        Text(
-            text = stringResource(R.string.settings_title),
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-            color = VotifyColors.TextPrimary,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+        // Шапка: крупный заголовок + закрытие (стиль эталонного фото)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 4.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_title),
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = VotifyColors.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.action_close),
+                    tint = VotifyColors.TextPrimary,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Отдельная карточка на каждый пункт — тот же состав, новый дизайн
+        SettingsItemCard(
+            icon = Icons.Outlined.Settings,
+            title = stringResource(R.string.settings_nav_general),
+            subtitle = "Язык, запуск и приватность",
+            onClick = onOpenGeneral,
         )
-
-        Spacer(Modifier.height(12.dp))
-
-        // SECTION 1: Приложение
-        SettingsSectionHeader(title = stringResource(R.string.settings_app_section))
-        SettingsContainerCard {
-            SettingsModernRow(
-                icon = Icons.Outlined.Settings,
-                title = stringResource(R.string.settings_nav_general),
-                onClick = onOpenGeneral,
-            )
-            SettingsModernRow(
-                icon = Icons.Outlined.VolumeUp,
-                title = stringResource(R.string.settings_nav_audio),
-                onClick = onOpenAudio,
-            )
-            SettingsModernRow(
-                icon = Icons.Outlined.Storage,
-                title = stringResource(R.string.settings_nav_cache),
-                onClick = onOpenStorage,
-            )
-            SettingsModernRow(
-                icon = Icons.Outlined.Language,
-                title = stringResource(R.string.settings_nav_language),
-                trailing = {
-                    val langFlag = when (currentLang) {
-                        "en" -> "\uD83C\uDDFA\uD83C\uDDF8"
-                        "uk" -> "\uD83C\uDDFA\uD83C\uDDE6"
-                        else -> "\uD83C\uDDF7\uD83C\uDDFA"
-                    }
+        SettingsItemCard(
+            icon = Icons.Outlined.VolumeUp,
+            title = stringResource(R.string.settings_nav_audio),
+            subtitle = "Качество, автоплей и офлайн",
+            onClick = onOpenAudio,
+        )
+        SettingsItemCard(
+            icon = Icons.Outlined.Storage,
+            title = stringResource(R.string.settings_nav_cache),
+            subtitle = "Кэш, офлайн-файлы и бэкапы",
+            onClick = onOpenStorage,
+        )
+        SettingsItemCard(
+            icon = Icons.Outlined.Language,
+            title = stringResource(R.string.settings_nav_language),
+            subtitle = "Язык интерфейса",
+            trailing = {
+                val langFlag = when (currentLang) {
+                    "en" -> "\uD83C\uDDFA\uD83C\uDDF8"
+                    "uk" -> "\uD83C\uDDFA\uD83C\uDDE6"
+                    else -> "\uD83C\uDDF7\uD83C\uDDFA"
+                }
+                Text(text = langFlag, fontSize = 18.sp)
+            },
+            onClick = {
+                haptic()
+                showLanguageDialog = true
+            },
+        )
+        SettingsItemCard(
+            icon = Icons.Outlined.Info,
+            title = stringResource(R.string.settings_nav_version),
+            subtitle = "Проверка обновлений",
+            trailing = {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = VotifyColors.SurfaceContainerHigh,
+                ) {
                     Text(
-                        text = langFlag,
-                        fontSize = 18.sp,
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VotifyColors.TextMuted,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
-                },
-                onClick = {
-                    haptic()
-                    showLanguageDialog = true
-                },
-            )
-            SettingsModernRow(
-                icon = Icons.Outlined.Info,
-                title = stringResource(R.string.settings_nav_version),
-                trailing = {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = VotifyColors.SurfaceContainerHigh,
-                    ) {
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VotifyColors.TextMuted,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                },
-                onClick = {
-                    app.updateManager.checkForUpdate(force = true)
-                },
-            )
-        }
-
-        Spacer(Modifier.height(22.dp))
-
-        // SECTION 2: Интерфейс
-        SettingsSectionHeader(title = stringResource(R.string.settings_interface_section))
-        SettingsContainerCard {
-            SettingsModernRow(
-                icon = Icons.Outlined.AutoAwesome,
-                title = stringResource(R.string.settings_nav_appearance),
-                onClick = onOpenInterface,
-            )
-            SettingsModernRow(
-                icon = Icons.Outlined.PlayCircleOutline,
-                title = stringResource(R.string.settings_nav_player),
-                onClick = onOpenPlayer,
-            )
-            SettingsModernRow(
-                icon = Icons.Outlined.Wallpaper,
-                title = stringResource(R.string.settings_backgrounds),
-                onClick = onOpenBackgrounds,
-            )
-        }
+                }
+            },
+            onClick = {
+                app.updateManager.checkForUpdate(force = true)
+            },
+        )
+        SettingsItemCard(
+            icon = Icons.Outlined.AutoAwesome,
+            title = stringResource(R.string.settings_nav_appearance),
+            subtitle = "Тема, цвета и шрифты",
+            onClick = onOpenInterface,
+        )
+        SettingsItemCard(
+            icon = Icons.Outlined.PlayCircleOutline,
+            title = stringResource(R.string.settings_nav_player),
+            subtitle = "Дизайн и поведение плеера",
+            onClick = onOpenPlayer,
+        )
+        SettingsItemCard(
+            icon = Icons.Outlined.Wallpaper,
+            title = stringResource(R.string.settings_backgrounds),
+            subtitle = "Обои, размытие и затухание",
+            onClick = onOpenBackgrounds,
+        )
     }
 }
 
+/** Карточка настройки в стиле эталонного фото: иконка в скруглённом контейнере, заголовок + подпись, шеврон. */
 @Composable
-private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = VotifyColors.TextMuted,
-        modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
-private fun SettingsContainerCard(
-    content: @Composable ColumnScope.() -> Unit,
+private fun SettingsItemCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    trailing: @Composable (() -> Unit)? = null,
+    onClick: () -> Unit,
 ) {
+    val haptic = rememberVotifyHaptic()
     val spec = rememberGlassSpec()
     val shape = RoundedCornerShape(20.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 16.dp, vertical = 5.dp)
             .votifyGlass(
                 shape = shape,
                 baseColor = VotifyColors.SurfaceContainer,
                 spec = spec,
                 showBorder = false,
-            ),
+            )
+            .clickable {
+                haptic()
+                onClick()
+            },
         shape = shape,
         color = Color.Transparent,
         tonalElevation = 0.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp),
-            content = content,
-        )
-    }
-}
-
-@Composable
-private fun SettingsContainerDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        thickness = 0.5.dp,
-        color = VotifyColors.BorderSubtle.copy(alpha = 0.4f),
-    )
-}
-
-@Composable
-private fun SettingsModernRow(
-    icon: ImageVector,
-    title: String,
-    trailing: @Composable (() -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val haptic = rememberVotifyHaptic()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                haptic()
-                onClick()
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(VotifyColors.SurfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = VotifyColors.TextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
             }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = VotifyColors.TextMuted,
-            modifier = Modifier.size(21.dp),
-        )
-        Spacer(Modifier.width(14.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = VotifyColors.TextPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        if (trailing != null) {
-            trailing()
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = VotifyColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 13.sp,
+                    color = VotifyColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(10.dp))
+                trailing()
+            }
             Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = VotifyColors.TextMuted.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp),
+            )
         }
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = VotifyColors.TextMuted.copy(alpha = 0.6f),
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
-private fun SettingsModernToggleRow(
-    icon: ImageVector,
-    title: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    val haptic = rememberVotifyHaptic()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                haptic()
-                onChange(!checked)
-            }
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.width(16.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = {
-                haptic()
-                onChange(it)
-            },
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFF4A4A50),
-                uncheckedThumbColor = Color(0xFFB0B0B6),
-                uncheckedTrackColor = Color(0xFF26262A),
-                uncheckedBorderColor = Color.Transparent,
-            ),
-        )
     }
 }

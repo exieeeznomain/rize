@@ -83,8 +83,9 @@ object CloudSyncAuto {
                 app.library.setCurrentUserId(newOwnerId)
 
                 if (acct == null || !acct.isFirebase) {
-                    // User logged out or switched to non-Firebase: wipe previous account's local library & cache
-                    if (lastUid.isNotBlank() || acct == null) {
+                    // Signed out of a previously synced account: wipe that account's local library.
+                    // Guests (lastUid blank, acct null) must NEVER be wiped — their library is local-only.
+                    if (lastUid.isNotBlank()) {
                         suppressFor(2500)
                         sync.clearLocalLibrary()
                         app.library.clearFollowedArtists()

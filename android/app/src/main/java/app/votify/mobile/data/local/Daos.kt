@@ -259,6 +259,13 @@ interface PlaylistDao {
     @Query("DELETE FROM playlists WHERE userId != :userId")
     suspend fun deleteWhereUserIdNot(userId: String)
 
+    @Query("UPDATE playlists SET userId = :userId WHERE userId != :userId")
+    suspend fun reassignUserIdTo(userId: String)
+
+    /** Legacy rows created before the userId column (or while uid was not loaded yet). */
+    @Query("UPDATE playlists SET userId = :userId WHERE userId = '' AND :userId != ''")
+    suspend fun adoptOrphanPlaylists(userId: String)
+
     @Query(
         """SELECT t.* FROM tracks t INNER JOIN playlist_tracks pt ON pt.trackId = t.id
            WHERE pt.playlistId = :playlistId ORDER BY pt.position ASC""",

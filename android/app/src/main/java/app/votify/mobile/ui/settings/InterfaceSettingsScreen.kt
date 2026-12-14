@@ -224,26 +224,15 @@ fun InterfaceSettingsScreen(
 
         Spacer(Modifier.height(20.dp))
 
-        // 2.5 ЦВЕТ ШРИФТА
+        // 2.5 ЦВЕТ ШРИФТА — простой выбор: белый или чёрный
         AppearanceSectionLabel(title = "Цвет шрифта")
-        var showTextColorPicker by remember { mutableStateOf(false) }
-        val textColorPresets = remember {
-            listOf(
-                "" to "По умолчанию",
-                "#FFFFFF" to "Белый",
-                "#F3ECE0" to "Кремовый",
-                "#A8F0C6" to "Мятный",
-                "#9AD1FF" to "Небесный",
-                "#D5B8FF" to "Лаванда",
-                "#FFB3C6" to "Розовый",
-                "#FFE082" to "Золотой",
-                "#FFB085" to "Персик",
-                "#111114" to "Чёрный",
-            )
-        }
         val activeHex = prefs.textColorHex.trim()
-        val activePresetLabel = textColorPresets.firstOrNull { it.first.equals(activeHex, ignoreCase = true) }?.second
-            ?: activeHex.ifBlank { "По умолчанию" }
+        val activeLabel = when {
+            activeHex.isEmpty() -> "По умолчанию"
+            activeHex.equals("#FFFFFF", ignoreCase = true) -> "Белый"
+            activeHex.equals("#111114", ignoreCase = true) -> "Чёрный"
+            else -> activeHex
+        }
 
         Surface(
             modifier = Modifier
@@ -264,103 +253,77 @@ fun InterfaceSettingsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Цвет текста в приложении",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = activePresetLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Surface(
-                        onClick = {
-                            haptic()
-                            showTextColorPicker = true
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Outlined.ColorLens,
-                                contentDescription = "Выбрать цвет",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = "Цвет текста в приложении",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = activeLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(12.dp))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    textColorPresets.forEach { (hex, _) ->
-                        val isSelected = if (hex.isEmpty()) activeHex.isEmpty() else activeHex.equals(hex, ignoreCase = true)
-                        val swatchColor = if (hex.isEmpty()) null else parseCustomTextColor(hex)
-                        Box(
+                    listOf("#FFFFFF" to "Белый", "#111114" to "Чёрный").forEach { (hex, label) ->
+                        val isSelected = if (hex.equals("#FFFFFF", ignoreCase = true)) {
+                            activeHex.isEmpty() || activeHex.equals("#FFFFFF", ignoreCase = true)
+                        } else {
+                            activeHex.equals(hex, ignoreCase = true)
+                        }
+                        val swatch = if (hex.equals("#FFFFFF", ignoreCase = true)) Color.White else Color(0xFF111114)
+                        Surface(
+                            onClick = {
+                                haptic()
+                                viewModel.updatePrefs { it.copy(textColorHex = hex) }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(swatchColor ?: MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .weight(1f)
                                 .border(
                                     width = if (isSelected) 2.dp else 0.dp,
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    shape = CircleShape,
-                                )
-                                .clickable {
-                                    haptic()
-                                    viewModel.updatePrefs { it.copy(textColorHex = hex) }
-                                },
-                            contentAlignment = Alignment.Center,
+                                    shape = RoundedCornerShape(14.dp),
+                                ),
                         ) {
-                            if (hex.isEmpty()) {
-                                Icon(
-                                    Icons.Outlined.Refresh,
-                                    contentDescription = "По умолчанию",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(16.dp),
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
                                 )
-                            } else if (isSelected) {
-                                val checkTint = if (hex.equals("#111114", ignoreCase = true)) Color.White else Color(0xFF111114)
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = checkTint,
-                                    modifier = Modifier.size(16.dp),
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (isSelected) {
+                                    Spacer(Modifier.weight(1f))
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-
-        if (showTextColorPicker) {
-            ColorPickerDialog(
-                title = "Цвет текста",
-                initialHex = activeHex.ifBlank { "#FFFFFF" },
-                onApply = { hex ->
-                    showTextColorPicker = false
-                    viewModel.updatePrefs { it.copy(textColorHex = hex) }
-                },
-                onDismiss = { showTextColorPicker = false },
-            )
         }
 
         Spacer(Modifier.height(20.dp))
