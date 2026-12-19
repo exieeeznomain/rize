@@ -7,6 +7,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.votify.mobile.data.AppleCatalog
+import app.votify.mobile.data.ApplePlaylist
 import app.votify.mobile.data.LibraryRepository
 import app.votify.mobile.data.Track
 import app.votify.mobile.data.MusicRepository
@@ -102,12 +104,12 @@ class ImportViewModel(
         _state.update { it.copy(loading = true, error = null, url = "", batches = emptyList(), name = "") }
         viewModelScope.launch {
             runCatching { music.importTrackList(listOf(TrackListParser.Batch("Импорт из списка", candidates))) }
-                .onSuccess { batches ->
+                .onSuccess { resolved ->
                     _state.update { st ->
                         st.copy(
                             loading = false,
-                            batches = batches,
-                            name = batches.firstOrNull()?.name ?: defaultName(),
+                            batches = resolved.map { ImportBatch(it.name, it.tracks) },
+                            name = resolved.firstOrNull()?.name ?: defaultName(),
                         )
                     }
                 }
@@ -125,11 +127,17 @@ class ImportViewModel(
             _state.update { it.copy(loading = true, error = null, url = "", batches = emptyList(), name = "") }
             runCatching {
                 withContext(Dispatchers.IO) {
+                    val direct = mutableListOf<ImportBatch>()
                     val likes = mutableListOf<TrackListParser.Candidate>()
-                    val playlists = mutableListOf<TrackListParser.Batch>()
+                    val playlists = mutableListOf<TrackListParser.Batch<TrackListParser.Candidate>>()
                     var plainCandidates = mutableListOf<TrackListParser.Candidate>()
                     for (uri in uris) {
                         val text = readText(uri, context) ?: continue
+                        val apple = AppleCatalog.readExport(text)
+                        if (apple != null) {
+                            direct += ImportBatch(apple.name, ApplePlaylist.materialize(apple))
+                            continue
+                        }
                         val parsed = TrackListParser.parseExport(text)
                         if (parsed != null) {
                             likes += parsed.likes
@@ -138,14 +146,16 @@ class ImportViewModel(
                             plainCandidates += TrackListParser.parsePlainLines(text)
                         }
                     }
-                    buildBatches(likes, playlists, plainCandidates)
+                    direct to buildBatches(likes, playlists, plainCandidates)
                 }
-            }.onSuccess { batches ->
-                if (batches.isEmpty()) {
+            }.onSuccess { (direct, batches) ->
+                if (direct.isEmpty() && batches.isEmpty()) {
                     _state.update { it.copy(loading = false, error = "Не удалось найти треки в выбранных файлах") }
                     return@onSuccess
                 }
-                val resolved = runCatching { music.importTrackList(batches) }.getOrElse { e ->
+                val resolved = direct + runCatching {
+                    if (batches.isEmpty()) emptyList() else music.importTrackList(batches).map { ImportBatch(it.name, it.tracks) }
+                }.getOrElse { e ->
                     if (e is CancellationException) throw e
                     emptyList()
                 }
@@ -183,13 +193,20 @@ class ImportViewModel(
                 } else {
                     batch.name
                 }
-                val id = library.createPlaylist(name)
+                val (id, count) = try {
+                    library.importPlaylist(name, batch.tracks)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    _state.update { it.copy(saving = false, batches = s.batches.drop(index),
+                        error = e.message ?: "Не удалось сохранить плейлист") }
+                    return@launch
+                }
                 if (index == 0) {
                     firstId = id
                     firstName = name
                 }
                 total += batch.tracks.size
-                batch.tracks.forEach { t -> if (library.addToPlaylist(id, t)) added++ }
+                added += count
             }
             _state.update { it.copy(saving = false, url = "", batches = emptyList(), name = "") }
             _events.tryEmit(ImportEvent.Imported(firstId, firstName, added, total))
@@ -346,10 +363,10 @@ class ImportViewModel(
 
     private fun buildBatches(
         likes: List<TrackListParser.Candidate>,
-        playlists: List<TrackListParser.Batch>,
+        playlists: List<TrackListParser.Batch<TrackListParser.Candidate>>,
         plain: List<TrackListParser.Candidate>,
-    ): List<TrackListParser.Batch> {
-        val batches = mutableListOf<TrackListParser.Batch>()
+    ): List<TrackListParser.Batch<TrackListParser.Candidate>> {
+        val batches = mutableListOf<TrackListParser.Batch<TrackListParser.Candidate>>()
         if (likes.isNotEmpty()) batches.add(TrackListParser.Batch("Любимые треки", likes))
         batches.addAll(playlists)
         if (batches.isEmpty() && plain.isNotEmpty()) {

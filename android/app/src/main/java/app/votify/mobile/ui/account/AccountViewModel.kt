@@ -333,14 +333,14 @@ class AccountViewModel(
                     val cloud = client.pullFullCloudSync(token, uid)
                     val localEmpty = !sync.hasLocalData()
                     when {
-                        cloud != null && localEmpty -> {
+                        cloud != null -> {
                             if (cloud.favorites.isNotEmpty() || cloud.playlists.isNotEmpty() || cloud.customPrefs.isNotBlank()) {
                                 CloudSyncAuto.suppressFor(20000)
                                 sync.importBlob(cloud)
                                 _events.tryEmit(AccountEvent.DataRestored)
                             }
                         }
-                        cloud == null && !localEmpty -> {
+                        !localEmpty -> {
                             client.publishLibrary(token, uid, sync.exportBlob())
                             _events.tryEmit(AccountEvent.DataSaved)
                         }

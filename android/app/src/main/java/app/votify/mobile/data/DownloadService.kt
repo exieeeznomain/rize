@@ -22,10 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Offline downloads run in a foreground service: the process survives the screen being off
@@ -41,17 +39,18 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class DownloadService : Service() {
 
-    private data class QueuedTrack(val id: String, val title: String, val artist: String = "", val cover: String = "")
+    private data class QueuedTrack(
+        val id: String, val title: String, val artist: String, val cover: String,
+        val export: Boolean, val tree: android.net.Uri?,
+    )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queue = ArrayDeque<QueuedTrack>()
-
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var queue = DownloadQueue<QueuedTrack>(parallel = DOWNLOAD_WORKERS)
     private var worker: Job? = null
-    private val done = AtomicInteger(0)
-    private val failed = AtomicInteger(0)
     private var cancelled = false
-    private var exportToDevice = false
-    private var targetTreeUri: android.net.Uri? = null
+    private val fractions = mutableMapOf<String, Double>()
+    private val rejectedRecordings = mutableMapOf<QueuedTrack, MutableSet<String>>()
+    private var lastIndex = -1
     private var lastPercent = -1
     private var lastPush = 0L
 
@@ -66,7 +65,7 @@ class DownloadService : Service() {
         if (intent?.action == ACTION_CANCEL) {
             DiagnosticLogger.logDownload("DownloadService: CANCEL requested")
             cancelled = true
-            queue.clear()
+            queue = DownloadQueue(parallel = DOWNLOAD_WORKERS)
             stopWorker()
             DownloadTracker.clearAllProgress()
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -74,15 +73,8 @@ class DownloadService : Service() {
             return START_NOT_STICKY
         }
 
-        if (intent?.action == ACTION_DOWNLOAD_PLAYLIST) {
-            queue.clear()
-            done.set(0)
-            failed.set(0)
-            exportToDevice = intent.getBooleanExtra(EXTRA_EXPORT_TO_DEVICE, false)
-            val treeStr = intent.getStringExtra(EXTRA_TARGET_TREE_URI).orEmpty()
-            targetTreeUri = if (treeStr.isNotBlank()) android.net.Uri.parse(treeStr) else null
-        }
-
+        val exportToDevice = intent?.getBooleanExtra(EXTRA_EXPORT_TO_DEVICE, false) == true
+        val targetTreeUri = intent?.getStringExtra(EXTRA_TARGET_TREE_URI)?.let(android.net.Uri::parse)
         val ids = intent?.getStringArrayListExtra(EXTRA_IDS).orEmpty()
         if (ids.isEmpty()) {
             if (worker?.isActive != true) stopSelf()
@@ -93,15 +85,19 @@ class DownloadService : Service() {
         val covers = intent?.getStringArrayListExtra(EXTRA_COVERS).orEmpty()
         DiagnosticLogger.logDownload("DownloadService: queued=${ids.size}, exportToDevice=$exportToDevice, customFolder=${targetTreeUri != null}")
         ids.forEachIndexed { i, id ->
-            queue.add(QueuedTrack(id, titles.getOrElse(i) { "" }, artists.getOrElse(i) { "" }, covers.getOrElse(i) { "" }))
+            queue.add(QueuedTrack(id, titles.getOrElse(i) { "" }, artists.getOrElse(i) { "" },
+                covers.getOrElse(i) { "" }, exportToDevice, targetTreeUri))
         }
 
-        // A fresh batch restarts the counters; extra tracks queued mid-run extend the total
-        // (it is recomputed from done + failed + queue size on every track).
-        push(done.get(), done.get() + failed.get() + queue.size, titles.firstOrNull().orEmpty(), 0, known = false)
+        push(queue.completed, queue.total, titles.firstOrNull().orEmpty(), queue.completed * 100 / queue.total, known = false)
         if (worker?.isActive != true) {
             cancelled = false
-            worker = scope.launch { drain() }
+            worker = scope.launch {
+                do {
+                    drain(queue)
+                } while (queue.completed < queue.total)
+                finish()
+            }
         }
         return START_NOT_STICKY
     }
@@ -118,54 +114,51 @@ class DownloadService : Service() {
         worker = null
     }
 
-    private suspend fun drain() {
+    private suspend fun drain(batch: DownloadQueue<QueuedTrack>) {
         val music = VotifyApp.instance.music
-        while (!cancelled && queue.isNotEmpty()) {
-            // Пачками по PARALLEL: разбор страницы и получение ссылки занимают секунды,
-            // из-за последовательной загрузки плейлист мог уходить в часы.
-            val batch = ArrayList<QueuedTrack>(PARALLEL)
-            repeat(PARALLEL) { if (queue.isNotEmpty()) batch += queue.removeFirst() }
-            val base = done.get() + failed.get()
-            val total = base + batch.size + queue.size
-            // Пока качается эта пачка, готовим ссылки на следующую: разбор страницы
-            // YouTube занимает секунды и раньше шёл в общее время загрузки.
-            val upcoming = queue.take(PARALLEL * 2).map { it.id }
-            if (upcoming.isNotEmpty()) music.preload(upcoming)
-            coroutineScope {
-                batch.forEachIndexed { i, item ->
-                    launch {
-                        val index = base + i
-                        push(index, total, item.title, 0, known = false)
-                        val ok = music.downloadTrackTracked(item.id) { received, bytes ->
-                            if (cancelled) return@downloadTrackTracked
-                            val fraction = if (bytes > 0) (received.toDouble() / bytes.toDouble()).coerceIn(0.0, 1.0) else 0.0
-                            val percent = (((index + fraction) / total) * 100).toInt().coerceIn(0, 100)
-                            throttledPush(index, total, item.title, percent, known = bytes > 0)
-                        }
-                        if (ok && !cancelled && exportToDevice) {
-                            val fmt = VotifyApp.instance.getCurrentCustomPrefs().downloadFormat
-                            val tree = targetTreeUri
-                            if (tree != null) {
-                                music.exportTrackToTreeUri(this@DownloadService, tree, item.id, item.title, item.artist, fmt, item.cover)
-                            } else {
-                                music.exportTrack(this@DownloadService, item.id, item.title, item.artist, fmt, item.cover)
-                            }
-                        }
-                        if (ok) done.incrementAndGet() else failed.incrementAndGet()
+        batch.drain(onFailure = { item, error ->
+            rejectedRecordings.remove(item)
+            DiagnosticLogger.logDownload("Download failed: id=${item.id}, ${error.javaClass.simpleName}")
+        }) { item ->
+            val slot = item.id + "|" + item.export + "|" + item.tree
+            try {
+                updateProgress(batch, slot, item.title, 0, -1)
+                val excluded = rejectedRecordings.getOrPut(item) { mutableSetOf() }
+                val ok = music.downloadPlaylistTrack(item.id, excluded) { received, bytes ->
+                    scope.launch {
+                        if (batch === queue && slot in fractions) updateProgress(batch, slot, item.title, received, bytes)
                     }
                 }
+                rejectedRecordings.remove(item)
+                if (!ok || !item.export) ok else withContext(Dispatchers.IO) {
+                    val format = VotifyApp.instance.getCurrentCustomPrefs().downloadFormat
+                    if (item.tree != null) {
+                        music.exportTrackToTreeUri(this@DownloadService, item.tree, item.id, item.title, item.artist, format, item.cover)
+                    } else {
+                        music.exportTrack(this@DownloadService, item.id, item.title, item.artist, format, item.cover)
+                    }
+                }
+            } finally {
+                fractions.remove(slot)
             }
         }
-        finish()
+    }
+
+    private fun updateProgress(batch: DownloadQueue<QueuedTrack>, slot: String, title: String, received: Long, bytes: Long) {
+        val fraction = if (bytes > 0) (received.toDouble() / bytes).coerceIn(0.0, 1.0) else 0.0
+        fractions[slot] = maxOf(fractions[slot] ?: 0.0, fraction)
+        val percent = ((batch.completed + fractions.values.sum()) * 100 / batch.total).toInt().coerceIn(0, 99)
+        throttledPush(batch.completed, batch.total, title, percent, known = bytes > 0 || batch.completed > 0)
     }
 
     /** Notification posts are rate-limited: percent changes only, at most ~3 per second. */
     @Synchronized
     private fun throttledPush(index: Int, total: Int, title: String, percent: Int, known: Boolean) {
-        if (percent == lastPercent) return
+        if (percent == lastPercent && index == lastIndex) return
         val now = SystemClock.elapsedRealtime()
         if (percent != 100 && percent != 0 && now - lastPush < 330) return
         lastPush = now
+        lastIndex = index
         lastPercent = percent
         push(index, total, title, percent, known)
     }
@@ -173,6 +166,7 @@ class DownloadService : Service() {
     @Synchronized
     private fun push(index: Int, total: Int, title: String, percent: Int, known: Boolean) {
         val text = when {
+            total > 1 && known && percent == 0 -> "${index + 1}/$total · $title"
             total > 1 && known -> getString(R.string.notif_download_queue, index + 1, total, percent)
             total > 1 -> getString(R.string.notif_download_queue_preparing, index + 1, total)
             known -> getString(R.string.notif_download_track, title, percent)
@@ -192,8 +186,8 @@ class DownloadService : Service() {
     }
 
     private fun finish() {
-        val ok = done.get()
-        val bad = failed.get()
+        val ok = queue.done
+        val bad = queue.failed
         val total = ok + bad
         DiagnosticLogger.logDownload("DownloadService: finish ok=$ok, failed=$bad, cancelled=$cancelled")
         val text = when {
@@ -208,8 +202,7 @@ class DownloadService : Service() {
             // Leave the result in the shade, but stop being a foreground service.
             stopForeground(STOP_FOREGROUND_DETACH)
         }
-        done.set(0)
-        failed.set(0)
+        queue = DownloadQueue(parallel = DOWNLOAD_WORKERS)
         lastPercent = -1
         cancelled = false
         stopSelf()
@@ -270,10 +263,9 @@ class DownloadService : Service() {
         private const val EXTRA_COVERS = "covers"
         private const val EXTRA_EXPORT_TO_DEVICE = "export_to_device"
         private const val EXTRA_TARGET_TREE_URI = "target_tree_uri"
+        private const val DOWNLOAD_WORKERS = 4
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 4201
-        /** Сколько треков качаем одновременно (плейлист перестал уходить в часы). */
-        private const val PARALLEL = 4
 
         fun startPlaylist(
             context: Context,
@@ -285,19 +277,22 @@ class DownloadService : Service() {
             targetTreeUri: android.net.Uri? = null,
         ) {
             if (ids.isEmpty()) return
-            val intent = Intent(context, DownloadService::class.java).apply {
-                action = ACTION_DOWNLOAD_PLAYLIST
-                putStringArrayListExtra(EXTRA_IDS, ArrayList(ids))
-                putStringArrayListExtra(EXTRA_TITLES, ArrayList(titles))
-                putStringArrayListExtra(EXTRA_ARTISTS, ArrayList(artists))
-                putStringArrayListExtra(EXTRA_COVERS, ArrayList(covers))
-                putExtra(EXTRA_EXPORT_TO_DEVICE, exportToDevice)
-                if (targetTreeUri != null) {
-                    putExtra(EXTRA_TARGET_TREE_URI, targetTreeUri.toString())
+            // Bound Binder payloads even for hundreds of long artwork URLs.
+            ids.indices.chunked(64).forEach { indices ->
+                val intent = Intent(context, DownloadService::class.java).apply {
+                    action = ACTION_DOWNLOAD_PLAYLIST
+                    putStringArrayListExtra(EXTRA_IDS, ArrayList(indices.map { ids[it] }))
+                    putStringArrayListExtra(EXTRA_TITLES, ArrayList(indices.map { titles.getOrNull(it).orEmpty() }))
+                    if (exportToDevice) {
+                        putStringArrayListExtra(EXTRA_ARTISTS, ArrayList(indices.map { artists.getOrNull(it).orEmpty() }))
+                        putStringArrayListExtra(EXTRA_COVERS, ArrayList(indices.map { covers.getOrNull(it).orEmpty().takeIf { url -> url.length <= 2048 }.orEmpty() }))
+                        putExtra(EXTRA_EXPORT_TO_DEVICE, true)
+                        if (targetTreeUri != null) putExtra(EXTRA_TARGET_TREE_URI, targetTreeUri.toString())
+                    }
                 }
+                runCatching { ContextCompat.startForegroundService(context, intent) }
+                    .onFailure { startBestEffort(context, intent) }
             }
-            runCatching { ContextCompat.startForegroundService(context, intent) }
-                .onFailure { startBestEffort(context, intent) }
         }
 
         fun cancel(context: Context) {

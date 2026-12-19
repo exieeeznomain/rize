@@ -21,7 +21,7 @@ sealed interface LyricsState {
     data object Hidden : LyricsState
     data object Loading : LyricsState
     data object NotFound : LyricsState
-    data class Loaded(val lyrics: Lyrics) : LyricsState
+    data class Loaded(val lyrics: Lyrics, val trackId: String) : LyricsState
 }
 
 /**
@@ -81,7 +81,7 @@ class PlayerViewModel(
                 ?.let(Lyrics::from)
             // Ignore late results for a track that is no longer current.
             if (player.state.value.current?.id != id) return@launch
-            _lyrics.update { if (result != null) LyricsState.Loaded(result) else LyricsState.NotFound }
+            _lyrics.update { if (result != null) LyricsState.Loaded(result, id) else LyricsState.NotFound }
         }
     }
 }

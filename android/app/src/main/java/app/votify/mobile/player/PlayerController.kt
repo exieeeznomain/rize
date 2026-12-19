@@ -147,20 +147,14 @@ class PlayerController(
 
         override fun onPlayerError(error: PlaybackException) {
             app.votify.mobile.data.DiagnosticLogger.logPlay("onPlayerError: ${error.errorCodeName} (${error.message})")
-            // Один неоткрывшийся трек не должен обрывать всю очередь: переходим
-            // к следующему. Раньше здесь только записывалась ошибка, и воспроизведение
-            // останавливалось насмерть.
-            val p = controller
-            val canContinue = p != null && p.isConnected && p.hasNextMediaItem()
-            if (canContinue) {
-                _state.update { it.copy(error = null, isBuffering = true) }
-                runCatching {
-                    p!!.seekToNextMediaItem()
-                    if (!p.playWhenReady) p.play()
-                }
-                return
+            controller?.pause()
+            _state.update {
+                it.copy(
+                    error = "Не удалось воспроизвести «${it.current?.title.orEmpty()}»",
+                    isBuffering = false,
+                    isPlaying = false,
+                )
             }
-            _state.update { it.copy(error = error.localizedMessage ?: "Playback error", isBuffering = false) }
         }
     }
 
@@ -350,7 +344,7 @@ class PlayerController(
             connect { it.play() }
             return
         }
-        if (c.isPlaying) c.pause() else {
+        if (c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED) c.pause() else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
         }
@@ -392,7 +386,14 @@ class PlayerController(
             }
             return
         }
-        if (c.hasNextMediaItem()) c.seekToNextMediaItem()
+        if (c.hasNextMediaItem()) {
+            val recovering = c.playerError != null
+            c.seekToNextMediaItem()
+            if (recovering) {
+                c.prepare()
+                c.play()
+            }
+        }
     }
 
     /**

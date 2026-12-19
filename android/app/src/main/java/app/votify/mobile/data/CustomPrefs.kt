@@ -234,12 +234,14 @@ fun AppTheme.toPrefsPair(): Pair<String, String> = when (this) {
 enum class PlayerDesign(val key: String, val assetUrl: String) {
     Rize("rize", "file:///android_asset/rize-web/player.html"),
     Spotisy("spotisy", "file:///android_asset/rize-web/player-spotisy.html"),
-    Pixel("pixel", "file:///android_asset/rize-web/player-pixel.html");
+    Pixel("pixel", "file:///android_asset/rize-web/player-pixel.html"),
+    AppleMusic("apple", "file:///android_asset/rize-web/player-apple-music.html");
 
     companion object {
         fun fromKey(key: String?): PlayerDesign = when (key?.trim()?.lowercase()) {
             Spotisy.key -> Spotisy
             Pixel.key -> Pixel
+            AppleMusic.key -> AppleMusic
             else -> Rize
         }
     }

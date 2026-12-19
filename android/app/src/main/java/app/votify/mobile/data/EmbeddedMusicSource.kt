@@ -60,24 +60,23 @@ object EmbeddedMusicSource {
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
 
-    /**
-     * Отдельный клиент для скачивания: пул побольше (качаем несколькими соединениями
-     * сразу) и более длинный таймаут чтения — долгий трек на слабой сети не должен
-     * обрываться на середине.
-     */
-    private val downloadHttp: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
-        .build()
+    // NewPipe and provider fallback requests are synchronous on the download worker.
+    // Bound the whole lookup, including all fallback hosts, separately from the audio transfer.
+    private val lookupDeadline = ThreadLocal<Long>()
+    private val skipDownloadProbe = ThreadLocal<Boolean>()
+
+    private fun OkHttpClient.sourceCall(request: OkHttpRequest): okhttp3.Call {
+        val deadline = lookupDeadline.get() ?: return newCall(request)
+        val remaining = deadline - System.nanoTime()
+        if (remaining <= 0) throw java.net.SocketTimeoutException("Время поиска аудио истекло")
+        val client = if (this === http) getEffectiveHttpClient() else this
+        return client.newCall(request).apply {
+            timeout().timeout(minOf(remaining, TimeUnit.SECONDS.toNanos(8)), TimeUnit.NANOSECONDS)
+        }
+    }
 
     /** YouTube stream URLs live ~6h — cache 4h to be safe. */
     private const val STREAM_TTL_MS = 4 * 60 * 60 * 1000L
-
-    /** Сколько параллельных соединений качает один трек (HTTP Range). */
-    private const val MAX_CHUNKS = 4
-    /** Мелкие файлы нарезать бессмысленно — только лишние запросы. */
-    private const val CHUNK_MIN_SIZE = 320L * 1024L
 
     /** Живой чарт Apple Music (Россия): что слушают прямо сейчас, без ключа и регистрации. */
     private const val CHART_URL = "https://rss.marketingtools.apple.com/api/v2/ru/music/most-played/50/songs.json"
@@ -107,7 +106,9 @@ private var trendingCache: Pair<Long, List<Track>>? = null
 
 private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
-    private data class CachedUrl(val url: String, val at: Long)
+    private data class CachedUrl(val url: String, val at: Long, val recordingId: String? = null)
+
+    private class AudioHttpException(val status: Int) : IOException("HTTP $status")
 
     @Volatile
     private var initialized = false
@@ -230,6 +231,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         music: Boolean,
         limit: Int,
         strictDuration: Boolean = true,
+        keepAlternativeUploads: Boolean = false,
     ): List<Track> {
         val service = ServiceList.YouTube
         val handler = if (music) {
@@ -246,7 +248,9 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             .filter { !strictDuration || it.duration in MIN_TRACK_SECONDS..MAX_TRACK_SECONDS }
             .mapNotNull { it.toTrack() }
             .distinctBy { it.id }
-            .distinctBy { "${it.artist}|${it.title}".lowercase() }
+            .let { items ->
+                if (keepAlternativeUploads) items else items.distinctBy { "${it.artist}|${it.title}".lowercase() }
+            }
             .take(limit)
     }
 
@@ -556,6 +560,9 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
     fun downloadTrack(
         trackId: String,
         quality: AudioQuality,
+        probeBeforeDownload: Boolean = false,
+        rejectedRecordings: MutableSet<String> = mutableSetOf(),
+        deferAlternatives: Boolean = false,
         onProgress: (received: Long, total: Long) -> Unit = { _, _ -> },
     ): java.io.File {
         ensureInit()
@@ -566,39 +573,86 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             DiagnosticLogger.logDownload("cache hit: id=$trackId (${target.length()} bytes)")
             return target
         }
-        val resolved = resolveAudioUrl(trackId, quality)
-        val audioUrl = if (resolved.contains(".m3u8") || resolved.contains("stream/hls")) {
-            resolveTrackViaYoutubeFallback(trackId, quality) ?: resolved
-        } else {
-            resolved
+        val deferOnFirstFailure = deferAlternatives && rejectedRecordings.isEmpty()
+        while (true) {
+            val startedAt = System.nanoTime()
+            lookupDeadline.set(startedAt + TimeUnit.SECONDS.toNanos(22))
+            skipDownloadProbe.set(!probeBeforeDownload)
+            val source = try {
+                if (trackId.startsWith("am_")) {
+                    resolveAppleSource(trackId, quality, rejectedRecordings, forDownload = true)
+                } else {
+                    val resolved = resolveAudioUrl(trackId, quality)
+                    val direct = if (isPlaylistStream(resolved)) {
+                        resolveTrackViaYoutubeFallback(trackId, quality) ?: throw IOException("Нет прямого аудиопотока")
+                    } else resolved
+                    CachedUrl(direct, System.currentTimeMillis())
+                }
+            } catch (e: IOException) {
+                val lookupMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+                DiagnosticLogger.logDownload("id=$trackId lookup failed after ${lookupMs}ms: ${e.message}")
+                throw e
+            } finally {
+                lookupDeadline.remove()
+                skipDownloadProbe.remove()
+            }
+
+            val lookupMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+            try {
+                return saveDownload(trackId, source.url, target, lookupMs, onProgress)
+            } catch (e: AudioHttpException) {
+                val recording = source.recordingId
+                if (recording == null || e.status !in setOf(403, 404, 410)) throw e
+                rejectedRecordings.add(recording)
+                if (rejectedRecordings.size >= 4) throw NoMatchingRecordingException()
+                if (deferOnFirstFailure) {
+                    DiagnosticLogger.logDownload("id=$trackId source=$recording rejected (${e.status}), alternatives deferred")
+                    throw e
+                }
+                DiagnosticLogger.logDownload("id=$trackId source=$recording rejected (${e.status}), checking alternatives")
+                onProgress(0, -1)
+            }
         }
-        val url = stripRangeParam(audioUrl)
-        DiagnosticLogger.logDownload("downloadTrack start: id=$trackId, quality=$quality, host=${runCatching { java.net.URI(url).host }.getOrNull()}")
-        val tmp = java.io.File(dir, downloadName(trackId) + ".tmp")
+    }
+
+    private fun saveDownload(
+        trackId: String,
+        url: String,
+        target: java.io.File,
+        lookupMs: Long,
+        onProgress: (Long, Long) -> Unit,
+    ): java.io.File {
+        val transferStart = System.nanoTime()
+        var firstProgressMs: Long? = null
+        val tmp = java.io.File.createTempFile("rize-", ".tmp", target.parentFile)
         try {
-            downloadInChunks(url, tmp, onProgress)
-        } catch (e: Throwable) {
-            if (e is InterruptedException) throw e
-            // Диапазоны не поддерживаются или поток оборвался — страхуем обычной загрузкой.
+            downloadWhole(stripRangeParam(url), tmp) { received, total ->
+                if (firstProgressMs == null && received > 0) {
+                    firstProgressMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - transferStart)
+                }
+                onProgress(received, total)
+            }
+            if (!tmp.renameTo(target)) throw IOException("Не удалось сохранить файл")
+            val transferMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - transferStart)
+            DiagnosticLogger.logDownload("id=$trackId lookup=${lookupMs}ms firstProgress=${firstProgressMs}ms transfer=${transferMs}ms bytes=${target.length()}")
+            return target
+        } catch (e: IOException) {
+            val transferMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - transferStart)
+            DiagnosticLogger.logDownload("id=$trackId lookup=${lookupMs}ms transfer failed after ${transferMs}ms: ${e.message}")
+            streamCache.entries.forEach { (key, value) ->
+                if (value.url == url) streamCache.remove(key, value)
+            }
+            throw e
+        } finally {
             tmp.delete()
-            downloadWhole(url, tmp, onProgress)
         }
-        if (tmp.length() == 0L) {
-            tmp.delete()
-            throw IOException("Пустой файл")
-        }
-        if (!tmp.renameTo(target)) {
-            tmp.delete()
-            throw IOException("Не удалось сохранить файл")
-        }
-        return target
     }
 
     private fun fetchCoverJpeg(coverUrl: String): ByteArray? {
         if (coverUrl.isBlank()) return null
         return runCatching {
             val req = okhttp3.Request.Builder().url(coverUrl).build()
-            http.newCall(req).execute().use { resp ->
+            http.sourceCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val raw = resp.body?.bytes() ?: return null
                 val bmp = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return raw
@@ -641,48 +695,57 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         return out.toByteArray()
     }
 
-    private fun buildId3v2WithCover(
-        audioBytes: ByteArray,
+    private fun writeExport(
+        cachedFile: java.io.File,
+        out: java.io.OutputStream,
         title: String,
         artist: String,
-        coverJpeg: ByteArray?,
-    ): ByteArray {
-        var audioOffset = 0
-        if (audioBytes.size >= 10 &&
-            audioBytes[0] == 'I'.code.toByte() &&
-            audioBytes[1] == 'D'.code.toByte() &&
-            audioBytes[2] == '3'.code.toByte()
-        ) {
-            val tagSize = ((audioBytes[6].toInt() and 0x7F) shl 21) or
-                ((audioBytes[7].toInt() and 0x7F) shl 14) or
-                ((audioBytes[8].toInt() and 0x7F) shl 7) or
-                (audioBytes[9].toInt() and 0x7F)
-            val end = 10 + tagSize
-            if (end in 10..audioBytes.size) audioOffset = end
-        }
+        coverUrl: String,
+    ) {
+        cachedFile.inputStream().use { input ->
+            val audioBytes = input.readNBytesCompat(10)
+            input.channel.position(0L)
+            if (!isMp3Bytes(audioBytes)) {
+                input.copyTo(out)
+                return
+            }
+            val coverJpeg = fetchCoverJpeg(coverUrl)
+            var audioOffset = 0
+            if (audioBytes.size >= 10 &&
+                audioBytes[0] == 'I'.code.toByte() &&
+                audioBytes[1] == 'D'.code.toByte() &&
+                audioBytes[2] == '3'.code.toByte()
+            ) {
+                val tagSize = ((audioBytes[6].toInt() and 0x7F) shl 21) or
+                    ((audioBytes[7].toInt() and 0x7F) shl 14) or
+                    ((audioBytes[8].toInt() and 0x7F) shl 7) or
+                    (audioBytes[9].toInt() and 0x7F)
+                val end = 10 + tagSize
+                if (end.toLong() in 10L..cachedFile.length()) audioOffset = end
+            }
 
-        val frames = java.io.ByteArrayOutputStream()
-        fun textPayload(text: String): ByteArray = byteArrayOf(3) + text.toByteArray(Charsets.UTF_8)
-        frames.write(id3Frame("TIT2", textPayload(title)))
-        frames.write(id3Frame("TPE1", textPayload(artist)))
-        if (coverJpeg != null && coverJpeg.isNotEmpty()) {
-            val apic = java.io.ByteArrayOutputStream(16 + coverJpeg.size)
-            apic.write(0) // ISO-8859-1
-            apic.write("image/jpeg".toByteArray(Charsets.US_ASCII))
-            apic.write(0)
-            apic.write(3) // Cover (front)
-            apic.write(0) // empty description
-            apic.write(coverJpeg)
-            frames.write(id3Frame("APIC", apic.toByteArray()))
+            val frames = java.io.ByteArrayOutputStream()
+            fun textPayload(text: String): ByteArray = byteArrayOf(3) + text.toByteArray(Charsets.UTF_8)
+            frames.write(id3Frame("TIT2", textPayload(title)))
+            frames.write(id3Frame("TPE1", textPayload(artist)))
+            if (coverJpeg != null && coverJpeg.isNotEmpty()) {
+                val apic = java.io.ByteArrayOutputStream(16 + coverJpeg.size)
+                apic.write(0) // ISO-8859-1
+                apic.write("image/jpeg".toByteArray(Charsets.US_ASCII))
+                apic.write(0)
+                apic.write(3) // Cover (front)
+                apic.write(0) // empty description
+                apic.write(coverJpeg)
+                frames.write(id3Frame("APIC", apic.toByteArray()))
+            }
+            val frameBytes = frames.toByteArray()
+            out.write("ID3".toByteArray(Charsets.US_ASCII))
+            out.write(byteArrayOf(3, 0, 0)) // ID3v2.3.0
+            out.write(id3SyncSafe(frameBytes.size))
+            out.write(frameBytes)
+            input.channel.position(audioOffset.toLong())
+            input.copyTo(out)
         }
-        val frameBytes = frames.toByteArray()
-        val out = java.io.ByteArrayOutputStream(10 + frameBytes.size + (audioBytes.size - audioOffset))
-        out.write("ID3".toByteArray(Charsets.US_ASCII))
-        out.write(byteArrayOf(3, 0, 0)) // ID3v2.3.0
-        out.write(id3SyncSafe(frameBytes.size))
-        out.write(frameBytes)
-        out.write(audioBytes, audioOffset, audioBytes.size - audioOffset)
-        return out.toByteArray()
     }
 
     /**
@@ -718,11 +781,6 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             val baseName = "$safeArtist - $safeTitle"
             val fileName = "$baseName.$ext"
 
-            val rawAudio = cachedFile.readBytes()
-            val coverJpeg = fetchCoverJpeg(coverUrl)
-            val canEmbedId3 = isMp3Bytes(rawAudio)
-            val finalAudio = if (canEmbedId3) buildId3v2WithCover(rawAudio, title, artist, coverJpeg) else rawAudio
-
             val resolver = context.contentResolver
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 val contentValues = android.content.ContentValues().apply {
@@ -734,11 +792,17 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                 }
                 val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
                     ?: return false
-                resolver.openOutputStream(uri)?.use { it.write(finalAudio) }
+                try {
+                    val output = resolver.openOutputStream(uri) ?: throw java.io.IOException("Ошибка записи")
+                    output.use { writeExport(cachedFile, it, title, artist, coverUrl) }
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw e
+                }
             } else {
                 val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
                 val targetDir = java.io.File(downloadsDir, "RIZE").apply { mkdirs() }
-                java.io.File(targetDir, fileName).writeBytes(finalAudio)
+                java.io.File(targetDir, fileName).outputStream().use { writeExport(cachedFile, it, title, artist, coverUrl) }
             }
             true
         }.getOrDefault(false)
@@ -777,11 +841,6 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             val baseName = "$safeArtist - $safeTitle"
             val fileName = "$baseName.$ext"
 
-            val rawAudio = cachedFile.readBytes()
-            val coverJpeg = fetchCoverJpeg(coverUrl)
-            val canEmbedId3 = isMp3Bytes(rawAudio)
-            val finalAudio = if (canEmbedId3) buildId3v2WithCover(rawAudio, title, artist, coverJpeg) else rawAudio
-
             val docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
             val parentDocUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
             val targetUri = android.provider.DocumentsContract.createDocument(
@@ -791,129 +850,70 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                 fileName,
             ) ?: return false
 
-            context.contentResolver.openOutputStream(targetUri)?.use { it.write(finalAudio) } ?: return false
+            try {
+                val output = context.contentResolver.openOutputStream(targetUri) ?: throw java.io.IOException("Ошибка записи")
+                output.use { writeExport(cachedFile, it, title, artist, coverUrl) }
+            } catch (e: Exception) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, targetUri) }
+                throw e
+            }
             true
         }.getOrDefault(false)
     }
 
-    /**
-     * Качает трек кусками в несколько соединений (HTTP Range). Одно соединение с
-     * googlevideo упирается в собственный потолок скорости, поэтому плейлист из
-     * сотни треков уходил в часы; 4 потока на трек дают кратный прирост.
-     * Если размер неизвестен или файл мелкий — качаем в один поток.
-     */
-    private fun downloadInChunks(url: String, tmp: java.io.File, onProgress: (Long, Long) -> Unit) {
-        val total = contentLength(url)
-        val chunks = when {
-            total <= 0L -> throw IOException("Диапазоны не поддерживаются")
-            total < CHUNK_MIN_SIZE -> 1
-            total < 1_500_000L -> 2
-            else -> MAX_CHUNKS
-        }
-        if (chunks == 1) {
-            downloadWhole(url, tmp, onProgress, total)
-            return
-        }
-
-        val received = java.util.concurrent.atomic.AtomicLong(0)
-        val lock = Any()
-        var reported = 0L
-        val report: (Long) -> Unit = { value ->
-            synchronized(lock) {
-                if (value - reported >= 256 * 1024 || value >= total) {
-                    reported = value
-                    onProgress(value.coerceAtMost(total), total)
+    /** Fetch a song in one request whenever the server returns the entire file. */
+    private fun downloadWhole(url: String, tmp: java.io.File, onProgress: (Long, Long) -> Unit) {
+        val host = url.toHttpUrl().host
+        val requestRanges = host == "googlevideo.com" || host.endsWith(".googlevideo.com")
+        val client = getEffectiveHttpClient().newBuilder()
+            .connectTimeout(if (requestRanges) 5 else 10, TimeUnit.SECONDS)
+            .readTimeout(if (requestRanges) 12 else 20, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.MINUTES)
+            .build()
+        val rangePattern = Regex("""bytes (\d+)-(\d+)/(\d+)""")
+        var offset = 0L
+        var total: Long? = null
+        var validator: String? = null
+        tmp.outputStream().buffered().use { output ->
+            do {
+                val request = OkHttpRequest.Builder().url(url).header("Accept-Encoding", "identity")
+                if (requestRanges) {
+                    val rangeSize = if (offset == 0L) 256 * 1024L else 1024 * 1024L
+                    val lastByte = minOf(offset + rangeSize, total ?: Long.MAX_VALUE) - 1
+                    request.header("Range", "bytes=$offset-$lastByte")
+                } else if (offset > 0) {
+                    request.header("Range", "bytes=$offset-")
                 }
-            }
-        }
-
-        java.io.RandomAccessFile(tmp, "rw").use { file ->
-            file.setLength(total)
-            val errors = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
-            val workers = (0 until chunks).map { index ->
-                val start = total * index / chunks
-                val end = if (index == chunks - 1) total - 1 else (total * (index + 1) / chunks) - 1
-                Thread {
-                    runCatching {
-                        val request = OkHttpRequest.Builder()
-                            .url(url)
-                            .header("Range", "bytes=$start-$end")
-                            .build()
-                        downloadHttp.newCall(request).execute().use { resp ->
-                            // 200 вместо 206 — сервер Range не умеет: пишем в один поток.
-                            if (resp.code != 206) throw IOException("HTTP ${resp.code}")
-                            val body = resp.body ?: throw IOException("Пустой ответ")
-                            body.byteStream().use { input ->
-                                val buffer = ByteArray(64 * 1024)
-                                var offset = start
-                                while (true) {
-                                    val read = input.read(buffer)
-                                    if (read == -1) break
-                                    synchronized(file) {
-                                        file.seek(offset)
-                                        file.write(buffer, 0, read)
-                                    }
-                                    offset += read
-                                    report(received.addAndGet(read.toLong()))
-                                }
-                            }
-                        }
-                    }.onFailure { errors += it }
-                }.apply { isDaemon = true }
-            }
-            workers.forEach { it.start() }
-            workers.forEach { it.join() }
-            if (errors.isNotEmpty()) throw errors.first()
-        }
-        onProgress(total, total)
-        if (tmp.length() != total) throw IOException("Файл докачан не полностью")
-    }
-
-    /** Обычная последовательная загрузка — страховка и вариант для мелких файлов. */
-    private fun downloadWhole(
-        url: String,
-        tmp: java.io.File,
-        onProgress: (Long, Long) -> Unit,
-        knownTotal: Long = -1L,
-    ) {
-        val request = OkHttpRequest.Builder().url(url).build()
-        downloadHttp.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            runCatching {
-                val body = resp.body ?: throw IOException("Пустой ответ")
-                val total = if (knownTotal > 0) knownTotal else body.contentLength()
-                onProgress(0L, total)
-                body.byteStream().use { input ->
-                    tmp.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var received = 0L
-                        var reported = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            received += read
-                            // Throttle UI updates: report at most every 256 KiB.
-                            if (received - reported >= 256 * 1024) {
-                                reported = received
-                                onProgress(received, total)
-                            }
-                        }
-                        onProgress(received, if (total > 0) total else received)
+                if (offset > 0) validator?.let { request.header("If-Range", it) }
+                client.newCall(request.build()).execute().use { response ->
+                    if (!response.isSuccessful) throw AudioHttpException(response.code)
+                    val body = response.body ?: throw IOException("Пустой ответ")
+                    val type = body.contentType()?.toString().orEmpty().lowercase()
+                    if (type.startsWith("text/") || "mpegurl" in type || "json" in type || "xml" in type) {
+                        throw IOException("Вместо аудио получен ответ $type")
                     }
+                    if (response.code != 206) {
+                        if (offset != 0L) throw IOException("Сервер не продолжил скачивание")
+                        copyDownload(body.byteStream(), output, body.contentLength(), progress = onProgress)
+                        return
+                    }
+                    val range = rangePattern.matchEntire(response.header("Content-Range").orEmpty())
+                        ?: throw IOException("Неверный диапазон аудио")
+                    val (start, end, size) = range.destructured
+                    val lastByte = end.toLong()
+                    val fullSize = size.toLong()
+                    if (start.toLong() != offset || lastByte < offset || lastByte >= fullSize ||
+                        (total != null && total != fullSize)) {
+                        throw IOException("Некорректное продолжение скачивания")
+                    }
+                    if (offset == 0L) validator = response.header("ETag") ?: response.header("Last-Modified")
+                    total = fullSize
+                    copyDownload(body.byteStream(), output, lastByte - offset + 1L, checkHeader = offset == 0L) { received, _ ->
+                        onProgress(offset + received, fullSize)
+                    }
+                    offset = lastByte + 1L
                 }
-            }.onFailure { tmp.delete(); throw IOException("Не удалось сохранить файл") }
-        }
-    }
-
-    /** Размер файла и поддержка Range — без этого загрузку не нарезать на части. */
-    private fun contentLength(url: String): Long {
-        val request = OkHttpRequest.Builder().url(url).head().build()
-        downloadHttp.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) return -1L
-            val ranges = resp.header("Accept-Ranges")?.equals("bytes", ignoreCase = true) == true
-            val length = resp.header("Content-Length")?.toLongOrNull() ?: -1L
-            return if (ranges && length > 0) length else -1L
+            } while (offset < requireNotNull(total))
         }
     }
 
@@ -939,7 +939,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
     }
 
     private fun cleanFallbackQuery(raw: String): String = raw
-        .replace(Regex("""(?i)\s*[\(\[](?:feat|ft|official|remix|slowed|reverb|prod|audio|video|music video|lyric video|lyrics|clip|hd|hq|4k)[^\)\]]*[\)\]]"""), "")
+        .replace(Regex("""(?i)\s*[\(\[](?:feat|ft|official|prod|audio|video|music video|lyric video|lyrics|clip|hd|hq|4k)[^\)\]]*[\)\]]"""), "")
         .replace(Regex("""(?i)\s*\b(?:feat\.?|ft\.?)\s+[^,\-]+"""), "")
         .replace(Regex("""\s+-\s+Topic\b""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""\s+"""), " ")
@@ -976,7 +976,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                     .url("$base/streams/$videoId")
                     .addHeader("User-Agent", "RIZE-Android/1.5")
                     .build()
-                fastClient.newCall(req).execute().use { resp ->
+                fastClient.sourceCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching null
                     val body = resp.body?.string() ?: return@runCatching null
                     val root = json.parseToJsonElement(body).jsonObject
@@ -1015,7 +1015,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                     .url("$base/api/v1/videos/$videoId")
                     .addHeader("User-Agent", "RIZE-Android/1.5")
                     .build()
-                fastClient.newCall(req).execute().use { resp ->
+                fastClient.sourceCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching null
                     val body = resp.body?.string() ?: return@runCatching null
                     val root = json.parseToJsonElement(body).jsonObject
@@ -1049,7 +1049,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                 .url(url)
                 .addHeader("Range", "bytes=0-1")
                 .build()
-            probeClient.newCall(req).execute().use { resp ->
+            probeClient.sourceCall(req).execute().use { resp ->
                 resp.isSuccessful || resp.code == 206
             }
         }.getOrDefault(false)
@@ -1059,11 +1059,112 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
      * Direct audio URL for a track id. YouTube ids are 11-char video ids; SoundCloud tracks
      * use their page URL as the id. Blocking; cached with a TTL because googlevideo links expire.
      */
+    private fun isPlaylistStream(url: String): Boolean =
+        url.contains(".m3u8", ignoreCase = true) || url.contains("stream/hls", ignoreCase = true)
+
+    private fun resolveAppleSource(
+        trackId: String,
+        quality: AudioQuality,
+        excluded: Set<String> = emptySet(),
+        forDownload: Boolean = false,
+    ): CachedUrl {
+        val cacheKey = "$trackId|${quality.key}"
+        streamCache[cacheKey]?.let {
+            if (System.currentTimeMillis() - it.at < STREAM_TTL_MS &&
+                (it.recordingId == null || it.recordingId !in excluded) && (!forDownload || !isPlaylistStream(it.url))
+            ) return it
+        }
+
+        val stored = runCatching { VotifyApp.instance.database.tracks().byIdSync(trackId) }.getOrNull()
+        val meta = trackMetaCache[trackId]
+        val title = stored?.title ?: meta?.second ?: throw IOException("Нет названия трека Apple Music")
+        val artist = stored?.artist ?: meta?.first.orEmpty()
+        val duration = stored?.duration ?: 0
+        val catalogSource = ApplePlaylist.verifiedSource(trackId)
+        val queryTitle = catalogSource?.title ?: ApplePlaylist.searchTitle(title)
+        val queryArtist = catalogSource?.artist ?: artist
+        val query = listOf(queryArtist.takeUnless { it == "Unknown" }, queryTitle).filterNotNull().joinToString(" ")
+        val attempted = excluded.toMutableSet()
+        var successfulSearches = 0
+        fun remember(id: String, url: String): CachedUrl =
+            CachedUrl(url, System.currentTimeMillis(), id).also { streamCache[cacheKey] = it }
+
+        fun resolveVideo(id: String, verifyDuration: Boolean = false): CachedUrl? {
+            if (!attempted.add(id)) return null
+            val url = "https://www.youtube.com/watch?v=$id"
+            val resolved = runCatching {
+                val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+                if (verifyDuration && duration > 0 && kotlin.math.abs(info.duration - duration) > 8) {
+                    return@runCatching null
+                }
+                pickAudioStream(info.audioStreams, quality)?.getContent()
+            }.getOrNull() ?: return null
+            if (skipDownloadProbe.get() != true && !isStreamReachable(resolved)) return null
+            return remember(id, resolved)
+        }
+
+        for (id in catalogSource?.videoIds.orEmpty()) {
+            resolveVideo(id, verifyDuration = true)?.let { return it }
+        }
+
+        for (music in listOf(true, false)) {
+            val results = runCatching { rawSearch(query, music, 12, strictDuration = false, keepAlternativeUploads = true) }.getOrNull() ?: continue
+            successfulSearches++
+            for (match in ApplePlaylist.matches(queryTitle, queryArtist, duration, results,
+                requireCloseDuration = excluded.isNotEmpty() || catalogSource != null
+            )) {
+                resolveVideo(match.id)?.let { return it }
+            }
+        }
+        val audius = runCatching { searchAudius(query, limit = 8) }.getOrDefault(emptyList())
+        for (match in ApplePlaylist.matches(queryTitle, queryArtist, duration, audius, requireCloseDuration = true)) {
+            if (!attempted.add(match.id)) continue
+            val resolved = resolveAudiusStreamUrl(match.id) ?: continue
+            if (forDownload && isPlaylistStream(resolved)) continue
+            return remember(match.id, resolved)
+        }
+
+        val clientId = getSoundcloudClientId()
+        if (clientId != null) {
+            val results = soundcloudDownloadCandidates(query, clientId)
+            val tracks = results.map { it.first }
+            for (match in ApplePlaylist.matches(queryTitle, queryArtist, duration, tracks, requireCloseDuration = true)) {
+                if (!attempted.add(match.id)) continue
+                val data = results.first { it.first.id == match.id }.second
+                val resolved = parseSoundcloudStreamFromTrackJson(data.toString(), clientId, progressiveOnly = true) ?: continue
+                return remember(match.id, resolved)
+            }
+        }
+        if (forDownload && successfulSearches == 2 && attempted == excluded) throw NoMatchingRecordingException()
+        throw IOException("Не найден доступный источник для трека Apple Music")
+    }
+
+    private fun soundcloudDownloadCandidates(query: String, clientId: String): List<Pair<Track, JsonObject>> {
+        val url = "https://api-v2.soundcloud.com/search/tracks?q=${encode(query)}&limit=8&client_id=$clientId"
+        val body = httpGetString(url) ?: return emptyList()
+        val results = runCatching { json.parseToJsonElement(body).jsonObject["collection"]?.jsonArray }
+            .getOrNull().orEmpty()
+        return results.mapNotNull { element ->
+            val data = element as? JsonObject ?: return@mapNotNull null
+            if (data["policy"]?.jsonPrimitive?.contentOrNull != "ALLOW") return@mapNotNull null
+            val id = data["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val title = data["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val user = data["user"] as? JsonObject
+            val publisher = data["publisher_metadata"] as? JsonObject
+            val artist = publisher?.get("artist")?.jsonPrimitive?.contentOrNull
+                ?: user?.get("username")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val duration = data["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return@mapNotNull null
+            Track(id = "sc_$id", title = title, artist = artist, duration = (duration / 1000).toInt()) to data
+        }
+    }
+
     fun resolveAudioUrl(trackId: String, quality: AudioQuality): String {
         ensureInit()
         val cacheKey = "$trackId|${quality.key}"
         val cached = streamCache[cacheKey]
         if (cached != null && System.currentTimeMillis() - cached.at < STREAM_TTL_MS) return cached.url
+
+        if (trackId.startsWith("am_")) return resolveAppleSource(trackId, quality).url
 
         if (trackId.startsWith("audius_")) {
             val audiusStream = resolveAudiusStreamUrl(trackId)
@@ -1411,7 +1512,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val encodedQuery = java.net.URLEncoder.encode(query, "UTF-8")
         val url = "$AUDIUS_API_BASE/v1/tracks/search?query=$encodedQuery&app_name=$AUDIUS_APP_NAME"
         val request = OkHttpRequest.Builder().url(url).build()
-        val response = runCatching { http.newCall(request).execute() }.getOrNull() ?: return emptyList()
+        val response = runCatching { http.sourceCall(request).execute() }.getOrNull() ?: return emptyList()
         if (!response.isSuccessful) {
             response.close()
             return emptyList()
@@ -1447,7 +1548,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val rawId = trackId.removePrefix("audius_")
         val streamUrl = "$AUDIUS_API_BASE/v1/tracks/$rawId/stream?app_name=$AUDIUS_APP_NAME"
         val req = OkHttpRequest.Builder().url(streamUrl).head().build()
-        val resp = runCatching { http.newCall(req).execute() }.getOrNull()
+        val resp = runCatching { http.sourceCall(req).execute() }.getOrNull()
         val finalUrl = resp?.request?.url?.toString() ?: streamUrl
         resp?.close()
         return finalUrl
@@ -1458,7 +1559,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
     /** lrclib.net — the same source the server used behind /api/lyrics. */
     fun lyrics(track: String, artist: String): LyricsResponse {
         val cleanTrack = track
-            .replace(Regex("""(?i)\s*[\(\[](?:feat|ft|official|remix|slowed|reverb|prod|audio|video|music video|lyric video|lyrics|clip|hd|hq|4k)[^\)\]]*[\)\]]"""), "")
+            .replace(Regex("""(?i)\s*[\(\[](?:feat|ft|official|prod|audio|video|music video|lyric video|lyrics|clip|hd|hq|4k)[^\)\]]*[\)\]]"""), "")
             .replace(Regex("""(?i)\s*-\s*official.*$"""), "")
             .replace(Regex("""(?i)\s*\|\s*official.*$"""), "")
             .replace(Regex("""(?i)\b(?:official\s*(?:music\s*)?video|lyric\s*video|official\s*audio)\b"""), "")
@@ -1500,21 +1601,16 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             }
         }
 
-        // 3. Search query with artist + title (prioritize synced lyrics)
-        val search1 = "https://lrclib.net/api/search?q=${encode("$cleanArtist $cleanTrack")}"
-        runCatching { httpGetString(search1) }.getOrNull()?.let { body ->
-            val list = runCatching { json.decodeFromString<List<LrcLibTrack>>(body) }.getOrNull().orEmpty()
-            list.firstOrNull { it.syncedLyrics != null }?.let { return it.toResponse(track, artist) }
-            list.firstOrNull { it.plainLyrics != null }?.let { return it.toResponse(track, artist) }
+        val search = "https://lrclib.net/api/search?q=${encode("$cleanArtist $cleanTrack")}"
+        val candidates = httpGetString(search)?.let { body ->
+            runCatching { json.decodeFromString<List<LrcLibTrack>>(body) }.getOrNull()
+        }.orEmpty()
+        val matching = candidates.filter {
+            ApplePlaylist.sameLabel(it.trackName, cleanTrack) &&
+                ApplePlaylist.sameLabel(it.artistName, cleanArtist)
         }
-
-        // 4. Search query with just track name
-        val search2 = "https://lrclib.net/api/search?q=${encode(cleanTrack)}"
-        runCatching { httpGetString(search2) }.getOrNull()?.let { body ->
-            val list = runCatching { json.decodeFromString<List<LrcLibTrack>>(body) }.getOrNull().orEmpty()
-            list.firstOrNull { it.syncedLyrics != null }?.let { return it.toResponse(track, artist) }
-            list.firstOrNull { it.plainLyrics != null }?.let { return it.toResponse(track, artist) }
-        }
+        (matching.firstOrNull { it.syncedLyrics != null } ?: matching.firstOrNull { it.plainLyrics != null })
+            ?.let { return it.toResponse(track, artist) }
 
         return LyricsResponse(syncedLyrics = null, plainLyrics = null, track = track, artist = artist)
     }
@@ -1559,7 +1655,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             )
             .header("Accept-Language", "en-US,en;q=0.9")
             .build()
-        getEffectiveHttpClient().newCall(request).execute().use { resp ->
+        getEffectiveHttpClient().sourceCall(request).execute().use { resp ->
             if (!resp.isSuccessful) null else resp.body?.string()
         }
     }.getOrNull()
@@ -1582,59 +1678,25 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             .replace(Regex("""\s*[-–—]\s*Apple\s*Music\s*$""", RegexOption.IGNORE_CASE), "")
             .trim()
 
-        var name = ""
-        var coverTemplate = ""
-        val candidates = mutableListOf<AppleTrackCandidate>()
-
-        AppleMusicParser.extractServerDataJson(html)?.let { raw ->
-            AppleMusicParser.parseServerData(raw, artistHint)?.let { res ->
-                name = res.name
-                coverTemplate = res.coverTemplate
-                candidates.addAll(res.tracks)
+        val serverData = AppleMusicParser.extractServerDataJson(html)?.let { raw ->
+            runCatching { AppleMusicParser.parseServerData(raw, artistHint) }.getOrNull()
+        }
+        val linkedData = Regex(
+            """<script[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>""",
+            RegexOption.DOT_MATCHES_ALL,
+        ).findAll(html).mapNotNull {
+            runCatching { AppleMusicParser.parseJsonLd(it.groupValues[1]) }.getOrNull()
+        }.maxByOrNull { it.tracks.size }
+        val parsed = ApplePlaylist.combine(serverData, linkedData)
+            ?: AppleMusicParser.parseLookupId(url)?.let { id ->
+                httpGetString("https://itunes.apple.com/lookup?id=$id&entity=song&limit=200&country=$storefront")
+                    ?.let { parseItunesLookup(it) }
             }
-        }
-
-        if (candidates.isEmpty()) {
-            // JSON-LD fallback (`schema:music-playlist` / MusicAlbum).
-            for (ldMatch in Regex(
-                """<script[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>""",
-                RegexOption.DOT_MATCHES_ALL,
-            ).findAll(html)) {
-                val res = runCatching { AppleMusicParser.parseJsonLd(ldMatch.groupValues[1]) }.getOrNull() ?: continue
-                if (res.tracks.isNotEmpty()) {
-                    if (name.isBlank()) name = res.name
-                    if (coverTemplate.isBlank()) coverTemplate = res.coverTemplate
-                    candidates.addAll(res.tracks)
-                    break
-                }
-            }
-        }
-
-        if (candidates.isEmpty()) {
-            // iTunes Lookup: numeric album/song ids only (playlists use pl.* ids).
-            AppleMusicParser.parseLookupId(url)?.let { id ->
-                val body = httpGetString("https://itunes.apple.com/lookup?id=$id&entity=song&limit=200&country=$storefront")
-                val parsed = body?.let { parseItunesLookup(it) }
-                if (parsed != null && parsed.tracks.isNotEmpty()) {
-                    name = parsed.name
-                    coverTemplate = parsed.coverTemplate
-                    candidates.addAll(parsed.tracks)
-                }
-            }
-        }
-
-        if (candidates.isEmpty()) {
-            throw IOException(
-                "Не удалось извлечь треки из Apple Music. Убедитесь, что ссылка открывает плейлист, альбом или трек (Поделиться → Копировать ссылку).",
-            )
-        }
-
-        val resolved = resolveAppleCandidates(candidates, fallbackCoverTemplate = coverTemplate)
-        if (resolved.isEmpty()) throw IOException("По трекам Apple Music ничего не найдено")
-        ImportedTracks(name = name.ifBlank { "Apple Music" }, tracks = resolved.distinctBy { it.id })
+            ?: throw IOException("Не удалось извлечь треки Apple Music. Проверьте, что плейлист доступен по ссылке.")
+        val tracks = ApplePlaylist.materialize(AppleCatalog.complete(url.trim(), parsed))
+        return@withContext ImportedTracks(name = parsed.name.ifBlank { "Apple Music" }, tracks = tracks)
     }
 
-    /** Tracks from the legacy iTunes Lookup API response (collection + songs). */
     private fun parseItunesLookup(body: String): AppleParseResult? = runCatching {
         val root = json.parseToJsonElement(body).jsonObject
         val results = root["results"]?.jsonArray ?: return@runCatching null
@@ -1660,44 +1722,6 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         )
     }.getOrNull()
 
-    /** Resolve Apple metadata to playable tracks in small parallel batches (never drops a track). */
-    private suspend fun resolveAppleCandidates(
-        candidates: List<AppleTrackCandidate>,
-        fallbackCoverTemplate: String = "",
-    ): List<Track> = withContext(Dispatchers.IO) {
-        val resolved = mutableListOf<Track>()
-        candidates.take(MAX_IMPORT_ITEMS).chunked(5).forEach { batch ->
-            coroutineScope {
-                batch.map { cand ->
-                    async(Dispatchers.IO) {
-                        val q = if (cand.artist.isNotBlank()) "${cand.artist} ${cand.title}" else cand.title
-                        val found = runCatching { rawSearch(q, music = true, 1).firstOrNull() }.getOrNull()
-                            ?: runCatching { rawSearch(q, music = false, 1).firstOrNull() }.getOrNull()
-                        when {
-                            found == null -> Track(
-                                id = "am_${System.currentTimeMillis()}_${Math.abs((cand.title + cand.artist).hashCode())}",
-                                title = cand.title,
-                                artist = cand.artist.ifBlank { "Unknown" },
-                                cover = AppleMusicParser.expandArtworkUrl(
-                                    cand.coverTemplate.ifBlank { fallbackCoverTemplate },
-                                ),
-                                duration = cand.durationMs / 1000,
-                            )
-                            found.cover.isBlank() && cand.coverTemplate.isNotBlank() ->
-                                found.copy(cover = AppleMusicParser.expandArtworkUrl(cand.coverTemplate))
-                            else -> found
-                        }
-                    }
-                }.awaitAll().forEach { track ->
-                    if (track != null) {
-                        synchronized(resolved) { resolved += track }
-                    }
-                }
-            }
-        }
-        resolved
-    }
-
     // ------------------------------------------------------------------ text/list import
 
     /** Single search pass for the pasted-list import ("Исполнитель — Название"). */
@@ -1710,7 +1734,9 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
      * like the URL importers. Unmatched entries are kept with a placeholder id so the
      * user can still see (and later fix) them — same "never drop" behavior as Spotify.
      */
-    suspend fun importTrackList(batches: List<TrackListParser.Batch>): List<TrackListParser.Batch> =
+    suspend fun importTrackList(
+        batches: List<TrackListParser.Batch<TrackListParser.Candidate>>,
+    ): List<TrackListParser.Batch<Track>> =
         withContext(Dispatchers.IO) {
             ensureInit()
             batches.map { batch ->
@@ -1757,7 +1783,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                 .header("X-Retpath-Y", "https://music.yandex.ru/")
                 .header("Accept-Language", "ru-RU,ru;q=0.9")
         }
-        getEffectiveHttpClient().newCall(builder.build()).execute().use { resp ->
+        getEffectiveHttpClient().sourceCall(builder.build()).execute().use { resp ->
             if (!resp.isSuccessful) null else resp.body?.string()
         }
     }.getOrNull()
@@ -2211,7 +2237,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             .url(url)
             .header("User-Agent", "RIZE Android (https://github.com/exieeez/RIZE)")
             .build()
-        getEffectiveHttpClient().newCall(request).execute().use { resp ->
+        getEffectiveHttpClient().sourceCall(request).execute().use { resp ->
             if (!resp.isSuccessful) return null
             return resp.body?.string()
         }
@@ -2241,7 +2267,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                 .url(currentUrl)
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
                 .build()
-            http.newCall(request).execute().use { resp ->
+            http.sourceCall(request).execute().use { resp ->
                 resp.request.url.toString()
             }
         }.getOrDefault(currentUrl)
@@ -2405,7 +2431,11 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         return parseSoundcloudStreamFromTrackJson(data, clientId)
     }
 
-    private fun parseSoundcloudStreamFromTrackJson(jsonStr: String, clientId: String): String? {
+    private fun parseSoundcloudStreamFromTrackJson(
+        jsonStr: String,
+        clientId: String,
+        progressiveOnly: Boolean = false,
+    ): String? {
         val root = runCatching { json.parseToJsonElement(jsonStr).jsonObject }.getOrNull() ?: return null
         val transcodings = root["media"]?.jsonObject?.get("transcodings")?.jsonArray ?: return null
 
@@ -2423,6 +2453,9 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         }
 
         for (obj in sortedTranscodings) {
+            if (progressiveOnly && (obj["format"]?.jsonObject?.get("protocol")?.jsonPrimitive?.contentOrNull != "progressive" ||
+                obj["snipped"]?.jsonPrimitive?.contentOrNull == "true"
+            )) continue
             val targetUrl = obj["url"]?.jsonPrimitive?.contentOrNull ?: continue
             val separator = if ("?" in targetUrl) "&" else "?"
             val streamData = httpGetString("$targetUrl${separator}client_id=$clientId") ?: continue
@@ -2450,7 +2483,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
                 "POST" -> builder.post((request.dataToSend() ?: ByteArray(0)).toRequestBody(null))
                 else -> builder.get()
             }
-            client.newCall(builder.build()).execute().use { resp ->
+            client.sourceCall(builder.build()).execute().use { resp ->
                 if (resp.code == 429) {
                     throw ReCaptchaException("reCaptcha Challenge requested", request.url())
                 }

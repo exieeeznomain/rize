@@ -376,7 +376,7 @@ fun ArtistScreen(
                                 text = title,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selectedTab == index) Color.White else VotifyColors.TextSecondary,
+                                color = if (selectedTab == index) VotifyColors.TextPrimary else VotifyColors.TextSecondary,
                             )
                         },
                     )
@@ -935,7 +935,7 @@ private fun ArtistTrackRow(
             Text(
                 text = formatDuration(track.duration * 1000L),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                color = Color(0xFF8E8E93),
+                color = VotifyColors.TextMuted,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
@@ -1070,7 +1070,7 @@ private fun AlbumTracksSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.Black),
+            .background(VotifyColors.SurfaceBase),
     ) {
         // Hero Artwork Area
         Box(
@@ -1171,7 +1171,7 @@ private fun AlbumTracksSheetContent(
                 text = album.title,
                 style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = VotifyColors.TextPrimary,
                 textAlign = TextAlign.Start,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1193,7 +1193,7 @@ private fun AlbumTracksSheetContent(
                     text = album.artistName,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = VotifyColors.TextPrimary,
                 )
             }
 
@@ -1327,7 +1327,7 @@ private fun AlbumTracksSheetContent(
                             Text(
                                 text = formatDuration(t.durationSeconds * 1000L),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                                color = Color(0xFF8E8E93),
+                                color = VotifyColors.TextMuted,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }

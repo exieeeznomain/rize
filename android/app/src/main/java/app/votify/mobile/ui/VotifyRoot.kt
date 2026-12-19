@@ -301,7 +301,8 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
     val snackbarScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(playerState.error) {
         playerState.error?.let {
-            snackbar.showSnackbar(it)
+            if (playerExpanded) android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+            else snackbar.showSnackbar(it)
             player.clearError()
         }
     }
@@ -1201,22 +1202,17 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
 
         LaunchedEffect(isPlayerActive) {
             if (isPlayerActive) {
+                // Кадр-пауза: плеер успевает скомпозироваться заранее, чтобы сама
+                // анимация шла без лагов. Затем ровный tween без перелёта пружины.
+                kotlinx.coroutines.delay(50)
                 expandProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.86f,
-                        stiffness = 360f,
-                        visibilityThreshold = 0.002f,
-                    ),
+                    animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                 )
             } else {
                 expandProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = 0.92f,
-                        stiffness = 430f,
-                        visibilityThreshold = 0.002f,
-                    ),
+                    animationSpec = tween(190, easing = androidx.compose.animation.core.FastOutLinearInEasing),
                 )
             }
         }
@@ -1546,7 +1542,7 @@ private fun VotifyNavBar(
     val useBlur = cp.glassEnabled && !isFullDim && blurDp > 0
     val navShape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = cornerDp, topEnd = cornerDp)
     val tintBase = if (isDark) {
-        Color(0xFF1A1A1A)
+        VotifyColors.SurfaceContainer
     } else {
         Color(0xFFF9F9FB)
     }

@@ -235,12 +235,10 @@ class ProfileViewModel(
                 val client = client() ?: return@launch
                 runCatching {
                     val sync = CloudSync(database, settingsRepo)
-                    if (!sync.hasLocalData()) {
-                        val cloud = client.pullFullCloudSync(refreshedToken, acct.uid)
-                        if (cloud != null && (cloud.favorites.isNotEmpty() || cloud.playlists.isNotEmpty())) {
-                            app.votify.mobile.data.CloudSyncAuto.suppressFor(20000)
-                            sync.importBlob(cloud)
-                        }
+                    val cloud = client.pullFullCloudSync(refreshedToken, acct.uid)
+                    if (cloud != null && (cloud.favorites.isNotEmpty() || cloud.playlists.isNotEmpty())) {
+                        app.votify.mobile.data.CloudSyncAuto.suppressFor(20000)
+                        sync.importBlob(cloud)
                     }
                 }
                 runCatching { app.votify.mobile.VotifyApp.instance.accountStats.syncNow() }
@@ -335,7 +333,7 @@ class ProfileViewModel(
         handleCheckJob?.cancel()
         val s = _state.value
         val curName = s.profile?.name?.ifBlank { null } ?: s.fallbackName
-        val curHandle = s.profile?.handle?.ifBlank { null } ?: s.fallbackHandle
+        val curHandle = s.profile?.handle?.trim().orEmpty()
         val curAbout = s.profile?.about.orEmpty()
         val curBanner = s.profile?.banner.orEmpty()
         val curStatus = s.profile?.status.orEmpty()
@@ -534,7 +532,7 @@ class ProfileViewModel(
                         val client = client() ?: error("no config")
                         val token = validToken(client, acct)
                         val curName = p?.name?.ifBlank { null } ?: acct.username.ifBlank { appContext.getString(R.string.profile_role_user) }
-                        val curHandle = p?.handle?.ifBlank { null } ?: acct.username.substringBefore('@')
+                        val curHandle = p?.handle?.trim().orEmpty()
                         client.saveProfile(
                             idToken = token,
                             uid = acct.uid,
@@ -607,7 +605,7 @@ class ProfileViewModel(
                 val client = client() ?: error("no config")
                 val token = validToken(client, acct)
                 val curName = p?.name?.ifBlank { null } ?: _state.value.fallbackName
-                val curHandle = p?.handle?.ifBlank { null } ?: _state.value.fallbackHandle
+                val curHandle = p?.handle?.trim().orEmpty()
                 client.saveProfile(
                     idToken = token,
                     uid = acct.uid,

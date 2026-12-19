@@ -94,7 +94,13 @@ class VotifyApp : Application(), coil.ImageLoaderFactory {
 
         database = VotifyDatabase.create(this)
         library = LibraryRepository(database, this)
-        library.setCurrentUserId(boot.account?.let { it.uid.ifBlank { it.email } } ?: "")
+        val bootUid = boot.account?.let { it.uid.ifBlank { it.email } } ?: ""
+        library.setCurrentUserId(bootUid)
+        if (bootUid.isNotBlank()) {
+            // Playlists created before the userId column existed (or before the uid was
+            // loaded) belong to this device — re-attach them so they stay visible.
+            appScope.launch { database.playlists().adoptOrphanPlaylists(bootUid) }
+        }
         accountStats = app.votify.mobile.data.AccountStatsRepository(this, database, settings, appScope, api)
         music = MusicRepository(api, settings, appScope)
         // Automatic account cloud backup: every change (favorites, playlists, settings)

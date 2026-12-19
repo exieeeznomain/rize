@@ -83,8 +83,9 @@ object CloudSyncAuto {
                 app.library.setCurrentUserId(newOwnerId)
 
                 if (acct == null || !acct.isFirebase) {
-                    // User logged out or switched to non-Firebase: wipe previous account's local library & cache
-                    if (lastUid.isNotBlank() || acct == null) {
+                    // Signed out of a previously synced account: wipe that account's local library.
+                    // Guests (lastUid blank, acct null) must NEVER be wiped — their library is local-only.
+                    if (lastUid.isNotBlank()) {
                         suppressFor(2500)
                         sync.clearLocalLibrary()
                         app.library.clearFollowedArtists()
@@ -166,6 +167,13 @@ object CloudSyncAuto {
             val cfg = FirebaseRest.effectiveConfig(app.settings.settings.first().firebaseConfig) ?: return
             val client = FirebaseRest(cfg)
             val blobObj = CloudSync(app.database, app.settings).exportBlob()
+            if (blobObj.favorites.isEmpty() && blobObj.playlists.isEmpty()) {
+                val tok = token(client, acct)
+                val existingCloud = runCatching { client.pullFullCloudSync(tok, acct.uid) }.getOrNull()
+                if (existingCloud != null && (existingCloud.favorites.isNotEmpty() || existingCloud.playlists.isNotEmpty())) {
+                    return
+                }
+            }
             try {
                 suppressFor(6000)
                 val tok = token(client, acct)

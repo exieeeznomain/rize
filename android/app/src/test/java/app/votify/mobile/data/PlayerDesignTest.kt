@@ -37,6 +37,7 @@ class PlayerDesignTest {
         assertTrue(PlayerDesign.Rize.assetUrl.endsWith("/player.html"))
         assertTrue(PlayerDesign.Spotisy.assetUrl.endsWith("/player-spotisy.html"))
         assertTrue(PlayerDesign.Pixel.assetUrl.endsWith("/player-pixel.html"))
+        assertTrue(PlayerDesign.AppleMusic.assetUrl.endsWith("/player-apple-music.html"))
     }
 
     @Test

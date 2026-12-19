@@ -651,7 +651,7 @@ private fun HeroContinueSection(
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
-                        color = Color(0xFFCFD8D6),
+                        color = VotifyColors.TextSecondary,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(

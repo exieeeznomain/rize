@@ -5,6 +5,7 @@ import app.votify.mobile.VotifyApp
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -115,7 +116,7 @@ class MusicRepository(
     // ---- playlist import ----
 
     suspend fun importPlaylist(url: String): ImportedTracks =
-        if (isServerMode) {
+        if (isServerMode && !AppleMusicParser.isAppleMusicUrl(url)) {
             runCatching {
                 if ("soundcloud.com" in url) api.importSoundcloud(url) else api.importPlaylist(url)
             }.getOrElse {
@@ -129,11 +130,16 @@ class MusicRepository(
      * «Нет ссылки?» — imported text lists (TXT/CSV/JSON export or a pasted
      * «Исполнитель — Название» list): resolve every entry to a playable track.
      */
-    suspend fun importTrackList(batches: List<TrackListParser.Batch>): List<TrackListParser.Batch> =
+    suspend fun importTrackList(
+        batches: List<TrackListParser.Batch<TrackListParser.Candidate>>,
+    ): List<TrackListParser.Batch<Track>> =
         if (isServerMode) {
             io {
                 batches.map { batch ->
-                    batch.copy(tracks = batch.tracks.mapNotNull { cand -> resolveQueryCandidate(cand) })
+                    TrackListParser.Batch(
+                        batch.name,
+                        batch.tracks.mapNotNull { cand -> resolveQueryCandidate(cand) },
+                    )
                 }
             }
         } else {
@@ -196,7 +202,7 @@ class MusicRepository(
             return raw
         }
         // Offline first: a downloaded copy plays without any network call.
-        if (!isServerMode) {
+        if (!isServerMode || trackId.startsWith("am_")) {
             EmbeddedMusicSource.downloadFileFor(trackId)
                 ?.takeIf { it.exists() && it.length() > 0 }
                 ?.let { return it.toURI().toString() }
@@ -235,20 +241,67 @@ class MusicRepository(
      * Blocking download with live progress reporting into [DownloadTracker] (and via
      * [onProgress] for callers that want the raw numbers). Safe on any thread.
      */
-    fun downloadTrackTracked(trackId: String, onProgress: (Long, Long) -> Unit = { _, _ -> }): Boolean =
-        runCatching {
-            if (isServerMode) return@runCatching false
-            DownloadTracker.start(trackId)
-            val ok = EmbeddedMusicSource.downloadTrack(trackId, quality) { received, total ->
-                DownloadTracker.update(trackId, received, total)
-                onProgress(received, total)
-            }.length() > 0
-            DownloadTracker.finish(trackId, ok)
-            ok
-        }.getOrElse {
-            DownloadTracker.finish(trackId, false)
-            false
+    suspend fun downloadTrackTracked(trackId: String, onProgress: (Long, Long) -> Unit = { _, _ -> }): Boolean {
+        if (isServerMode) return false
+        DownloadTracker.start(trackId)
+        var completed = false
+        try {
+            withContext(Dispatchers.IO) {
+                val downloadContext = kotlinx.coroutines.currentCoroutineContext()
+                retryDownload { attempt ->
+                    try {
+                        EmbeddedMusicSource.downloadTrack(trackId, quality, probeBeforeDownload = attempt > 0) { received, total ->
+                            downloadContext.ensureActive()
+                            DownloadTracker.update(trackId, received, total)
+                            onProgress(received, total)
+                        }
+                    } catch (e: java.io.IOException) {
+                        DiagnosticLogger.logDownload("Download id=$trackId attempt=${attempt + 1}: ${e.javaClass.simpleName}")
+                        throw e
+                    }
+                }
+            }
+            completed = true
+            return true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DiagnosticLogger.logDownload("Download failed: id=$trackId, ${e.javaClass.simpleName}")
+            return false
+        } finally {
+            DownloadTracker.finish(trackId, completed)
         }
+    }
+
+    /** One attempt for the playlist queue. A failed item releases the worker before it retries. */
+    internal suspend fun downloadPlaylistTrack(
+        trackId: String,
+        rejectedRecordings: MutableSet<String>,
+        onProgress: (Long, Long) -> Unit,
+    ): Boolean {
+        if (isServerMode) return false
+        DownloadTracker.start(trackId)
+        var completed = false
+        try {
+            withContext(Dispatchers.IO) {
+                val downloadContext = kotlinx.coroutines.currentCoroutineContext()
+                EmbeddedMusicSource.downloadTrack(
+                    trackId, quality,
+                    probeBeforeDownload = true,
+                    rejectedRecordings = rejectedRecordings,
+                    deferAlternatives = true,
+                ) { received, total ->
+                    downloadContext.ensureActive()
+                    DownloadTracker.update(trackId, received, total)
+                    onProgress(received, total)
+                }
+            }
+            completed = true
+            return true
+        } finally {
+            DownloadTracker.finish(trackId, completed)
+        }
+    }
 
     /** Mark ids as downloaded after scanning the offline storage. */
     fun seedDownloaded(ids: Set<String>) = DownloadTracker.seedDownloaded(ids)
@@ -272,5 +325,5 @@ class MusicRepository(
         coverUrl: String = "",
     ): Boolean = EmbeddedMusicSource.exportTrackToTreeUri(context, treeUri, trackId, title, artist, format, coverUrl)
 
-    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 }

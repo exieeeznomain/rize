@@ -84,6 +84,7 @@ import app.votify.mobile.data.Track
 import app.votify.mobile.player.PlayerUiState
 import app.votify.mobile.ui.components.GlassSpec
 import app.votify.mobile.ui.components.resolveCoverModel
+import app.votify.mobile.ui.theme.VotifyColors
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -158,7 +159,7 @@ internal fun computeFullArtworkMorphRect(
                 cornerRadius = 0f,
             )
         }
-        PlayerDesign.Spotisy, PlayerDesign.Pixel -> {
+        PlayerDesign.Spotisy, PlayerDesign.Pixel, PlayerDesign.AppleMusic -> {
             val pad = 28f * density
             val artSize = (safeW - pad * 2f).coerceIn(180f * density, 380f * density)
             val left = (safeW - artSize) / 2f
@@ -410,6 +411,8 @@ fun PlayerScreen(
     val playerOffsetX = remember { Animatable(0f) }
 
     LaunchedEffect(track?.cover) {
+        themeGradient = defaultGradient
+        dynamicPaletteJson = defaultPaletteJson
         val coverUrl = track?.cover
         var resolvedGrad = defaultGradient
         var resolvedPal = defaultPaletteJson
@@ -442,7 +445,9 @@ fun PlayerScreen(
                             resolvedPal = buildDynamicPaletteJson(vr, vg, vb)
                         }
                     }
-                } catch (_: Throwable) {}
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {}
             }
         }
         themeGradient = resolvedGrad
@@ -475,7 +480,7 @@ fun PlayerScreen(
             state.queue[state.currentIndex + 1]
         } else state.queue.firstOrNull()
 
-        val lines = (lyrics as? LyricsState.Loaded)?.lyrics?.lines.orEmpty()
+        val lines = (lyrics as? LyricsState.Loaded)?.takeIf { it.trackId == track?.id }?.lyrics?.lines.orEmpty()
         val jsonLyrics = JSONArray()
         lines.forEach { line ->
             jsonLyrics.put(JSONObject().apply {
@@ -493,10 +498,12 @@ fun PlayerScreen(
                 put("title", t.title)
                 put("artist", t.artist)
                 put("cover", app.votify.mobile.ui.components.upgradeCoverUrl(t.cover))
+                put("duration", t.duration)
             })
         }
 
         val payload = JSONObject().apply {
+            put("position", state.positionMs / 1000f)
             put("isFavorite", isFavorite)
             put("shuffle", state.shuffle)
             put("repeat", state.repeatMode != Player.REPEAT_MODE_OFF)
@@ -571,29 +578,23 @@ fun PlayerScreen(
     }
 
     // 4. Reload WebView immediately when user switches player design in Settings
-    var pageFinished by remember(targetAssetUrl) { mutableStateOf(false) }
-    var webContentReady by remember(targetAssetUrl) { mutableStateOf(false) }
+    var webContentReadyUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(targetAssetUrl, webViewInstance) {
         val wv = webViewInstance ?: return@LaunchedEffect
         if (loadedAssetUrl != targetAssetUrl) {
-            pageFinished = false
-            webContentReady = false
+            webSheetOpen = false
+            webContentReadyUrl = null
             loadedAssetUrl = targetAssetUrl
             wv.loadUrl(targetAssetUrl)
         }
     }
 
-    LaunchedEffect(pageFinished, targetAssetUrl) {
-        if (pageFinished && !webContentReady) {
-            delay(120L)
-            webContentReady = true
-        }
-    }
-
-    LaunchedEffect(targetAssetUrl) {
-        delay(360L)
-        webContentReady = true
-    }
+    val latestPageState by rememberUpdatedState(state)
+    val latestPageTheme by rememberUpdatedState(themeGradient)
+    val latestPagePalette by rememberUpdatedState(dynamicPaletteJson)
+    val latestMetadataUpdate by rememberUpdatedState<(WebView, () -> Unit) -> Unit>({ view, done ->
+        sendMetadataUpdate(view, done)
+    })
 
     val targetTopColor = remember(themeGradient) { extractTopGradientColor(themeGradient) }
     val animatedTopColor by animateColorAsState(
@@ -602,7 +603,7 @@ fun PlayerScreen(
         label = "playerTopColor",
     )
     val webViewReadyAlpha by animateFloatAsState(
-        targetValue = if (webContentReady) 1f else 0f,
+        targetValue = if (webContentReadyUrl == targetAssetUrl) 1f else 0f,
         animationSpec = tween(120),
         label = "webViewReadyAlpha",
     )
@@ -744,14 +745,14 @@ fun PlayerScreen(
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = Color.White,
+                            color = VotifyColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = track?.artist.orEmpty(),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                            color = Color.White.copy(alpha = 0.68f),
+                            color = VotifyColors.TextPrimary.copy(alpha = 0.68f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -777,7 +778,7 @@ fun PlayerScreen(
                         databaseEnabled = true
                         allowFileAccess = true
                         allowContentAccess = true
-                        cacheMode = WebSettings.LOAD_NO_CACHE
+                        cacheMode = WebSettings.LOAD_DEFAULT
                         mediaPlaybackRequiresUserGesture = false
                         useWideViewPort = true
                         loadWithOverviewMode = true
@@ -814,7 +815,7 @@ fun PlayerScreen(
                         onOpenArtist = { currentOnOpenArtist(it) },
                         onPlayQueueTrack = { currentOnPlayQueueTrack(it) },
                         onSetSheetOpen = { webSheetOpen = it },
-                        onContentReady = { webContentReady = true },
+                        onContentReady = {},
                     )
                     addJavascriptInterface(bridge, "RizePlayerBridge")
                     addJavascriptInterface(bridge, "AndroidBridge")
@@ -822,6 +823,7 @@ fun PlayerScreen(
                     var touchStartY = 0f
                     var touchStartX = 0f
                     var touchStartLocalY = 0f
+                    val dismissHandleHeight = 56f * ctx.resources.displayMetrics.density
                     var dragMode = 0 // 0=none, 1=vertical_down, 2=horizontal
                     var velocityTracker: android.view.VelocityTracker? = null
                     val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(18f)
@@ -847,13 +849,18 @@ fun PlayerScreen(
                                 val absDy = kotlin.math.abs(dy)
                                 when (dragMode) {
                                     0 -> {
-                                        if (currentSheetOpen) {
-                                            false
-                                        } else if (dy > touchSlop && dy > absDx * 1.25f) {
+                                        if ((!currentSheetOpen || touchStartLocalY <= dismissHandleHeight) &&
+                                            dy > touchSlop && dy > absDx * 1.25f
+                                        ) {
+                                            val cancel = android.view.MotionEvent.obtain(event)
+                                            cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                                            v.onTouchEvent(cancel)
+                                            cancel.recycle()
                                             dragMode = 1
                                             currentOnDragY((dy - touchSlop).coerceAtLeast(0f))
                                             true
                                         } else if (
+                                            !currentSheetOpen &&
                                             currentSwipeEnabled &&
                                             touchStartLocalY < v.height * 0.65f &&
                                             absDx > touchSlop &&
@@ -941,26 +948,29 @@ fun PlayerScreen(
 
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest): Boolean =
+                            request.isForMainFrame && request.url.toString() != loadedAssetUrl
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
+                            if (url != loadedAssetUrl) return
                             val curLang = app.votify.mobile.data.AppLocale.language(context)
                             evaluateJavascript("window.setPlayerLanguage && window.setPlayerLanguage('$curLang');", null)
-                            sendMetadataUpdate(this@apply) {
-                                webContentReady = true
+                            latestMetadataUpdate(this@apply) {
+                                if (url == loadedAssetUrl) webContentReadyUrl = url
                             }
-                            themeGradient?.let { grad ->
+                            latestPageTheme?.let { grad ->
                                 evaluateJavascript("window.onNativeThemeUpdate && window.onNativeThemeUpdate('$grad');", null)
                             }
-                            dynamicPaletteJson?.let { pal ->
+                            latestPagePalette?.let { pal ->
                                 evaluateJavascript("window.onNativePaletteUpdate && window.onNativePaletteUpdate($pal);", null)
                             }
-                            val jsPlay = "window.onNativePlayStateChange && window.onNativePlayStateChange(${state.isPlaying});"
-                            val posSec = state.positionMs / 1000f
-                            val durSec = state.durationMs / 1000f
+                            val jsPlay = "window.onNativePlayStateChange && window.onNativePlayStateChange(${latestPageState.isPlaying});"
+                            val posSec = latestPageState.positionMs / 1000f
+                            val durSec = latestPageState.durationMs / 1000f
                             val jsProg = "window.onNativeProgressUpdate && window.onNativeProgressUpdate(${posSec}, ${durSec});"
                             evaluateJavascript(jsPlay, null)
                             evaluateJavascript(jsProg, null)
-                            pageFinished = true
                         }
                     }
 

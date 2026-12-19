@@ -161,12 +161,12 @@ class LibraryViewModel(
                 return@launch
             }
             _messages.tryEmit(UiMessage(R.string.toast_download_started))
-            val ok = music.downloadTrackTracked(track.id)
+            var ok = music.downloadTrackTracked(track.id)
             if (ok && context != null && settings != null) {
                 try {
                     val cp = app.votify.mobile.data.parseCustomPrefs(settings.settings.first().customPrefs)
                     if (cp.exportToDownloads) {
-                        music.exportTrack(
+                        ok = music.exportTrack(
                             context = context,
                             trackId = track.id,
                             title = track.title,
@@ -175,7 +175,11 @@ class LibraryViewModel(
                             coverUrl = track.cover,
                         )
                     }
-                } catch (_: Throwable) {}
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    ok = false
+                }
             }
             _messages.tryEmit(
                 UiMessage(if (ok) R.string.toast_download_track_done else R.string.toast_download_track_failed, listOf(track.title)),

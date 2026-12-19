@@ -219,6 +219,18 @@ class LibraryRepository(private val db: VotifyDatabase, private val context: Con
     }
 
     /** @return false if the track was already in the playlist. */
+    suspend fun importPlaylist(name: String, tracks: List<Track>): Pair<Long, Int> = db.withTransaction {
+        val id = createPlaylist(name)
+        db.tracks().upsertAll(tracks.map { TrackEntity.from(it) })
+        val dao = db.playlists()
+        val t = now()
+        var added = 0
+        tracks.forEach {
+            if (dao.insertTrack(PlaylistTrackEntity(id, it.id, added, t)) != -1L) added++
+        }
+        id to added
+    }
+
     suspend fun addToPlaylist(playlistId: Long, track: Track): Boolean = db.withTransaction {
         db.tracks().upsert(TrackEntity.from(track))
         val dao = db.playlists()

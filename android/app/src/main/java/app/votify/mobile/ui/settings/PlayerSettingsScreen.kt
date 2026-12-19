@@ -93,6 +93,16 @@ fun PlayerSettingsScreen(
                         viewModel.updatePrefs { it.copy(playerDesign = PlayerDesign.Pixel.key) }
                     },
                 )
+                PlayerDesignCard(
+                    icon = Icons.Outlined.MusicNote,
+                    title = "Apple Music",
+                    subtitle = "Минималистичный стиль с динамическим фоном",
+                    selected = selectedDesign == PlayerDesign.AppleMusic,
+                    onClick = {
+                        haptic()
+                        viewModel.updatePrefs { it.copy(playerDesign = PlayerDesign.AppleMusic.key) }
+                    },
+                )
             }
         }
     }

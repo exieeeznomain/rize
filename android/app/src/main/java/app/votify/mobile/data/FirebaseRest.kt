@@ -1122,6 +1122,10 @@ class FirebaseRest(private val config: FirebaseConfig) {
         val handleLower = normalizeHandle(handle)
         val existingDoc = httpGetJsonOrNull(docUrl("profiles/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
             ?: httpGetJsonOrNull(docUrl("users/$uid"), idToken)?.jsonObject?.get("fields")?.jsonObject
+        if (existingDoc == null && displayName.isBlank() && handle.isBlank() && photoUrl == null && banner == null && bio == null) {
+            // Partial update (e.g. statsPublic) must never create/overwrite a profile if existingDoc failed to load.
+            return@withContext
+        }
         val oldHandle = normalizeHandle(fStr(existingDoc, "handle"))
         if (handleLower.isNotBlank() && isValidHandle(handleLower)) {
             // Reserve the new handle BEFORE releasing the old one; propagate ALREADY_EXISTS.
@@ -1151,11 +1155,17 @@ class FirebaseRest(private val config: FirebaseConfig) {
             if (effHandle.isNotBlank()) {
                 put("handle", str(effHandle))
             }
-            put("avatar", str(effPhoto))
-            put("photoUrl", str(effPhoto))
-            put("about", str(effBio))
-            put("bio", str(effBio))
-            put("banner", str(effBanner))
+            if (photoUrl != null || effPhoto.isNotBlank()) {
+                put("avatar", str(effPhoto))
+                put("photoUrl", str(effPhoto))
+            }
+            if (bio != null || effBio.isNotBlank()) {
+                put("about", str(effBio))
+                put("bio", str(effBio))
+            }
+            if (banner != null || effBanner.isNotBlank()) {
+                put("banner", str(effBanner))
+            }
             status?.let { put("status", str(it)) }
             tg?.let { put("tg", str(it)) }
             ds?.let { put("ds", str(it)) }

@@ -3,6 +3,7 @@ package app.votify.mobile.data
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Live progress of one offline download. */
 data class DownloadProgress(
@@ -36,16 +37,16 @@ object DownloadTracker {
     val downloaded: StateFlow<Set<String>> = _downloaded.asStateFlow()
 
     fun start(trackId: String) {
-        _progress.value = _progress.value + (trackId to DownloadProgress(trackId))
+        _progress.update { it + (trackId to DownloadProgress(trackId)) }
     }
 
     fun update(trackId: String, received: Long, total: Long) {
-        _progress.value = _progress.value + (trackId to DownloadProgress(trackId, received, total))
+        _progress.update { it + (trackId to DownloadProgress(trackId, received, total)) }
     }
 
     fun finish(trackId: String, success: Boolean) {
-        _progress.value = _progress.value - trackId
-        if (success) _downloaded.value = _downloaded.value + trackId
+        _progress.update { it - trackId }
+        if (success) _downloaded.update { it + trackId }
     }
 
     fun clearAllProgress() {
@@ -53,11 +54,11 @@ object DownloadTracker {
     }
 
     fun removeDownloaded(trackId: String) {
-        _downloaded.value = _downloaded.value - trackId
+        _downloaded.update { it - trackId }
     }
 
     /** Merge a batch of known-offline ids (initial scan of the downloads dir). */
     fun seedDownloaded(ids: Set<String>) {
-        if (ids.isNotEmpty()) _downloaded.value = _downloaded.value + ids
+        if (ids.isNotEmpty()) _downloaded.update { it + ids }
     }
 }

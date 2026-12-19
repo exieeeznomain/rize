@@ -569,7 +569,14 @@ fun ModernCollectionScreen(
 
                     if (rawTracks.any { it.id in downloadProgress }) {
                         val downloadedInColl = rawTracks.count { it.id in downloadedIds }
-                        val pct = if (rawTracks.isEmpty()) 0 else (downloadedInColl * 100 / rawTracks.size)
+                        val activeDownloads = rawTracks.filter { it.id !in downloadedIds }.mapNotNull { downloadProgress[it.id] }
+                        val transferring = activeDownloads.count { it.received > 0 }
+                        val resolving = activeDownloads.size - transferring
+                        val fraction = (downloadedInColl + activeDownloads.sumOf { it.fraction.toDouble() }) / rawTracks.size
+                        val activity = buildList {
+                            if (transferring > 0) add("Скачиваются: $transferring")
+                            if (resolving > 0) add("Подготовка: $resolving")
+                        }.joinToString(" · ")
                         Spacer(Modifier.height(12.dp))
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -598,7 +605,7 @@ fun ModernCollectionScreen(
                                             color = VotifyColors.TextPrimary,
                                         )
                                         Text(
-                                            text = "Загрузка: $downloadedInColl из ${rawTracks.size} треков",
+                                            text = "$downloadedInColl / ${rawTracks.size}",
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium,
@@ -607,7 +614,7 @@ fun ModernCollectionScreen(
                                         )
                                     }
                                     Text(
-                                        text = "$pct%",
+                                        text = activity,
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -616,7 +623,7 @@ fun ModernCollectionScreen(
                                     )
                                 }
                                 androidx.compose.material3.LinearProgressIndicator(
-                                    progress = { if (rawTracks.isEmpty()) 0f else (downloadedInColl.toFloat() / rawTracks.size) },
+                                    progress = { fraction.toFloat() },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(3.dp)

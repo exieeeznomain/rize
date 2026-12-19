@@ -289,7 +289,7 @@ private fun ThemeCard(
             Text(
                 doc.title,
                 style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
+                color = VotifyColors.TextPrimary,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -17,6 +17,7 @@ data class AppleTrackCandidate(
     val durationMs: Int = 0,
     /** mzstatic artwork template, e.g. `…/600x600bb.jpg` after [expandArtworkUrl]. */
     val coverTemplate: String = "",
+    val catalogId: String = "",
 )
 
 data class AppleParseResult(
@@ -120,8 +121,11 @@ object AppleMusicParser {
                                         ?.joinToString(", ")
                                         .orEmpty()
                                 }
+                            val descriptor = item["contentDescriptor"] as? JsonObject
+                            val ids = descriptor?.get("identifiers") as? JsonObject
                             tracks.add(
                                 AppleTrackCandidate(
+                                    catalogId = (ids?.get("storeAdamID") as? JsonPrimitive)?.contentOrNull.orEmpty(),
                                     title = title,
                                     artist = artist,
                                     durationMs = item["duration"]?.jsonPrimitive?.intOrNull ?: 0,
@@ -209,7 +213,16 @@ object AppleMusicParser {
             val title = item["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             if (title.isBlank()) continue
             val artist = artistFromByArtist(item["byArtist"])
-            tracks.add(AppleTrackCandidate(title = title, artist = artist))
+            val url = (item["url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val duration = (item["duration"] as? JsonPrimitive)?.contentOrNull
+            val audio = item["audio"] as? JsonObject
+            tracks.add(AppleTrackCandidate(
+                title = title,
+                artist = artist,
+                catalogId = parseLookupId(url).orEmpty(),
+                durationMs = duration?.let { runCatching { java.time.Duration.parse(it).toMillis().toInt() }.getOrNull() } ?: 0,
+                coverTemplate = (audio?.get("thumbnailUrl") as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            ))
         }
         if (tracks.isEmpty()) return null
         return AppleParseResult(name = name.ifBlank { "Apple Music" }, coverTemplate = cover, tracks = tracks)
@@ -242,4 +255,10 @@ object AppleMusicParser {
             .joinToString(", ")
         else -> ""
     }
+
+    /** Artist name for the artist-page featured section (best effort: name → artistName → title). */
+    private fun artistNameOf(item: JsonObject): String =
+        listOf("name", "artistName", "title")
+            .firstNotNullOfOrNull { key -> (item[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() } }
+            .orEmpty()
 }

@@ -110,26 +110,14 @@ class CloudSync(
             db.tracks().upsertAll(favTracks)
             db.favorites().insertAll(blob.favorites.map { FavoriteEntity(it.track.id, it.addedAt) })
         }
-        if (!preserveLocalFavorites) {
-            val cloudFavIds = blob.favorites.map { it.track.id }.toSet()
-            val localFavs = db.favorites().getAll()
-            localFavs.forEach { f ->
-                if (f.trackId !in cloudFavIds) {
-                    db.favorites().delete(f.trackId)
-                }
-            }
-        }
+        // Merge-only: never delete local favorites on import — a stale or empty cloud
+        // document must not wipe the device library (offline additions, failed pushes).
 
-        // Playlists: hard-delete any playlists belonging to other accounts or deleted in cloud
+        // Playlists: adopt everything under the current owner (legacy rows had userId="")
+        // and merge the cloud ones in. Local playlists are never deleted here — a stale cloud
+        // snapshot must not wipe playlists created on this device.
         val now = System.currentTimeMillis()
-        db.playlists().deleteWhereUserIdNot(ownerId)
-        if (!preserveLocalFavorites) {
-            val cloudNames = blob.playlists.map { it.name }.toSet()
-            db.playlists().getAllForUser(ownerId).filter { it.name !in cloudNames }.forEach { removed ->
-                db.playlists().clearTracks(removed.id)
-                db.playlists().delete(removed.id)
-            }
-        }
+        db.playlists().reassignUserIdTo(ownerId)
         blob.playlists.forEach { p ->
             val existing = db.playlists().byNameForUser(p.name, ownerId)
             val pid = existing?.id ?: db.playlists().insert(
