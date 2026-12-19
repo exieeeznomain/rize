@@ -256,6 +256,19 @@ class RizePlayerWebBridge(
 ) {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    @Volatile
+    var blocksGesture: Boolean = false
+        private set
+
+    @JavascriptInterface
+    fun setGestureBlocked(blocked: Boolean) {
+        blocksGesture = blocked
+    }
+
+    fun startGesture() {
+        blocksGesture = false
+    }
+
     @JavascriptInterface
     fun togglePlay() {
         mainHandler.post { onPlayPause() }
@@ -823,7 +836,8 @@ fun PlayerScreen(
                     var touchStartY = 0f
                     var touchStartX = 0f
                     var touchStartLocalY = 0f
-                    val dismissHandleHeight = 56f * ctx.resources.displayMetrics.density
+                    val touchDensity = ctx.resources.displayMetrics.density
+                    val dismissHandleHeight = 56f * touchDensity
                     var dragMode = 0 // 0=none, 1=vertical_down, 2=horizontal
                     var velocityTracker: android.view.VelocityTracker? = null
                     val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(18f)
@@ -834,6 +848,7 @@ fun PlayerScreen(
                                 touchStartY = event.rawY
                                 touchStartX = event.rawX
                                 touchStartLocalY = event.y
+                                bridge.startGesture()
                                 dragMode = 0
                                 velocityTracker?.recycle()
                                 velocityTracker = android.view.VelocityTracker.obtain().apply {
@@ -849,7 +864,8 @@ fun PlayerScreen(
                                 val absDy = kotlin.math.abs(dy)
                                 when (dragMode) {
                                     0 -> {
-                                        if ((!currentSheetOpen || touchStartLocalY <= dismissHandleHeight) &&
+                                        if (!bridge.blocksGesture && event.pointerCount == 1 &&
+                                            (!currentSheetOpen || touchStartLocalY <= dismissHandleHeight) &&
                                             dy > touchSlop && dy > absDx * 1.25f
                                         ) {
                                             val cancel = android.view.MotionEvent.obtain(event)
@@ -860,6 +876,8 @@ fun PlayerScreen(
                                             currentOnDragY((dy - touchSlop).coerceAtLeast(0f))
                                             true
                                         } else if (
+                                            !bridge.blocksGesture &&
+                                            event.pointerCount == 1 &&
                                             !currentSheetOpen &&
                                             currentSwipeEnabled &&
                                             touchStartLocalY < v.height * 0.65f &&
@@ -906,8 +924,9 @@ fun PlayerScreen(
                                 when (activeMode) {
                                     1 -> {
                                         val dy = (event.rawY - touchStartY - touchSlop).coerceAtLeast(0f)
-                                        val threshold = (v.height * 0.18f).coerceAtLeast(140f)
-                                        if (event.actionMasked == android.view.MotionEvent.ACTION_UP && (dy > threshold || vy > 750f)) {
+                                        val threshold = (v.height * 0.16f).coerceIn(56f * touchDensity, 96f * touchDensity)
+                                        val quickSwipe = dy > 24f * touchDensity && vy > 850f * touchDensity
+                                        if (event.actionMasked == android.view.MotionEvent.ACTION_UP && (dy > threshold || quickSwipe)) {
                                             currentOnCollapse()
                                         } else {
                                             currentOnDragCancel()

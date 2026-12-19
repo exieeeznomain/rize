@@ -1738,76 +1738,9 @@
       }
     });
 
-    // Guaranteed, smooth swipe down anywhere on screen to collapse player
-    let globalTouchStartY = 0;
-    let globalTouchStartX = 0;
-    let hasCollapsed = false;
-    let isSliderTouch = false;
-    let scrollablePanel = null;
-
     function doCollapse() {
-      if (hasCollapsed) return;
-      hasCollapsed = true;
-      setTimeout(() => { hasCollapsed = false; }, 350);
-      if (window.RizePlayerBridge && window.RizePlayerBridge.collapse) {
-        window.RizePlayerBridge.collapse();
-      }
+      window.RizePlayerBridge?.collapse();
     }
-
-    document.addEventListener('touchstart', (e) => {
-      if (!e.touches || e.touches.length === 0) return;
-      globalTouchStartY = e.touches[0].clientY;
-      globalTouchStartX = e.touches[0].clientX;
-      hasCollapsed = false;
-      isSliderTouch = !!e.target.closest('input[type="range"], .progress-bar, .scrubber, .eq-slider');
-      scrollablePanel = e.target.closest('#fpLyricsPanel, #fpQueuePanel, .eq-sheet');
-    }, { passive: true });
-
-    document.addEventListener('touchmove', (e) => {
-      if (hasCollapsed || isSliderTouch || !e.touches || e.touches.length === 0) return;
-      const curY = e.touches[0].clientY;
-      const curX = e.touches[0].clientX;
-      const deltaY = curY - globalTouchStartY;
-      const deltaX = Math.abs(curX - globalTouchStartX);
-
-      if (deltaY > 38 && deltaY > deltaX * 0.7) {
-        if (globalTouchStartY < window.innerHeight * 0.35) {
-          doCollapse();
-          return;
-        }
-        if (scrollablePanel) {
-          if (scrollablePanel.scrollTop <= 5) {
-            doCollapse();
-          }
-        } else {
-          doCollapse();
-        }
-      }
-    }, { passive: true });
-
-    function handleEndOrCancel(e) {
-      if (hasCollapsed || isSliderTouch) return;
-      const touch = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
-      if (!touch) return;
-      const deltaY = touch.clientY - globalTouchStartY;
-      const deltaX = Math.abs(touch.clientX - globalTouchStartX);
-      if (deltaY > 28 && deltaY > deltaX * 0.7) {
-        if (globalTouchStartY < window.innerHeight * 0.35) {
-          doCollapse();
-          return;
-        }
-        if (scrollablePanel) {
-          if (scrollablePanel.scrollTop <= 5) {
-            doCollapse();
-          }
-        } else {
-          doCollapse();
-        }
-      }
-    }
-
-    document.addEventListener('touchend', handleEndOrCancel, { passive: true });
-    document.addEventListener('touchcancel', handleEndOrCancel, { passive: true });
 
     $('closePlayerBtn').addEventListener('click', (e) => {
       doCollapse();
@@ -2236,5 +2169,6 @@
     }
     renderEqSheet();
   </script>
+<script src="player-gestures.js"></script>
 </body>
 </html>

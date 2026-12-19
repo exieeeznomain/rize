@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.votify.mobile.data.Track
+import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,12 @@ data class PlayerUiState(
 /** Media items use this scheme; the ResolvingDataSource swaps it for the real stream URL. */
 const val RESOLVE_URI_SCHEME = "votify://stream/"
 
+internal fun playbackUri(id: String): Uri = when {
+    id.startsWith("content://") || id.startsWith("file://") -> Uri.parse(id)
+    id.startsWith("local:") -> Uri.parse(id.removePrefix("local:"))
+    else -> Uri.parse(RESOLVE_URI_SCHEME + Uri.encode(id))
+}
+
 /** Шаг плавного изменения громкости при кроссфейде. */
 private const val FADE_STEP_MS = 60L
 
@@ -99,6 +106,8 @@ class PlayerController(
     }
 
     private var controller: MediaController? = null
+    private var connecting: ListenableFuture<MediaController>? = null
+    private val pendingCommands = mutableListOf<(MediaController) -> Unit>()
     private var queueTracks: List<Track> = emptyList()
 
     // ---- Перемешивание ----
@@ -127,6 +136,7 @@ class PlayerController(
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_TIMELINE_CHANGED)) syncQueueFromPlayer(player)
             syncFromPlayer(player)
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
                 // Новый трек начинается с тишины и плавно нарастает — это вторая половина кроссфейда.
@@ -264,6 +274,8 @@ class PlayerController(
             runCatching { existing.release() }
             controller = null
         }
+        if (onConnected != null) pendingCommands.add(onConnected)
+        if (connecting != null) return
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token)
             .setListener(object : MediaController.Listener {
@@ -274,13 +286,20 @@ class PlayerController(
                 }
             })
             .buildAsync()
+        connecting = future
         future.addListener({
+            if (connecting != future) return@addListener
+            connecting = null
+            val commands = pendingCommands.toList()
+            pendingCommands.clear()
             runCatching { future.get() }.onSuccess { c ->
                 controller = c
                 c.addListener(listener)
+                syncQueueFromPlayer(c)
                 syncFromPlayer(c)
+                handler.removeCallbacks(ticker)
                 handler.post(ticker)
-                onConnected?.invoke(c)
+                commands.forEach { it(c) }
             }.onFailure {
                 controller = null
             }
@@ -289,6 +308,11 @@ class PlayerController(
 
     fun disconnect() {
         handler.removeCallbacks(ticker)
+        connecting?.let { future ->
+            connecting = null
+            MediaController.releaseFuture(future)
+        }
+        pendingCommands.clear()
         controller?.removeListener(listener)
         controller?.release()
         controller = null
@@ -338,26 +362,25 @@ class PlayerController(
 
     fun playTrack(track: Track) = play(listOf(track))
 
-    fun togglePlayPause() {
-        val c = controller
-        if (c == null || !c.isConnected) {
-            connect { it.play() }
-            return
-        }
-        if (c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED) c.pause() else {
+    fun togglePlayPause() = connect { c ->
+        if (c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED) {
+            c.pause()
+        } else if (c.mediaItemCount > 0) {
             if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
         }
     }
 
     /** Stop playback and clear the active track/queue (e.g. when mini-player is swiped down). */
+    @OptIn(UnstableApi::class)
     fun dismiss() {
-        val c = controller
-        runCatching {
-            c?.pause()
-            c?.clearMediaItems()
+        PlaybackResumeStore(appContext).clear(app.votify.mobile.VotifyApp.instance.library.currentUserId.value)
+        connect { c ->
+            c.pause()
+            c.clearMediaItems()
         }
         queueTracks = emptyList()
+        baseOrder = emptyList()
         lastReportedId = null
         _state.update {
             it.copy(
@@ -595,13 +618,7 @@ class PlayerController(
     // ---- internals ----
 
     private fun toMediaItem(t: Track): MediaItem {
-        val rawUri = if (t.id.startsWith("content://") || t.id.startsWith("file://")) {
-            Uri.parse(t.id)
-        } else if (t.id.startsWith("local:")) {
-            Uri.parse(t.id.removePrefix("local:"))
-        } else {
-            Uri.parse(RESOLVE_URI_SCHEME + Uri.encode(t.id))
-        }
+        val rawUri = playbackUri(t.id)
 
         val builder = MediaItem.Builder()
             .setMediaId(t.id)
@@ -645,6 +662,21 @@ class PlayerController(
         }
 
         return builder.build()
+    }
+
+    private fun syncQueueFromPlayer(player: Player) {
+        if (!player.isCommandAvailable(Player.COMMAND_GET_TIMELINE)) return
+        val known = queueTracks.associateBy(Track::id)
+        queueTracks = List(player.mediaItemCount) { index ->
+            val item = player.getMediaItemAt(index)
+            known[item.mediaId] ?: Track(
+                id = item.mediaId,
+                title = item.mediaMetadata.title?.toString().orEmpty(),
+                artist = item.mediaMetadata.artist?.toString().orEmpty(),
+                cover = item.mediaMetadata.artworkUri?.toString().orEmpty(),
+            )
+        }
+        if (baseOrder.isEmpty()) baseOrder = queueTracks
     }
 
     private fun syncFromPlayer(p: Player) {

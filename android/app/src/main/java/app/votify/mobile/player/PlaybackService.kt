@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
@@ -20,6 +21,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.core.graphics.drawable.toBitmap
 import app.votify.mobile.MainActivity
 import app.votify.mobile.VotifyApp
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.launch
@@ -33,6 +35,10 @@ import kotlinx.coroutines.launch
  * is configured, or a direct YouTube/SoundCloud audio URL extracted on-device otherwise.
  */
 class PlaybackService : MediaSessionService() {
+
+    private lateinit var resumeStore: PlaybackResumeStore
+    private var queueOwner = ""
+    private fun activeOwner() = VotifyApp.instance.library.currentUserId.value
 
     @UnstableApi
     override fun onCreate() {
@@ -92,6 +98,22 @@ class PlaybackService : MediaSessionService() {
                 if (playbackState == Player.STATE_READY) applyPendingAudioPrefs()
             }
         })
+        resumeStore = PlaybackResumeStore(this)
+        queueOwner = activeOwner()
+        resumeStore.load(queueOwner)?.restoreTo(player)
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_POSITION_DISCONTINUITY,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                        Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                    )
+                ) persistPlayback(player)
+            }
+        })
         AudioEffectsManager.attachPlayer(player)
         instancePlayer = player
         applyPendingAudioPrefs()
@@ -106,6 +128,30 @@ class PlaybackService : MediaSessionService() {
         )
 
         session = MediaSession.Builder(this, player)
+            .setCallback(object : MediaSession.Callback {
+                override fun onSetMediaItems(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: List<MediaItem>,
+                    startIndex: Int,
+                    startPositionMs: Long,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    queueOwner = activeOwner()
+                    return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+                }
+
+                override fun onPlaybackResumption(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val snapshot = resumeStore.load(activeOwner())
+                        ?: return Futures.immediateFailedFuture(IllegalStateException("No saved playback session"))
+                    queueOwner = activeOwner()
+                    mediaSession.player.repeatMode = snapshot.repeatMode
+                    mediaSession.player.playbackParameters = snapshot.playbackParameters
+                    return Futures.immediateFuture(snapshot.forMediaSession())
+                }
+            })
             .setSessionActivity(openApp)
             // Without a BitmapLoader the notification (and OEM «islands»: OriginOS, HyperOS,
             // Honor capsule, Android 16 Live Updates) shows no album art — the default loader
@@ -184,7 +230,14 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    @UnstableApi
+    private fun persistPlayback(player: Player) {
+        if (queueOwner == activeOwner()) resumeStore.save(player, queueOwner)
+    }
+
+    @UnstableApi
     override fun onDestroy() {
+        session?.player?.let(::persistPlayback)
         AudioEffectsManager.detachPlayer()
         instancePlayer = null
         session?.run {

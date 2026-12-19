@@ -1768,7 +1768,6 @@
         if (!involvesHero) {
           clearHeroFlight();
           state.view = nextView;
-          bridge?.setSheetOpen(nextView !== 'player');
           renderViewState();
           return;
         }
@@ -1784,7 +1783,6 @@
           : '0 6px 18px rgba(0, 0, 0, 0.36)';
 
         state.view = nextView;
-        bridge?.setSheetOpen(nextView !== 'player');
         renderViewState();
 
         // Force layout so destination rect is accurate
@@ -2068,7 +2066,7 @@
       function setSheet(overlayEl, open) {
         setPopover(false);
         overlayEl.classList.toggle('open', open);
-        bridge?.setSheetOpen(open || state.view !== 'player');
+        bridge?.setSheetOpen(open);
       }
 
       els.playPauseBtn.addEventListener('click', togglePlay);
@@ -2338,5 +2336,6 @@
       };
     })();
   </script>
+<script src="player-gestures.js"></script>
 </body>
 </html>
