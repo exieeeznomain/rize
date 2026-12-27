@@ -1209,6 +1209,7 @@ object ServiceAccountImporter {
         imported: ImportedExternalAccount,
         applyProfile: Boolean = true,
     ): ExternalImportSummary = withContext(Dispatchers.IO + NonCancellable) {
+        val accountBeforeImport = app.settings.account.first()
         CloudSyncAuto.suppressFor(8_000)
         var avatarUpdated = false
         var pendingExternalAccount: Triple<String, String, String>? = null
@@ -1293,6 +1294,10 @@ object ServiceAccountImporter {
                 uid = extUid,
                 refreshToken = "",
             )
+        }
+
+        if (accountBeforeImport != null && (playlistsCount > 0 || likedAdded > 0)) {
+            CloudSyncAuto.uploadAfterImport(app, accountBeforeImport)
         }
 
         DiagnosticLogger.logImport("applyImportedAccount service=${imported.service.name} playlists=$playlistsCount tracks=$totalTracks liked=$likedAdded")

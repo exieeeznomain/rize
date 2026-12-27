@@ -8,7 +8,7 @@
   *Нативный движок на **Rust (Tauri 2)** для ПК и **Jetpack Compose (Kotlin)** для Android.*
 
   <p align="center">
-    <a href="https://github.com/exieeeznomain/rize/releases"><img src="https://img.shields.io/badge/Release-v1.5.0--pre.1511-FE1743?style=for-the-badge&logo=github" alt="Release v1.5.0-pre.1511" /></a>
+    <a href="https://github.com/exieeeznomain/rize/releases"><img src="https://img.shields.io/badge/Release-v1.5.0--pre.1518-FE1743?style=for-the-badge&logo=github" alt="Release v1.5.0-pre.1518" /></a>
     <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Core-Rust_2024-dea584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" /></a>
     <a href="https://tauri.app/"><img src="https://img.shields.io/badge/Desktop-Tauri_2.0-24C8D8?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri 2" /></a>
     <a href="https://developer.android.com/"><img src="https://img.shields.io/badge/Mobile-Android_Compose-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" /></a>
@@ -84,13 +84,13 @@ RIZE/
 
 ---
 
-## 📥 Загрузка готовых сборок (v1.4.0)
+## 📥 Загрузка готовых сборок (v1.5.0)
 
 Релизные пакеты доступны на странице [Releases](https://github.com/exieeeznomain/rize/releases):
 
 | Платформа | Формат | Загрузка |
 |---|---|---|
-| **Android** | `.apk` | [Скачать RIZE.apk](https://github.com/exieeeznomain/rize/releases/download/v1.5.0-pre.1511/rize.apk) |
+| **Android** | `.apk` | [Скачать RIZE.apk](https://github.com/exieeeznomain/rize/releases/download/v1.5.0-pre.1518/rize.apk) |
 | **Linux** | — | Временно недоступно |
 | **Windows** | — | Временно недоступно |
 

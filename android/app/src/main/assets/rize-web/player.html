@@ -338,7 +338,7 @@
       background: rgba(255, 255, 255, 0.25);
     }
 
-    .fp-circle-btn.liked svg {
+    .fp-circle-btn.liked > svg {
       fill: #ffffff;
       stroke: #ffffff;
     }
@@ -1256,6 +1256,7 @@
     </div>
   </div>
 
+  <script src="player-wave.js"></script>
   <script>
     const realCovers = [];
 
@@ -1489,11 +1490,15 @@
 
     const nativePlaceholderHtml = `<div style="width:100%;height:100%;background:linear-gradient(180deg,rgba(255,255,255,0.08) 0%,rgba(255,255,255,0.03) 100%);display:flex;align-items:center;justify-content:center;border-radius:inherit;"><svg width="40" height="40" viewBox="0 0 24 24" fill="rgba(255,255,255,0.35)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg></div>`;
 
-    function makeArtImg(track) {
+    function escapeAttribute(value) {
+      return String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+    }
+
+    function makeArtImg(track, lazy = false) {
       const raw = track && track.cover;
-      const cover = upgradeCoverUrl(raw);
+      const cover = lazy ? raw : upgradeCoverUrl(raw);
       if (cover && (cover.startsWith('http') || cover.startsWith('data:') || cover.startsWith('file:') || cover.startsWith('content:'))) {
-        return `<img src="${cover}" alt="${(track && track.title) || ''}" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit;" onerror="this.onerror=null;if(isNativeControlled){this.parentElement&&(this.parentElement.innerHTML=nativePlaceholderHtml);}else{this.src='${realCovers[0]}';}">`;
+        return `<img loading="${lazy ? 'lazy' : 'eager'}" src="${escapeAttribute(cover)}" alt="${escapeAttribute(track?.title)}" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit;" onerror="this.onerror=null;if(isNativeControlled){this.parentElement&&(this.parentElement.innerHTML=nativePlaceholderHtml);}else{this.src='${realCovers[0]}';}">`;
       }
       if (isNativeControlled) {
         return nativePlaceholderHtml;
@@ -1631,9 +1636,9 @@
       }
     }
     const artistEl = $('fpArtist');
-    if (artistEl) artistEl.addEventListener('click', openArtistScreen);
+    if (artistEl) artistEl.onclick = openArtistScreen;
     const compactArtistEl = $('fpCompactArtist');
-    if (compactArtistEl) compactArtistEl.addEventListener('click', openArtistScreen);
+    if (compactArtistEl) compactArtistEl.onclick = openArtistScreen;
 
     [$('fpLikeBtn'), $('fpLyricsLikeBtn'), $('fpQueueHeaderLikeBtn')].forEach(btn => {
         btn.classList.toggle('liked', isLiked);
@@ -1650,27 +1655,29 @@
 
       syncLyricsState(track, activeLyricIdx);
 
-      $('nowPlayingCard').innerHTML = `
-        <div class="q-thumb">${makeArtImg(track)}</div>
-        <div class="lib-meta">
-          <div class="lib-title">${track.title}</div>
-          <div class="lib-sub">${track.artist}</div>
-        </div>
-      `;
-      $('queueSourceLabel').textContent = `Queue from Микс "${track.title}"`;
-
-      const upcoming = (nativeQueue && nativeQueue.length > 0)
-        ? nativeQueue
-        : tracks.filter((_, idx) => idx !== state.currentIndex);
-      $('queueListCol').innerHTML = upcoming.map(t => `
-        <div class="q-item" data-track-id="${t.id}">
-          <div class="q-thumb">${makeArtImg(t)}</div>
+      if (state.playerMode === 'queue') {
+        $('nowPlayingCard').innerHTML = `
+          <div class="q-thumb">${makeArtImg(track)}</div>
           <div class="lib-meta">
-            <div class="lib-title">${t.title || 'Песня'}</div>
-            <div class="lib-sub">${t.artist || 'Артист'}</div>
+            <div class="lib-title">${escapeAttribute(track.title)}</div>
+            <div class="lib-sub">${escapeAttribute(track.artist)}</div>
           </div>
-        </div>
-      `).join('');
+        `;
+        $('queueSourceLabel').textContent = `Queue from Микс "${track.title}"`;
+
+        const upcoming = (nativeQueue && nativeQueue.length > 0)
+          ? nativeQueue
+          : tracks.filter((_, idx) => idx !== state.currentIndex);
+        $('queueListCol').innerHTML = upcoming.map(t => `
+          <div class="q-item" data-track-id="${escapeAttribute(t.id)}">
+            <div class="q-thumb">${makeArtImg(t, true)}</div>
+            <div class="lib-meta">
+              <div class="lib-title">${escapeAttribute(t.title || 'Песня')}</div>
+              <div class="lib-sub">${escapeAttribute(t.artist || 'Артист')}</div>
+            </div>
+          </div>
+        `).join('');
+      }
 
       if (state.playerMode === 'lyrics') {
         $('fpPillThumb').innerHTML = makeArtImg(nextTrack);
@@ -1722,9 +1729,9 @@
       }
     }
     const artistEl = $('fpArtist');
-    if (artistEl) artistEl.addEventListener('click', openArtistScreen);
+    if (artistEl) artistEl.onclick = openArtistScreen;
     const compactArtistEl = $('fpCompactArtist');
-    if (compactArtistEl) compactArtistEl.addEventListener('click', openArtistScreen);
+    if (compactArtistEl) compactArtistEl.onclick = openArtistScreen;
 
     [$('fpLikeBtn'), $('fpLyricsLikeBtn'), $('fpQueueHeaderLikeBtn')].forEach(btn => {
       btn.addEventListener('click', () => toggleLike());
@@ -1980,7 +1987,7 @@
     function updateScrubPos(clientX) {
       const bar = $('fpProgressBar');
       const rect = bar.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const ratio = Math.max(0, Math.min(1, window.playerSeekRatio(clientX, rect)));
       const dur = (isNativeControlled && currentNativeTrack && currentNativeTrack.duration) ? currentNativeTrack.duration : tracks[state.currentIndex].duration;
       state.progress = Math.floor(ratio * dur);
       $('fpCurrentTime').textContent = formatTime(state.progress);
@@ -2139,9 +2146,6 @@
         if (fpEl && fpEl.classList.contains('no-trans')) {
           setTimeout(() => fpEl.classList.remove('no-trans'), 32);
         }
-        if (window.RizePlayerBridge && window.RizePlayerBridge.onContentReady) {
-          window.RizePlayerBridge.onContentReady();
-        }
       }
     };
 
@@ -2170,5 +2174,10 @@
     renderEqSheet();
   </script>
 <script src="player-gestures.js"></script>
+<link rel="stylesheet" href="player-layout.css">
+<link rel="stylesheet" href="player-skins.css">
+<script src="player-skins.js"></script>
+<script src="player-layout.js"></script>
+<script>window.RizePlayerBridge?.onContentReady?.(location.href);</script>
 </body>
 </html>

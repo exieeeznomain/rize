@@ -70,10 +70,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import app.votify.mobile.data.AppLocale
 import app.votify.mobile.ui.theme.VotifyColors
-import app.votify.mobile.ui.components.LocalLiquidGlass
-import app.votify.mobile.ui.components.rememberGlassSpec
 import app.votify.mobile.ui.components.rememberVotifyHaptic
-import app.votify.mobile.ui.components.votifyGlass
 
 /**
  * Modern grouped Settings Screen matching the flagship UI (Screenshot 2).
@@ -303,18 +300,12 @@ private fun SettingsSectionHeader(title: String) {
 private fun SettingsContainerCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val spec = rememberGlassSpec()
     val shape = RoundedCornerShape(20.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .votifyGlass(
-                shape = shape,
-                baseColor = VotifyColors.SurfaceContainer,
-                spec = spec,
-                showBorder = spec.enabled,
-            ),
+            .settingsGlass(shape),
         shape = shape,
         color = Color.Transparent,
         tonalElevation = 0.dp,

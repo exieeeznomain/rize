@@ -8,12 +8,16 @@ import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -21,6 +25,8 @@ import androidx.media3.session.MediaSessionService
 import androidx.core.graphics.drawable.toBitmap
 import app.votify.mobile.MainActivity
 import app.votify.mobile.VotifyApp
+import app.votify.mobile.data.DiagnosticLogger
+import app.votify.mobile.data.EmbeddedMusicSource
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -49,7 +55,25 @@ class PlaybackService : MediaSessionService() {
             .setReadTimeoutMs(60_000)
             .setAllowCrossProtocolRedirects(true)
 
-        val baseFactory = DefaultDataSource.Factory(this, httpFactory)
+        // Invalidate the exact expired link before Media3 retries the original votify URI.
+        // This also covers a queued item being buffered while another track is playing.
+        val playbackHttp = DataSource.Factory {
+            val upstream = httpFactory.createDataSource()
+            object : DataSource by upstream {
+                override fun open(dataSpec: DataSpec): Long {
+                    try {
+                        return upstream.open(dataSpec)
+                    } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                        if (e.responseCode in setOf(401, 403, 404, 410)) {
+                            EmbeddedMusicSource.invalidateStreamUrl(dataSpec.uri.toString())
+                        }
+                        DiagnosticLogger.logPlay("Open failed: HTTP ${e.responseCode}, host=${dataSpec.uri.host}")
+                        throw e
+                    }
+                }
+            }
+        }
+        val baseFactory = DefaultDataSource.Factory(this, playbackHttp)
         val resolvingFactory = ResolvingDataSource.Factory(baseFactory) { dataSpec ->
             resolveVotifyUri(dataSpec)
         }
@@ -74,7 +98,13 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        // Start promptly, but refill a larger cushion after an actual underrun.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(60_000, 90_000, 1_500, 6_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         val player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -88,6 +118,11 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                val cause = generateSequence<Throwable>(error) { it.cause }.take(8).last()
+                DiagnosticLogger.logPlay("Playback failed: ${error.errorCodeName}, cause=${cause.javaClass.simpleName}")
+            }
+
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 AudioEffectsManager.onAudioSessionIdChanged(audioSessionId)
             }
@@ -206,7 +241,7 @@ class PlaybackService : MediaSessionService() {
     private fun resolveVotifyUri(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri
         if (uri.scheme != "votify") return dataSpec
-        val trackId = Uri.decode(uri.pathSegments.firstOrNull().orEmpty())
+        val trackId = uri.pathSegments.firstOrNull().orEmpty()
         if (trackId.isEmpty()) return dataSpec
         val resolved = runCatching {
             VotifyApp.instance.music.resolveStreamUrlSync(trackId)

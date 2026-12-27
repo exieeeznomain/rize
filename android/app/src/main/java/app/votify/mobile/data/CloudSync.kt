@@ -113,11 +113,11 @@ class CloudSync(
         // Merge-only: never delete local favorites on import — a stale or empty cloud
         // document must not wipe the device library (offline additions, failed pushes).
 
-        // Playlists: adopt everything under the current owner (legacy rows had userId="")
+        // Adopt legacy rows without an owner, then merge the current account's playlists.
         // and merge the cloud ones in. Local playlists are never deleted here — a stale cloud
         // snapshot must not wipe playlists created on this device.
         val now = System.currentTimeMillis()
-        db.playlists().reassignUserIdTo(ownerId)
+        db.playlists().adoptOrphanPlaylists(ownerId)
         blob.playlists.forEach { p ->
             val existing = db.playlists().byNameForUser(p.name, ownerId)
             val pid = existing?.id ?: db.playlists().insert(

@@ -202,10 +202,10 @@ class MusicRepository(
             return raw
         }
         // Offline first: a downloaded copy plays without any network call.
+        EmbeddedMusicSource.downloadFileFor(trackId)
+            ?.takeIf { it.isFile && it.length() > 0 }
+            ?.let { return it.toURI().toString() }
         if (!isServerMode || trackId.startsWith("am_")) {
-            EmbeddedMusicSource.downloadFileFor(trackId)
-                ?.takeIf { it.exists() && it.length() > 0 }
-                ?.let { return it.toURI().toString() }
             return EmbeddedMusicSource.resolveAudioUrl(trackId, quality)
         }
         return api.streamUrl(trackId)

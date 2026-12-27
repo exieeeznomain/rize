@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -40,6 +41,14 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("open_player", false)) {
             openPlayerRequested = true
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Keep the player WebView alive through rotation, then force a fresh measure
+        // so its controls and viewport match the new orientation immediately.
+        window.decorView.requestLayout()
+        window.decorView.invalidate()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -252,7 +252,9 @@ class RizePlayerWebBridge(
     private val onOpenArtist: (String) -> Unit,
     private val onPlayQueueTrack: (String) -> Unit,
     private val onSetSheetOpen: (Boolean) -> Unit = {},
-    private val onContentReady: () -> Unit = {},
+    private val layouts: android.content.SharedPreferences,
+    private val onContentReady: (String) -> Unit,
+    private val onLayoutPanel: (JSONObject) -> Unit,
 ) {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -330,8 +332,29 @@ class RizePlayerWebBridge(
     }
 
     @JavascriptInterface
-    fun onContentReady() {
-        mainHandler.post { onContentReady() }
+    fun onContentReady(url: String) {
+        mainHandler.post { onContentReady(url) }
+    }
+
+    @JavascriptInterface
+    fun layoutPanel(json: String) {
+        if (json.length > 16384) return
+        val model = runCatching { JSONObject(json) }.getOrNull() ?: return
+        mainHandler.post { onLayoutPanel(model) }
+    }
+
+    @JavascriptInterface
+    fun loadLayout(url: String): String {
+        val design = PlayerDesign.entries.firstOrNull { it.assetUrl == url } ?: return "{}"
+        return layouts.getString(design.key, null) ?: "{}"
+    }
+
+    @JavascriptInterface
+    fun saveLayout(url: String, json: String) {
+        val design = PlayerDesign.entries.firstOrNull { it.assetUrl == url } ?: return
+        if (json.length <= 16384 && runCatching { JSONObject(json) }.isSuccess) {
+            layouts.edit().putString(design.key, json).apply()
+        }
     }
 }
 
@@ -344,6 +367,7 @@ class RizePlayerWebBridge(
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
+    editLayout: Boolean = false,
     artworkStyle: ArtworkStyle = ArtworkStyle.Square,
     background: PlayerBackground = PlayerBackground.Artwork,
     visuals: PlayerVisuals = PlayerVisuals(),
@@ -382,7 +406,9 @@ fun PlayerScreen(
     morphProgress: Float = 1f,
     miniRectPx: MorphRect? = null,
 ) {
-    val track = state.current
+    val track = state.current ?: if (editLayout) {
+        app.votify.mobile.data.Track("preview", "Название трека", "Исполнитель", "player-cover-placeholder.svg")
+    } else null
     val playerDesign = PlayerDesign.fromKey(visuals.playerDesign)
     val targetAssetUrl = playerDesign.assetUrl
 
@@ -429,11 +455,11 @@ fun PlayerScreen(
         val coverUrl = track?.cover
         var resolvedGrad = defaultGradient
         var resolvedPal = defaultPaletteJson
-        if (!coverUrl.isNullOrBlank()) {
+        if (!coverUrl.isNullOrBlank() && coverUrl != "player-cover-placeholder.svg") {
             withContext(Dispatchers.IO) {
                 try {
                     val loader = context.imageLoader
-                    val req = ImageRequest.Builder(context).data(coverUrl).allowHardware(false).build()
+                    val req = ImageRequest.Builder(context).data(coverUrl).size(96).allowHardware(false).build()
                     val res = loader.execute(req)
                     val bmp = res.drawable?.toBitmap(24, 24)
                     if (bmp != null) {
@@ -504,13 +530,13 @@ fun PlayerScreen(
         }
 
         val jsonQueue = JSONArray()
-        val upcoming = state.queue.drop((state.currentIndex + 1).coerceAtLeast(0))
+        val upcoming = state.queue.asSequence().drop((state.currentIndex + 1).coerceAtLeast(0))
         upcoming.forEach { t ->
             jsonQueue.put(JSONObject().apply {
                 put("id", t.id)
                 put("title", t.title)
                 put("artist", t.artist)
-                put("cover", app.votify.mobile.ui.components.upgradeCoverUrl(t.cover))
+                put("cover", t.cover)
                 put("duration", t.duration)
             })
         }
@@ -553,21 +579,20 @@ fun PlayerScreen(
         }
 
         val jsCall = "window.onNativeMetadataUpdate && window.onNativeMetadataUpdate(${payload});"
-        wv.post {
-            wv.evaluateJavascript(jsCall) { onDone?.invoke() }
-        }
+        wv.evaluateJavascript(jsCall) { onDone?.invoke() }
     }
 
     // 1. Reactive Track & Queue Metadata Update (Only runs when track or list changes)
     LaunchedEffect(
         track?.id,
         track?.title,
+        track?.artist,
         track?.cover,
-        themeGradient,
         isFavorite,
         state.shuffle,
         state.repeatMode,
-        state.queue.size,
+        state.queue,
+        state.currentIndex,
         lyrics
     ) {
         val wv = webViewInstance ?: return@LaunchedEffect
@@ -578,7 +603,7 @@ fun PlayerScreen(
     LaunchedEffect(state.isPlaying) {
         val wv = webViewInstance ?: return@LaunchedEffect
         val js = "window.onNativePlayStateChange && window.onNativePlayStateChange(${state.isPlaying});"
-        wv.post { wv.evaluateJavascript(js, null) }
+        wv.evaluateJavascript(js, null)
     }
 
     // 3. Reactive Position Update (Updates timeline without touching playerMode or re-rendering whole DOM)
@@ -587,7 +612,7 @@ fun PlayerScreen(
         val posSec = state.positionMs / 1000f
         val durSec = state.durationMs / 1000f
         val js = "window.onNativeProgressUpdate && window.onNativeProgressUpdate(${posSec}, ${durSec});"
-        wv.post { wv.evaluateJavascript(js, null) }
+        wv.evaluateJavascript(js, null)
     }
 
     // 4. Reload WebView immediately when user switches player design in Settings
@@ -602,6 +627,9 @@ fun PlayerScreen(
         }
     }
 
+    var panelModel by remember(targetAssetUrl) { mutableStateOf<JSONObject?>(null) }
+    val latestPanel by rememberUpdatedState<(JSONObject) -> Unit>({ panelModel = it })
+    val latestEditor by rememberUpdatedState(editLayout)
     val latestPageState by rememberUpdatedState(state)
     val latestPageTheme by rememberUpdatedState(themeGradient)
     val latestPagePalette by rememberUpdatedState(dynamicPaletteJson)
@@ -799,6 +827,33 @@ fun PlayerScreen(
                         builtInZoomControls = false
                     }
 
+                    // The local scripts can render controls while remote images are still pending.
+                    var initializedUrl: String? = null
+                    fun initializePage(url: String) {
+                        if (url != loadedAssetUrl || initializedUrl == url) return
+                        initializedUrl = url
+                        val curLang = app.votify.mobile.data.AppLocale.language(context)
+                        evaluateJavascript("window.setPlayerLanguage && window.setPlayerLanguage('$curLang');", null)
+                        latestMetadataUpdate(this@apply) {
+                            if (url == loadedAssetUrl) {
+                                if (latestEditor) evaluateJavascript("window.openLayoutEditor?.()", null)
+                                webContentReadyUrl = url
+                            }
+                        }
+                        latestPageTheme?.let { grad ->
+                            evaluateJavascript("window.onNativeThemeUpdate && window.onNativeThemeUpdate('$grad');", null)
+                        }
+                        latestPagePalette?.let { pal ->
+                            evaluateJavascript("window.onNativePaletteUpdate && window.onNativePaletteUpdate($pal);", null)
+                        }
+                        val jsPlay = "window.onNativePlayStateChange && window.onNativePlayStateChange(${latestPageState.isPlaying});"
+                        val posSec = latestPageState.positionMs / 1000f
+                        val durSec = latestPageState.durationMs / 1000f
+                        val jsProg = "window.onNativeProgressUpdate && window.onNativeProgressUpdate(${posSec}, ${durSec});"
+                        evaluateJavascript(jsPlay, null)
+                        evaluateJavascript(jsProg, null)
+                    }
+
                     val bridge = RizePlayerWebBridge(
                         onPlayPause = { currentOnPlayPause() },
                         onSeekToSec = { sec -> currentOnSeekToMs((sec * 1000).toLong()) },
@@ -828,7 +883,9 @@ fun PlayerScreen(
                         onOpenArtist = { currentOnOpenArtist(it) },
                         onPlayQueueTrack = { currentOnPlayQueueTrack(it) },
                         onSetSheetOpen = { webSheetOpen = it },
-                        onContentReady = {},
+                        layouts = ctx.getSharedPreferences("player_layouts", Context.MODE_PRIVATE),
+                        onContentReady = ::initializePage,
+                        onLayoutPanel = { if (latestEditor) latestPanel(it) },
                     )
                     addJavascriptInterface(bridge, "RizePlayerBridge")
                     addJavascriptInterface(bridge, "AndroidBridge")
@@ -843,6 +900,7 @@ fun PlayerScreen(
                     val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(18f)
 
                     setOnTouchListener { v, event ->
+                        if (latestEditor) return@setOnTouchListener false
                         when (event.actionMasked) {
                             android.view.MotionEvent.ACTION_DOWN -> {
                                 touchStartY = event.rawY
@@ -970,26 +1028,13 @@ fun PlayerScreen(
                         override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest): Boolean =
                             request.isForMainFrame && request.url.toString() != loadedAssetUrl
 
+                        override fun onPageStarted(view: WebView?, url: String?, icon: android.graphics.Bitmap?) {
+                            if (url == loadedAssetUrl) initializedUrl = null
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
-                            if (url != loadedAssetUrl) return
-                            val curLang = app.votify.mobile.data.AppLocale.language(context)
-                            evaluateJavascript("window.setPlayerLanguage && window.setPlayerLanguage('$curLang');", null)
-                            latestMetadataUpdate(this@apply) {
-                                if (url == loadedAssetUrl) webContentReadyUrl = url
-                            }
-                            latestPageTheme?.let { grad ->
-                                evaluateJavascript("window.onNativeThemeUpdate && window.onNativeThemeUpdate('$grad');", null)
-                            }
-                            latestPagePalette?.let { pal ->
-                                evaluateJavascript("window.onNativePaletteUpdate && window.onNativePaletteUpdate($pal);", null)
-                            }
-                            val jsPlay = "window.onNativePlayStateChange && window.onNativePlayStateChange(${latestPageState.isPlaying});"
-                            val posSec = latestPageState.positionMs / 1000f
-                            val durSec = latestPageState.durationMs / 1000f
-                            val jsProg = "window.onNativeProgressUpdate && window.onNativeProgressUpdate(${posSec}, ${durSec});"
-                            evaluateJavascript(jsPlay, null)
-                            evaluateJavascript(jsProg, null)
+                            if (url != null) initializePage(url)
                         }
                     }
 
@@ -997,6 +1042,10 @@ fun PlayerScreen(
                     loadUrl(targetAssetUrl)
                     webViewInstance = this
                 }
+            },
+            onRelease = { view ->
+                view.stopLoading()
+                view.destroy()
             },
             update = { wv ->
                 webViewInstance = wv
@@ -1009,6 +1058,13 @@ fun PlayerScreen(
                     alpha = effectiveWebAlpha * (1f - kotlin.math.abs(playerOffsetX.value) / 900f).coerceIn(0.35f, 1f)
                 }
         )
+        if (editLayout) panelModel?.let { model ->
+            PlayerLayoutPanel(model) { action, value ->
+                webViewInstance?.evaluateJavascript(
+                    "window.layoutCommand?.(${JSONObject.quote(action)}, ${JSONObject.quote(value)})", null
+                )
+            }
+        }
     }
 }
 

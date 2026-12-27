@@ -809,4 +809,5 @@
     <string name="player_design_spotisy_desc">Spotify-inspired style with adaptive gradient and synced lyrics</string>
     <string name="player_design_pixel_title">Pixel player</string>
     <string name="player_design_pixel_desc">Material 3 Expressive with wavy progress bar and morphing controls</string>
+    <string name="player_edit_layout">Customize player layout</string>
 </resources>

@@ -159,7 +159,8 @@ fun HomeScreen(
         else 1000f
     }
     val continueTrack = playerState.current ?: recent.firstOrNull() ?: state.wave.firstOrNull()
-    val heroPagerState = rememberPagerState(pageCount = { 2 })
+    var startedWave by remember { mutableStateOf<List<Track>>(emptyList()) }
+    val heroPagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
     val showNewYearBanner = remember { app.votify.mobile.data.WrappedSchedule.isNewYearWrappedActive() }
     val activeWrappedYear = remember { app.votify.mobile.data.WrappedSchedule.activeWrappedYear() }
@@ -208,6 +209,13 @@ fun HomeScreen(
                         playerState = playerState,
                         recent = recent,
                         wave = state.wave,
+                        waveActive = startedWave.isNotEmpty() && playerState.queue == startedWave,
+                        onStartWave = {
+                            startedWave = state.wave
+                            onPlay(state.wave, 0)
+                        },
+                        loading = state.isLoading,
+                        retry = { viewModel.refresh() },
                         onPlayPause = onPlayPause,
                         onPlay = onPlay,
                         onOpenArtist = onOpenArtist,
@@ -629,6 +637,10 @@ private fun HeroContinueSection(
     playerState: app.votify.mobile.player.PlayerUiState,
     recent: List<Track>,
     wave: List<Track>,
+    waveActive: Boolean,
+    onStartWave: () -> Unit,
+    loading: Boolean,
+    retry: () -> Unit,
     onPlayPause: () -> Unit,
     onPlay: (List<Track>, Int) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -640,9 +652,11 @@ private fun HeroContinueSection(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp),
             contentPadding = PaddingValues(0.dp),
-            pageSpacing = 0.dp,
+            pageSpacing = 18.dp,
+            verticalAlignment = Alignment.Bottom,
         ) { page ->
-            if (page == 0) {
+            // Mirror the wave on either side so either swipe from Continue works.
+            if (page == 1) {
                 // Slide 0: "Продолжить"
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -655,7 +669,7 @@ private fun HeroContinueSection(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = continueTrack?.title ?: "Dead Inside (Slowed + Reverb)",
+                        text = continueTrack?.title ?: stringResource(if (loading) R.string.player_loading else R.string.home_wave_title),
                         style = MaterialTheme.typography.headlineLarge.copy(
                             fontSize = 38.sp,
                             fontWeight = FontWeight.Bold,
@@ -668,7 +682,7 @@ private fun HeroContinueSection(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = continueTrack?.artist ?: "АДЛИН",
+                        text = continueTrack?.artist ?: stringResource(R.string.home_wave_generic),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Normal,
@@ -684,7 +698,9 @@ private fun HeroContinueSection(
                     val heroPlaySource0 = remember { MutableInteractionSource() }
                     Surface(
                         onClick = {
-                            if (continueTrack != null) {
+                            if (continueTrack == null) {
+                                retry()
+                            } else {
                                 if (playerState.current?.id == continueTrack.id) {
                                     onPlayPause()
                                 } else {
@@ -693,6 +709,7 @@ private fun HeroContinueSection(
                                 }
                             }
                         },
+                        enabled = continueTrack != null || !loading,
                         interactionSource = heroPlaySource0,
                         shape = RoundedCornerShape(26.dp),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -713,7 +730,11 @@ private fun HeroContinueSection(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = if (isContinuePlaying) stringResource(R.string.home_pause_btn) else stringResource(R.string.home_play_btn),
+                                text = stringResource(when {
+                                    continueTrack == null -> if (loading) R.string.player_loading else R.string.search_retry
+                                    isContinuePlaying -> R.string.home_pause_btn
+                                    else -> R.string.home_play_btn
+                                }),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -748,7 +769,12 @@ private fun HeroContinueSection(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = stringResource(R.string.home_wave_sub),
+                        text = stringResource(when {
+                            waveActive || wave.isNotEmpty() -> R.string.home_wave_sub
+                            loading -> R.string.artist_loading
+                            else -> R.string.home_wave_empty
+                        }),
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Normal,
@@ -758,10 +784,14 @@ private fun HeroContinueSection(
                     )
                     Spacer(Modifier.height(14.dp))
                     val heroPlaySource1 = remember { MutableInteractionSource() }
+                    val wavePlaying = waveActive && playerState.isPlaying
                     Surface(
+                        enabled = waveActive || wave.isNotEmpty() || !loading,
                         onClick = {
-                            if (wave.isNotEmpty()) {
-                                onPlay(wave, 0)
+                            when {
+                                waveActive -> onPlayPause()
+                                wave.isEmpty() -> retry()
+                                else -> onStartWave()
                             }
                         },
                         interactionSource = heroPlaySource1,
@@ -777,13 +807,20 @@ private fun HeroContinueSection(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.PlayArrow,
+                                imageVector = if (wavePlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.surface,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = stringResource(R.string.home_listen_wave),
+                                text = stringResource(when {
+                                    wavePlaying -> R.string.home_pause_btn
+                                    waveActive && playerState.isBuffering -> R.string.player_loading
+                                    waveActive -> R.string.home_play_btn
+                                    wave.isNotEmpty() -> R.string.home_listen_wave
+                                    loading -> R.string.player_loading
+                                    else -> R.string.search_retry
+                                }),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -805,7 +842,7 @@ private fun HeroContinueSection(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             (0..1).forEach { index ->
-                val isActive = heroPagerState.currentPage == index
+                val isActive = (heroPagerState.currentPage == 1) == (index == 0)
                 val width by animateDpAsState(
                     targetValue = if (isActive) 18.dp else 6.dp,
                     animationSpec = tween(durationMillis = 250),
@@ -818,7 +855,7 @@ private fun HeroContinueSection(
                         .background(if (isActive) VotifyColors.TextPrimary else VotifyColors.TextPrimary.copy(alpha = 0.28f))
                         .clickable {
                             coroutineScope.launch {
-                                heroPagerState.animateScrollToPage(index)
+                                if (!isActive) heroPagerState.animateScrollToPage(index + 1)
                             }
                         }
                 )

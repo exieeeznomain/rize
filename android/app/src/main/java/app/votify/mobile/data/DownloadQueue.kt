@@ -35,9 +35,7 @@ internal class DownloadQueue<T>(private val parallel: Int = 2) {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (e is java.io.IOException && e !is NoMatchingRecordingException &&
-                            e.message?.contains("ENOSPC") != true && retried.add(item)
-                        ) {
+                        if (e is java.io.IOException && e.canRetryDownload() && retried.add(item)) {
                             deferred.addLast(item)
                             continue
                         }
@@ -56,6 +54,15 @@ internal class DownloadQueue<T>(private val parallel: Int = 2) {
 /** A catalog lookup completed without any matching recording. */
 internal class NoMatchingRecordingException : java.io.IOException("Нет подходящей записи для этого трека")
 
+// A single-item retry loop may run inside a batch. Do not requeue an
+// exhausted operation, but still defer a failed first pass over a playlist.
+private class DownloadRetriesExhausted(cause: java.io.IOException) :
+    java.io.IOException(cause.message, cause)
+
+private fun java.io.IOException.canRetryDownload() =
+    this !is NoMatchingRecordingException && this !is DownloadRetriesExhausted &&
+        message?.contains("ENOSPC") != true
+
 internal suspend fun retryDownload(
     wait: suspend (Long) -> Unit = { delay(it) },
     attempt: (Int) -> Unit,
@@ -67,7 +74,8 @@ internal suspend fun retryDownload(
             return
         } catch (e: java.io.IOException) {
             currentCoroutineContext().ensureActive()
-            if (index == 2 || e is NoMatchingRecordingException || e.message?.contains("ENOSPC") == true) throw e
+            if (!e.canRetryDownload()) throw e
+            if (index == 2) throw DownloadRetriesExhausted(e)
             wait(if (index == 0) 1200L else 4000L)
         }
     }

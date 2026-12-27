@@ -285,6 +285,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
         }
     }
 
+    var editingPlayer by remember { mutableStateOf(false) }
     var playerExpanded by remember { mutableStateOf(false) }
     var showWrapped by remember { mutableStateOf(false) }
     BackHandler(enabled = playerExpanded) { playerExpanded = false }
@@ -537,7 +538,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
     var rootSizePx by remember { mutableStateOf(Size(screenWidthPx, screenHeightPx)) }
     var miniRectInRoot by remember { mutableStateOf<MorphRect?>(null) }
     val expandProgress = remember { Animatable(0f) }
-    val isPlayerActive = playerExpanded && playerState.current != null
+    val isPlayerActive = editingPlayer || (playerExpanded && playerState.current != null)
 
     // imePadding: with edge-to-edge the keyboard would cover the bottom nav — on the search
     // screen that made it impossible to return to Home without the system back gesture.
@@ -913,6 +914,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                                     settingsVm,
                                     contentPadding,
                                     onBack = { navController.popBackStack() },
+                                    onEditLayout = { editingPlayer = true },
                                     onOpenPresets = { navController.navigate(Routes.PRESETS) { launchSingleTop = true } },
                                 )
                             }
@@ -1217,7 +1219,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
             }
         }
 
-        if (playerState.current != null && (isPlayerActive || expandProgress.value > 0.005f)) {
+        if (isPlayerActive || (playerState.current != null && expandProgress.value > 0.005f)) {
             val fullPlayerState by player.state.collectAsStateWithLifecycle()
             Box(
                 modifier = Modifier
@@ -1254,6 +1256,7 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
             ) {
                 PlayerScreen(
                 state = fullPlayerState,
+                editLayout = editingPlayer,
                 artworkStyle = settings.artworkStyle,
                 background = settings.playerBackground,
                 // Плеер вызывается вне провайдера настроек, поэтому стекло передаём явно —
@@ -1285,7 +1288,10 @@ private fun VotifyScaffold(app: VotifyApp, settings: Settings, cp: app.votify.mo
                 userName = globalAccount?.username ?: "Гость",
                 userAvatar = profileVm.state.value.profile?.avatar,
                 isDownloaded = playerState.current?.let { it.id in downloadedIds } == true,
-                onCollapse = { playerExpanded = false },
+                onCollapse = {
+                    editingPlayer = false
+                    playerExpanded = false
+                },
                 onPlayPause = player::togglePlayPause,
                 onNext = { player.next() },
                 onPrevious = player::previous,

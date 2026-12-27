@@ -1,0 +1,250 @@
+/* Native controls stay in their own DOM, including their original event handlers. */
+.layout-main [data-piece] {
+  translate: var(--move-x, 0px) var(--move-y, 0px);
+  scale: var(--piece-size, 1);
+  transform-origin: center;
+}
+.layout-main [data-moved] {
+  position: relative;
+  z-index: 9;
+}
+.layout-main [data-piece='cover'] {
+  z-index: auto;
+}
+.layout-main [data-piece='cover'][data-shape] {
+  border-radius: 0 !important;
+  clip-path: var(--cut, none);
+  overflow: hidden;
+}
+.layout-main [data-shape] .fp-art {
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+/* Reset the previous design's visuals before applying the template rules in player-skins.css.
+   Keep event listeners, focus, geometry and native icon nodes on the original controls. */
+.layout-main [data-skin][data-kind='action'] {
+  background: transparent;
+  color: white;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  width: auto;
+  height: auto;
+  opacity: 1;
+  transform: none;
+  justify-content: center;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.layout-main [data-skin][data-kind='action'] > :not(.skin-face),
+.layout-main [data-skin][data-kind='bar'] > :not(.skin-rail),
+.layout-main #codecBadge[data-skin='rize'] .codec-dot,
+.layout-main #codecBadge[data-skin='rize'] > svg {
+  display: none !important;
+}
+.skin-face,
+.skin-rail {
+  display: none;
+}
+.layout-main [data-skin] > .skin-face {
+  display: contents;
+  pointer-events: none;
+}
+.layout-main .sp-ctrl-btn.is-active[data-skin]::after {
+  content: none;
+}
+.layout-main [data-skin][data-piece='back']:is([data-skin='apple'], [data-skin='rize'])::after {
+  content: '';
+  position: absolute;
+  inset: -14px 0;
+}
+.layout-main [data-skin][data-kind='label'] {
+  font-weight: 400;
+  line-height: normal;
+  letter-spacing: normal;
+  font-variant-numeric: normal;
+  text-transform: none;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  color: white;
+}
+.layout-main [data-skin][data-piece='format'] > .skin-face {
+  order: -1;
+}
+.layout-main [data-skin][data-piece='format'] {
+  backdrop-filter: none;
+  border: 0;
+}
+.layout-main [data-skin][data-piece='artist'] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.layout-main [data-skin='apple'][data-piece='title'] {
+  color: var(--text-primary);
+}
+.layout-main [data-skin][data-piece='cover'] {
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  transform: none;
+}
+.layout-main [data-skin][data-piece='cover'] .fp-art {
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+.layout-main [data-skin='rize'][data-piece='cover']:not([data-shape]) {
+  mask-image: linear-gradient(180deg, #000 72%, rgba(0, 0, 0, 0.4) 88%, transparent 100%);
+}
+.layout-main [data-skin][data-piece='progress'] {
+  position: relative;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  overflow: visible;
+  height: auto;
+  padding: 0;
+}
+.layout-main [data-skin] .skin-rail {
+  display: block;
+  pointer-events: none;
+  width: 100%;
+}
+.skin-rail canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.skin-rail > div {
+  width: 0;
+}
+.layout-main [data-skin='spotisy'] .skin-rail > div::after {
+  content: '';
+}
+.layout-main[data-bg] {
+  isolation: isolate;
+  background: #111 !important;
+}
+.layout-main[data-bg] :is(.ambient-layer, .ambient-vignette) {
+  display: none;
+}
+.layout-main[data-bg]::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  z-index: -1;
+  background: var(--backdrop) center / cover no-repeat;
+  transform: translate(var(--bg-x, 0), var(--bg-y, 0)) scale(var(--bg-size, 1));
+}
+.layout-main[data-bg='blur']::before {
+  filter: blur(30px) brightness(0.48);
+}
+.layout-main[data-detached] .bottom-pill {
+  background: transparent;
+}
+.layout-main[data-detached]
+  :is(
+    .player-lower,
+    .controls-block,
+    .fp-body,
+    .fp-info-row,
+    .fp-controls,
+    .track-row,
+    .top-bar,
+    .fp-progress-wrap,
+    .fp-drag-area
+  ) {
+  pointer-events: none;
+}
+.layout-main[data-detached] :is([data-piece], .fp-menu-popup.open, .sleep-pill) {
+  pointer-events: auto;
+}
+.layout-main[data-detached] .fp-artist-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.layout-main[data-detached] .fp-drag-area {
+  background: none;
+}
+.layout-main[data-detached] .fp-drag-handle {
+  position: relative;
+}
+.layout-main[data-detached] .fp-drag-handle::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+}
+
+#layout-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  user-select: none;
+  touch-action: none;
+  font:
+    13px/1.25 system-ui,
+    sans-serif;
+  color: white;
+  text-align: left;
+}
+#layout-editor .selection,
+#layout-editor .guide {
+  position: absolute;
+  pointer-events: none;
+}
+#layout-editor .selection {
+  outline: 1.5px dashed #fff;
+  border-radius: 6px;
+  outline-offset: 3px;
+}
+#layout-editor .guide {
+  background: #fff;
+  box-shadow: 0 0 2px #0008;
+}
+#layout-editor .vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+#layout-editor .horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+/* The RIZE lyric strip shares space with other designs' dock buttons. */
+.layout-main [data-skin='rize'][data-piece='lyrics'] {
+  max-width: 42vw;
+  min-width: 0;
+}
+.layout-main #fpBottomPill[data-skin] {
+  align-self: center;
+  margin-top: auto;
+}
+.layout-main [data-skin='apple'][data-piece='eq'] .dock-indicator {
+  display: none;
+}
+.layout-main [data-piece='back'][data-skin] {
+  position: relative;
+}
+.layout-main [data-skin='rize'] .skin-line {
+  font-family:
+    'Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+.layout-main [data-skin='rize']:is([data-piece='back'], [data-piece='lyrics']) {
+  color: #f2f2f2;
+}
+.layout-main [data-skin='apple'][data-piece='back'] {
+  color: var(--text-primary);
+}

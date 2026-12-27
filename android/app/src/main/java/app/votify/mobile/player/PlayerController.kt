@@ -158,9 +158,17 @@ class PlayerController(
         override fun onPlayerError(error: PlaybackException) {
             app.votify.mobile.data.DiagnosticLogger.logPlay("onPlayerError: ${error.errorCodeName} (${error.message})")
             controller?.pause()
+            val reason = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Сеть не ответила вовремя"
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Нет соединения с источником"
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Источник не отдал аудио"
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Файл не найден"
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "Формат аудио не поддерживается"
+                else -> "Ошибка воспроизведения ${error.errorCode}"
+            }
             _state.update {
                 it.copy(
-                    error = "Не удалось воспроизвести «${it.current?.title.orEmpty()}»",
+                    error = "«${it.current?.title.orEmpty()}». $reason",
                     isBuffering = false,
                     isPlaying = false,
                 )
@@ -300,8 +308,12 @@ class PlayerController(
                 handler.removeCallbacks(ticker)
                 handler.post(ticker)
                 commands.forEach { it(c) }
-            }.onFailure {
+            }.onFailure { failure ->
                 controller = null
+                app.votify.mobile.data.DiagnosticLogger.logPlay("MediaController: ${failure.javaClass.simpleName}")
+                if (_state.value.isBuffering) {
+                    _state.update { it.copy(isBuffering = false, isPlaying = false, error = "Не удалось подключиться к плееру") }
+                }
             }
         }, MoreExecutors.directExecutor())
     }
@@ -323,7 +335,6 @@ class PlayerController(
     /** Replace the queue with [tracks] and start from [startIndex]. */
     fun play(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
-        tracks.forEach { app.votify.mobile.data.EmbeddedMusicSource.rememberTrackMeta(it) }
         baseOrder = tracks
         // Новая очередь — история прослушанного начинается заново, иначе треки
         // из другого списка считались бы «уже игравшими».
@@ -362,12 +373,19 @@ class PlayerController(
 
     fun playTrack(track: Track) = play(listOf(track))
 
+    // Restored queues and failed items are idle. play() alone only changes playWhenReady.
+    private fun startSelected(c: MediaController) {
+        clearError()
+        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        c.play()
+    }
+
     fun togglePlayPause() = connect { c ->
         if (c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED) {
             c.pause()
         } else if (c.mediaItemCount > 0) {
-            if (c.playbackState == Player.STATE_IDLE) c.prepare()
-            c.play()
+            if (c.playbackState == Player.STATE_ENDED) c.seekTo(0L)
+            startSelected(c)
         }
     }
 
@@ -412,10 +430,7 @@ class PlayerController(
         if (c.hasNextMediaItem()) {
             val recovering = c.playerError != null
             c.seekToNextMediaItem()
-            if (recovering) {
-                c.prepare()
-                c.play()
-            }
+            if (recovering) startSelected(c)
         }
     }
 
@@ -449,8 +464,10 @@ class PlayerController(
 
     fun previous() {
         val c = controller?.takeIf { it.isConnected } ?: return
+        val recovering = c.playerError != null
         // Standard behaviour: restart the track if we're past 3s, otherwise go back.
         if (c.currentPosition > 3_000 || !c.hasPreviousMediaItem()) c.seekTo(0) else c.seekToPreviousMediaItem()
+        if (recovering) startSelected(c)
     }
 
     fun seekTo(fraction: Float) {
@@ -462,7 +479,7 @@ class PlayerController(
     fun seekToMs(positionMs: Long) {
         val c = controller?.takeIf { it.isConnected } ?: return
         c.seekTo(positionMs.coerceAtLeast(0))
-        if (!c.isPlaying) c.play()
+        if (!c.isPlaying && c.mediaItemCount > 0) startSelected(c)
     }
 
     fun toggleShuffle() {
@@ -567,11 +584,10 @@ class PlayerController(
         _state.update { it.copy(queue = queueTracks) }
     }
 
-    fun skipToQueueItem(index: Int) {
-        val c = controller ?: return
+    fun skipToQueueItem(index: Int) = connect { c ->
         if (index in 0 until c.mediaItemCount) {
             c.seekTo(index, 0L)
-            c.play()
+            startSelected(c)
         }
     }
 
@@ -618,6 +634,7 @@ class PlayerController(
     // ---- internals ----
 
     private fun toMediaItem(t: Track): MediaItem {
+        app.votify.mobile.data.EmbeddedMusicSource.rememberTrackMeta(t)
         val rawUri = playbackUri(t.id)
 
         val builder = MediaItem.Builder()

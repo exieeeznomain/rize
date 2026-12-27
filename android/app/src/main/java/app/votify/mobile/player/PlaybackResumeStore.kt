@@ -8,6 +8,8 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
+import app.votify.mobile.data.EmbeddedMusicSource
+import app.votify.mobile.data.Track
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,14 +71,17 @@ internal class PlaybackResumeStore(context: Context) {
                 val value = queue.getJSONObject(index)
                 val id = value.getString("id")
                 require(id.isNotBlank())
+                val title = value.optString("title")
+                val artist = value.optString("artist")
+                EmbeddedMusicSource.rememberTrackMeta(Track(id = id, title = title, artist = artist))
                 MediaItem.Builder()
                     .setMediaId(id)
                     .setUri(playbackUri(id))
                     .setMimeType(value.optString("mime").ifBlank { null })
                     .setMediaMetadata(
                         MediaMetadata.Builder()
-                            .setTitle(value.optString("title"))
-                            .setArtist(value.optString("artist"))
+                            .setTitle(title)
+                            .setArtist(artist)
                             .setArtworkUri(value.optString("cover").takeIf { it.isNotBlank() }?.let(Uri::parse))
                             .build(),
                     )

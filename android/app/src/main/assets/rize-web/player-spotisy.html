@@ -1189,6 +1189,7 @@
     </main>
   </div>
 
+  <script src="player-wave.js"></script>
   <script>
     const I18N = {
       ru: {
@@ -1853,7 +1854,7 @@
     // Scrubbing
     function seekFromClientX(clientX, commit) {
       const rect = progressHitarea.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const ratio = Math.max(0, Math.min(1, window.playerSeekRatio(clientX, rect)));
       currentTime = ratio * (currentTrack.duration || 0);
       updateProgressUI();
       if (commit && window.RizePlayerBridge && window.RizePlayerBridge.seekTo) {
@@ -2069,5 +2070,10 @@
     updateRepeatUI();
   </script>
 <script src="player-gestures.js"></script>
+<link rel="stylesheet" href="player-layout.css">
+<link rel="stylesheet" href="player-skins.css">
+<script src="player-skins.js"></script>
+<script src="player-layout.js"></script>
+<script>window.RizePlayerBridge?.onContentReady?.(location.href);</script>
 </body>
 </html>

@@ -196,7 +196,9 @@ class DownloadService : Service() {
             bad == 0 -> getString(R.string.notif_download_done, ok, total)
             else -> getString(R.string.notif_download_failed, ok, total, bad)
         }
-        val notification = buildNotification(text, 100, indeterminate = false, ongoing = false)
+        // Keep the short result visible, then let Android clear it. The download
+        // progress notification must not become a permanent completed card.
+        val notification = buildNotification(text, 0, indeterminate = false, ongoing = false)
         runCatching {
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
             // Leave the result in the shade, but stop being a foreground service.
@@ -231,10 +233,15 @@ class DownloadService : Service() {
             .setContentText(text)
             .setProgress(100, percent, indeterminate)
             .setOngoing(ongoing)
+            .setTimeoutAfter(if (ongoing) 0L else 8_000L)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setContentIntent(openApp)
-            .addAction(NotificationCompat.Action.Builder(0, getString(R.string.notif_download_cancel), cancel).build())
+            .apply {
+                if (ongoing) addAction(
+                    NotificationCompat.Action.Builder(0, getString(R.string.notif_download_cancel), cancel).build()
+                )
+            }
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
     }

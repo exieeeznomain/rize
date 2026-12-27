@@ -31,13 +31,21 @@ object CloudSyncAuto {
     @Volatile
     private var lastSeenUpdateTime: String? = null
 
-    /** Cached Firebase idToken (they expire hourly) with its issue time. */
-    private var cachedToken: String? = null
-    private var cachedTokenAt = 0L
+    private data class CachedToken(val uid: String, val value: String, val fetchedAt: Long)
+
+    /** Firebase ID tokens expire hourly and belong to one account. */
+    @Volatile
+    private var cachedToken: CachedToken? = null
 
     /** Mute auto-push for [ms] milliseconds (used during cloud restores). */
     fun suppressFor(ms: Long) {
         suppressUntil = System.currentTimeMillis() + ms
+    }
+
+    /** An explicit service import needs one upload after its local writes finish. */
+    fun uploadAfterImport(app: VotifyApp, account: Account) {
+        if (!account.isFirebase) return
+        app.appScope.launch { pushQuietly(app, account) }
     }
 
     fun start(app: VotifyApp) {
@@ -164,9 +172,10 @@ object CloudSyncAuto {
 
     private suspend fun pushQuietly(app: VotifyApp, acct: Account) {
         try {
+            if (app.settings.account.first()?.uid != acct.uid) return
             val cfg = FirebaseRest.effectiveConfig(app.settings.settings.first().firebaseConfig) ?: return
             val client = FirebaseRest(cfg)
-            val blobObj = CloudSync(app.database, app.settings).exportBlob()
+            val blobObj = CloudSync(app.database, app.settings).exportBlob(acct.uid)
             if (blobObj.favorites.isEmpty() && blobObj.playlists.isEmpty()) {
                 val tok = token(client, acct)
                 val existingCloud = runCatching { client.pullFullCloudSync(tok, acct.uid) }.getOrNull()
@@ -177,6 +186,7 @@ object CloudSyncAuto {
             try {
                 suppressFor(6000)
                 val tok = token(client, acct)
+                if (app.settings.account.first()?.uid != acct.uid) return
                 client.publishLibrary(tok, acct.uid, blobObj)
                 lastSeenUpdateTime = client.fetchCloudLibraryUpdateTime(tok, acct.uid)
             } catch (e: FirebaseRestException) {
@@ -185,6 +195,7 @@ object CloudSyncAuto {
                     cachedToken = null
                     try {
                         val tok = token(client, acct)
+                        if (app.settings.account.first()?.uid != acct.uid) return
                         client.publishLibrary(tok, acct.uid, blobObj)
                         lastSeenUpdateTime = client.fetchCloudLibraryUpdateTime(tok, acct.uid)
                     } catch (ignored: Exception) {
@@ -200,7 +211,9 @@ object CloudSyncAuto {
 
     private suspend fun token(client: FirebaseRest, acct: Account): String {
         val now = System.currentTimeMillis()
-        cachedToken?.let { if (now - cachedTokenAt < 45 * 60 * 1000L) return it }
+        cachedToken?.let {
+            if (it.uid == acct.uid && now - it.fetchedAt < 45 * 60 * 1000L) return it.value
+        }
         val fresh = try {
             client.refreshIdToken(acct.refreshToken)
         } catch (e: CancellationException) {
@@ -208,8 +221,7 @@ object CloudSyncAuto {
         } catch (e: Exception) {
             null
         } ?: acct.token
-        cachedToken = fresh
-        cachedTokenAt = now
+        cachedToken = CachedToken(acct.uid, fresh, now)
         return fresh
     }
 }

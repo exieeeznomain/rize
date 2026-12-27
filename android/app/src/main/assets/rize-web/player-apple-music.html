@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>RIZE Music — Apple Music Style Player</title>
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <style>
     :root {
       --bg-1: #26262a;
@@ -296,6 +295,7 @@
 
     /* --- VIEW 1: NOW PLAYING (APPLE MUSIC) --- */
     .artwork-wrap {
+      container-type: size;
       flex: 1;
       min-height: 0;
       display: flex;
@@ -308,6 +308,7 @@
       position: relative;
       width: 100%;
       max-width: 318px;
+      max-width: min(318px, 100cqh);
       aspect-ratio: 1 / 1;
       border-radius: 14px;
       overflow: hidden;
@@ -1262,6 +1263,17 @@
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
+    @media (max-height: 670px) {
+      .transport-row { margin: 8px 0 10px; gap: min(8vw, 40px); }
+      .player-inner { padding: 6px 20px 14px; }
+      .artwork-wrap { padding: 4px 6px 10px; }
+    }
+    @media (max-height: 450px) {
+      .player-inner { padding-block: 2px; }
+      .player-shell .transport-row { margin: 2px 0; }
+      .transport-btn, .transport-btn.play-btn { height: 48px; }
+      .artwork-wrap { padding: 0; }
+    }
   </style>
 </head>
 <body>
@@ -1509,6 +1521,7 @@
     </main>
   </div>
 
+  <script src="player-wave.js"></script>
   <script>
     (function () {
       'use strict';
@@ -1688,7 +1701,7 @@
 
       function renderTrackInfo() {
         const track = getCurrentTrack();
-
+        
 
         setCover(els.mainCover, track.cover);
         setCover(els.compactCover, track.cover);
@@ -1705,7 +1718,7 @@
 
         els.codecText.textContent = track.codec;
         renderLyricsList();
-        renderQueueList();
+        if (state.view === 'queue') renderQueueList();
         renderTimeline();
       }
 
@@ -1836,6 +1849,7 @@
 
       function renderViewState() {
         els.shell.setAttribute('data-view', state.view);
+        if (state.view === 'queue') renderQueueList();
         els.dockLyricsBtn.classList.toggle('active', state.view === 'lyrics');
         els.dockQueueBtn.classList.toggle('active', state.view === 'queue');
         if (state.view === 'lyrics') {
@@ -1891,7 +1905,7 @@
 
         els.nowPlayingCard.innerHTML = `
           <div class="queue-item now-playing" data-order-idx="${state.currentIndex}">
-            <img class="queue-thumb" src="${escapeHtml(current.cover)}" alt="${escapeHtml(current.title)}" />
+            <img loading="lazy" class="queue-thumb" src="${escapeHtml(current.cover)}" alt="${escapeHtml(current.title)}" />
             <div class="queue-info">
               <div class="queue-title">${escapeHtml(current.title)}</div>
               <div class="queue-artist">${escapeHtml(current.artist)}</div>
@@ -1910,7 +1924,7 @@
           const tr = TRACKS[state.order[idx]];
           upcoming.push(`
             <div class="queue-item" data-order-idx="${idx}">
-              <img class="queue-thumb" src="${escapeHtml(tr.cover)}" alt="${escapeHtml(tr.title)}" />
+              <img loading="lazy" class="queue-thumb" src="${escapeHtml(tr.cover)}" alt="${escapeHtml(tr.title)}" />
               <div class="queue-info">
                 <div class="queue-title">${escapeHtml(tr.title)}</div>
                 <div class="queue-artist">${escapeHtml(tr.artist)}</div>
@@ -2141,7 +2155,7 @@
       // Scrubber dragging
       function seekFromClientX(clientX) {
         const rect = els.scrubberWrap.getBoundingClientRect();
-        const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+        const ratio = Math.min(1, Math.max(0, window.playerSeekRatio(clientX, rect)));
         state.currentTime = ratio * getCurrentTrack().duration;
         renderTimeline();
       }
@@ -2337,5 +2351,10 @@
     })();
   </script>
 <script src="player-gestures.js"></script>
+<link rel="stylesheet" href="player-layout.css">
+<link rel="stylesheet" href="player-skins.css">
+<script src="player-skins.js"></script>
+<script src="player-layout.js"></script>
+<script>window.RizePlayerBridge?.onContentReady?.(location.href);</script>
 </body>
 </html>

@@ -1325,6 +1325,7 @@
     </main>
   </div>
 
+  <script src="player-wave.js"></script>
   <script>
     const I18N = {
       ru: {
@@ -1405,7 +1406,6 @@
     const timeDuration = document.getElementById('timeDuration');
     const waveContainer = document.getElementById('waveContainer');
     const waveCanvas = document.getElementById('waveCanvas');
-    const ctx = waveCanvas.getContext('2d');
 
     const btnPlayPause = document.getElementById('btnPlayPause');
     const playPauseIcon = document.getElementById('playPauseIcon');
@@ -1593,88 +1593,18 @@
     }
 
     // Animated Wavy Progress Bar (HTML5 Canvas)
-    let wavePhase = 0;
-    let currentAmplitude = 0;
-
-    function resizeCanvas() {
-      const rect = waveContainer.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const dpr = window.devicePixelRatio || 1;
-      waveCanvas.width = Math.round(rect.width * dpr);
-      waveCanvas.height = Math.round(rect.height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-
+    const paintWave = window.createPixelWave(waveCanvas);
     function drawWaveBar() {
-      const rect = waveContainer.getBoundingClientRect();
-      const w = rect.width;
-      const h = rect.height;
-
-      if (w > 0 && h > 0) {
-        const dpr = window.devicePixelRatio || 1;
-        if (waveCanvas.width !== Math.round(w * dpr) || waveCanvas.height !== Math.round(h * dpr)) {
-          resizeCanvas();
-        }
-
-        const cy = h / 2;
-        const pad = 10;
-        const usableW = Math.max(1, w - pad * 2);
+      if (!waveContainer.dataset.skin || !playerShell.classList.contains('layout-main')) {
         const ratio = currentTrack.duration > 0 ? Math.max(0, Math.min(1, currentTime / currentTrack.duration)) : 0;
-        const thumbX = pad + ratio * usableW;
-
-        const targetAmp = isPlaying ? 4.6 : 0;
-        currentAmplitude += (targetAmp - currentAmplitude) * 0.14;
-        if (isPlaying) wavePhase += 0.085;
-
-        const styles = getComputedStyle(document.documentElement);
-        const accentColor = styles.getPropertyValue('--accent').trim() || '#eddab5';
-        const unplayedColor = styles.getPropertyValue('--track-unplayed').trim() || 'rgba(237, 218, 181, 0.26)';
-
-        ctx.clearRect(0, 0, w, h);
-
-        ctx.beginPath();
-        ctx.moveTo(thumbX, cy);
-        ctx.lineTo(w - pad, cy);
-        ctx.strokeStyle = unplayedColor;
-        ctx.lineWidth = 4.6;
-        ctx.lineCap = 'round';
-        ctx.stroke();
-
-        const playedLen = Math.max(0, thumbX - pad);
-        if (playedLen > 1) {
-          ctx.beginPath();
-          const wavelength = 26;
-          const freq = (Math.PI * 2) / wavelength;
-          const steps = Math.ceil(playedLen);
-
-          for (let i = 0; i <= steps; i++) {
-            const x = pad + Math.min(i, playedLen);
-            const distToThumb = Math.max(0, thumbX - x);
-            const taper = Math.min(1, distToThumb / 8);
-            const y = cy + Math.sin(x * freq - wavePhase) * currentAmplitude * taper;
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-
-          ctx.strokeStyle = accentColor;
-          ctx.lineWidth = 5.2;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.stroke();
-        }
-
-        ctx.beginPath();
-        ctx.arc(thumbX, cy, isScrubbing ? 9.5 : 8.2, 0, Math.PI * 2);
-        ctx.fillStyle = accentColor;
-        ctx.fill();
+        paintWave(ratio, isPlaying, isScrubbing);
       }
-
       requestAnimationFrame(drawWaveBar);
     }
 
     function seekFromClientX(clientX, commit) {
       const rect = waveContainer.getBoundingClientRect();
-      const pad = 10;
+      const pad = waveContainer.dataset.skin && playerShell.classList.contains('layout-main') ? 0 : 10;
       const usableW = Math.max(1, rect.width - pad * 2);
       const ratio = Math.max(0, Math.min(1, (clientX - rect.left - pad) / usableW));
       currentTime = ratio * (currentTrack.duration || 0);
@@ -2288,14 +2218,17 @@
       return 'unhandled';
     };
 
-    window.addEventListener('resize', resizeCanvas);
     initM3Shapes();
     applyNextM3Shape(false);
-    resizeCanvas();
     updateRepeatUI();
     renderPlayButton();
     requestAnimationFrame(drawWaveBar);
   </script>
 <script src="player-gestures.js"></script>
+<link rel="stylesheet" href="player-layout.css">
+<link rel="stylesheet" href="player-skins.css">
+<script src="player-skins.js"></script>
+<script src="player-layout.js"></script>
+<script>window.RizePlayerBridge?.onContentReady?.(location.href);</script>
 </body>
 </html>

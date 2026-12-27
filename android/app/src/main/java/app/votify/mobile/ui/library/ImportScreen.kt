@@ -12,7 +12,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +40,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,14 +61,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -278,7 +275,6 @@ fun ImportScreen(
             ServicesCollage(
                 activeService = activeService,
                 logoTint = textPrimary,
-                centerTint = textPrimary,
             )
 
             Spacer(Modifier.height(6.dp))
@@ -1000,7 +996,6 @@ private fun NoLinkCard(
 private fun ServicesCollage(
     activeService: CollageService?,
     logoTint: Color,
-    centerTint: Color,
 ) {
     val transition = rememberInfiniteTransition(label = "collage")
     val t by transition.animateFloat(
@@ -1029,27 +1024,40 @@ private fun ServicesCollage(
         modifier = Modifier.size(340.dp, 320.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Center: the Votify falling-man logo
+        // Center: a compact headphone mark instead of the old white app-icon tile.
         val centerScale by animateFloatAsState(
             targetValue = if (activeService == null) 1f else 0.92f,
             animationSpec = tween(260),
             label = "centerScale",
         )
         val centerFloatY = sin(t) * 4f
-        Image(
-            painter = painterResource(R.drawable.ic_votify_fall),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            colorFilter = ColorFilter.tint(centerTint),
+        Box(
             modifier = Modifier
-                .size(116.dp)
+                .size(96.dp)
                 .offset(y = centerFloatY.dp)
                 .graphicsLayer {
                     scaleX = centerScale
                     scaleY = centerScale
                     rotationZ = -10f
-                },
-        )
+                }
+                .clip(RoundedCornerShape(30.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            (activeService?.brandColor ?: ImportCrimson).copy(alpha = 0.96f),
+                            Color(0xFF831326),
+                        ),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Headphones,
+                contentDescription = "Музыка",
+                tint = Color.White,
+                modifier = Modifier.size(54.dp),
+            )
+        }
 
         items.forEach { item ->
             val isHighlighted = activeService != null && item.service == activeService

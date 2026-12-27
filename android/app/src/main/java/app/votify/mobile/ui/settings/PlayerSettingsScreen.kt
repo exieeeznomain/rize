@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,6 +45,7 @@ fun PlayerSettingsScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpenPresets: () -> Unit,
+    onEditLayout: () -> Unit,
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val haptic = rememberVotifyHaptic()
@@ -56,12 +58,18 @@ fun PlayerSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp),
         ) {
+            SettingsCard {
+                SettingsNavRow(
+                    icon = Icons.Outlined.Tune,
+                    title = stringResource(R.string.player_edit_layout),
+                    onClick = onEditLayout,
+                )
+            }
             SettingsSectionLabel(stringResource(R.string.settings_player_design_section))
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 PlayerDesignCard(
                     icon = Icons.Outlined.AutoAwesome,
@@ -118,10 +126,12 @@ private fun PlayerDesignCard(
 ) {
     Surface(
         modifier = Modifier
+            .padding(horizontal = 16.dp)
             .fillMaxWidth()
+            .settingsGlass(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
-        color = if (selected) app.votify.mobile.ui.theme.VotifyColors.SurfaceContainerHigh else app.votify.mobile.ui.theme.VotifyColors.SurfaceContainer,
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f) else androidx.compose.ui.graphics.Color.Transparent,
         tonalElevation = 0.dp,
     ) {
         Row(

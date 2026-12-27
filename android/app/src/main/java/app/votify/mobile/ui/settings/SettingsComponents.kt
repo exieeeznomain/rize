@@ -170,6 +170,21 @@ fun SettingsSectionLabel(text: String) {
     )
 }
 
+// Keep a soft fill even over a solid black wallpaper, where blur alone is invisible.
+@Composable
+internal fun Modifier.settingsGlass(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val spec = rememberGlassSpec()
+    val dark = app.votify.mobile.ui.theme.LocalVotifyPalette.current.isDark
+    val surface = votifyGlass(shape, VotifyColors.SurfaceContainer, spec, showBorder = false)
+    return if (dark && spec.enabled) {
+        surface.background(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.075f), Color.White.copy(alpha = 0.038f))
+            ), shape
+        )
+    } else surface
+}
+
 /** Clean container card using VotifyColors tonal steps with zero artificial border. */
 @Composable
 fun SettingsCard(
@@ -179,13 +194,11 @@ fun SettingsCard(
 ) {
     val haptic = rememberVotifyHaptic()
     val shape = RoundedCornerShape(20.dp)
-    val spec = app.votify.mobile.ui.components.rememberGlassSpec()
-    val baseColor = VotifyColors.SurfaceContainer
 
     val base = modifier
         .padding(horizontal = 16.dp, vertical = 2.dp)
         .fillMaxWidth()
-        .votifyGlass(shape = shape, baseColor = baseColor, spec = spec, showBorder = false)
+        .settingsGlass(shape)
 
     val clickableModifier = if (onClick != null) {
         base.clickable {

@@ -811,4 +811,5 @@
     <string name="player_design_spotisy_desc">Стиль Spotify з адаптивним градієнтом і синхронним текстом</string>
     <string name="player_design_pixel_title">Pixel player</string>
     <string name="player_design_pixel_desc">Material 3 Expressive з хвилястою шкалою та морфінгом кнопок</string>
+    <string name="player_edit_layout">Налаштувати елементи плеєра</string>
 </resources>

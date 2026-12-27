@@ -256,17 +256,31 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
     // ------------------------------------------------------------------ wave / recommendations
 
+    // NewPipe runs synchronously. Install the same deadline on each IO worker
+    // so a slow provider cannot multiply its timeout by the number of seeds.
+    private fun waveLookup(deadline: Long, block: () -> List<Track>): List<Track> {
+        if (System.nanoTime() >= deadline) return emptyList()
+        val previous = lookupDeadline.get()
+        lookupDeadline.set(deadline)
+        return try {
+            block()
+        } finally {
+            if (previous == null) lookupDeadline.remove() else lookupDeadline.set(previous)
+        }
+    }
+
     /**
      * «Моя волна» without a server: search a few songs of every seed artist, anchor with
      * track seeds, drop everything the user heard recently.
      */
     fun wave(artistSeeds: List<String>, trackSeeds: List<String>, exclude: Set<String>, limit: Int): List<Track> {
         ensureInit()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
         val blocked = exclude.toMutableSet()
 
         // 1. Якоря — недавние и любимые треки: по одному поиску на трек, параллельно.
         val anchors = fanOut(trackSeeds.take(6).filter { it.isNotBlank() }, limit = 3) { seed ->
-            rawSearch(seed, music = true, 1)
+            waveLookup(deadline) { rawSearch(seed, music = true, 1) }
         }.distinctBy { it.id }
         blocked += anchors.map { it.id }
 
@@ -276,7 +290,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val perAnchor: List<List<Track>> = if (anchorIds.isEmpty()) emptyList() else runBlocking {
             coroutineScope {
                 anchorIds.map { id ->
-                    async(Dispatchers.IO) { runCatching { relatedTracks(id, 12) }.getOrDefault(emptyList()) }
+                    async(Dispatchers.IO) { runCatching { waveLookup(deadline) { relatedTracks(id, 12) } }.getOrDefault(emptyList()) }
                 }.awaitAll()
             }
         }
@@ -289,9 +303,8 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         val fromArtists = fanOut(
             artistSeeds.take(4).filter { it.isNotBlank() && !it.equals("Unknown", true) },
             limit = 4,
-        ) { artist -> rawSearch(artist, music = true, 6) }
+        ) { artist -> waveLookup(deadline) { rawSearch(artist, music = true, 6) } }
 
-        if (related.isEmpty() && fromArtists.isEmpty()) return recommendations(limit)
 
         val seedArtists = artistSeeds.map { normalizeArtist(it) }.filter { it.isNotBlank() }.toSet()
         val anchorArtists = anchors.map { normalizeArtist(it.artist) }.filter { it.isNotBlank() }.toSet()
@@ -308,7 +321,6 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             .toList()
             .take(limit)
 
-        if (ranked.isEmpty()) return recommendations(limit)
         // Подряд идущие треки одного артиста разводим, порядок по похожести сохраняем.
         return spreadByArtist(ranked)
     }
@@ -514,11 +526,10 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             "Платина",
             "OG Buda",
         )
-        return queries.asSequence()
-            .shuffled()
-            .take(6)
-            .map { q -> runCatching { rawSearch(q, music = true, 6) }.getOrDefault(emptyList()) }
-            .flatten()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        return fanOut(queries.shuffled().take(6), limit = 3) { query ->
+            waveLookup(deadline) { rawSearch(query, music = true, 6) }
+        }
             .distinctBy { it.id }
             .distinctBy { dedupeKey(it) }
             .filter { it.duration in MIN_TRACK_SECONDS..MAX_WAVE_SECONDS }
@@ -639,9 +650,7 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         } catch (e: IOException) {
             val transferMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - transferStart)
             DiagnosticLogger.logDownload("id=$trackId lookup=${lookupMs}ms transfer failed after ${transferMs}ms: ${e.message}")
-            streamCache.entries.forEach { (key, value) ->
-                if (value.url == url) streamCache.remove(key, value)
-            }
+            invalidateStreamUrl(url)
             throw e
         } finally {
             tmp.delete()
@@ -929,6 +938,13 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
     }
 
     // ------------------------------------------------------------------ streaming
+
+    // A failed open may race a newer lookup. Never discard a replacement URL.
+    internal fun invalidateStreamUrl(url: String) {
+        streamCache.entries.forEach { (key, value) ->
+            if (value.url == url) streamCache.remove(key, value)
+        }
+    }
 
     private val trackMetaCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
