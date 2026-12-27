@@ -1,0 +1,78 @@
+name: Android Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android versionCode (e.g. 1519)'
+        required: false
+        default: '1519'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Determine version code
+        id: version
+        run: |
+          CODE="${{ github.event.inputs.version_code }}"
+          if [ -z "$CODE" ]; then
+            CODE="1519"
+          fi
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v1.5.0-pre.$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Build release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease -PvotifyRunNumber="${{ steps.version.outputs.code }}" --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk rize.apk
+          ls -lh rize.apk
+
+      - name: Create or update GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          CODE="${{ steps.version.outputs.code }}"
+          NOTES="Сборка Android ${CODE} поверх 1518 (все правки и ручной кастом плеера из 1518 сохранены).
+
+          - Добавлена настройка «Настройки → Аудио → Источники → Треки из SoundCloud».
+          - Поиск по SoundCloud через API v2 (с фолбэком на NewPipe) и резервированием мест в выдаче, чтобы находились редкие и непопулярные треки.
+          - Исправлено воспроизведение SoundCloud: progressive MP3 больше не форсируется как HLS, для HLS-only потоков есть автоповтор с APPLICATION_M3U8.
+          - Скачивание sc_* треков теперь запрашивает прямой progressive MP3-поток с SoundCloud (с фолбэком на YouTube)."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" rize.apk --clobber
+          else
+            gh release create "$TAG" rize.apk \
+              --target main \
+              --prerelease \
+              --title "RIZE v1.5.0 (Pre-release · ${CODE})" \
+              --notes "$NOTES"
+          fi
