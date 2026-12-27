@@ -99,10 +99,10 @@ fun upgradeCoverUrl(url: String?): String {
         if (res.contains("sddefault.jpg")) res = res.replace("sddefault.jpg", "maxresdefault.jpg")
     }
 
-    // 4. Deezer: upgrade low-res tokens to 1200x1200
+    // 4. Deezer: upgrade low-res tokens to 1200x1200 (never rewrite SoundCloud's -t500x500)
     if (res.contains("dzcdn.net")) {
         res = res.replace(Regex("""/\d+x\d+"""), "/1200x1200")
-    } else {
+    } else if (!res.contains("sndcdn.com")) {
         if (res.contains("56x56")) res = res.replace("56x56", "1000x1000")
         if (res.contains("120x120")) res = res.replace("120x120", "1000x1000")
         if (res.contains("250x250")) res = res.replace("250x250", "1000x1000")

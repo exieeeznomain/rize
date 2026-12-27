@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: 'Android versionCode (e.g. 1519)'
+        description: 'Android versionCode (e.g. 1520)'
         required: false
-        default: '1519'
+        default: '1520'
 
 permissions:
   contents: write
@@ -38,7 +38,7 @@ jobs:
         run: |
           CODE="${{ github.event.inputs.version_code }}"
           if [ -z "$CODE" ]; then
-            CODE="1519"
+            CODE="1520"
           fi
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "tag=v1.5.0-pre.$CODE" >> "$GITHUB_OUTPUT"
@@ -60,12 +60,10 @@ jobs:
         run: |
           TAG="${{ steps.version.outputs.tag }}"
           CODE="${{ steps.version.outputs.code }}"
-          NOTES="Сборка Android ${CODE} поверх 1518 (все правки и ручной кастом плеера из 1518 сохранены).
+          NOTES="Сборка Android ${CODE} поверх 1519.
 
-          - Добавлена настройка «Настройки → Аудио → Источники → Треки из SoundCloud».
-          - Поиск по SoundCloud через API v2 (с фолбэком на NewPipe) и резервированием мест в выдаче, чтобы находились редкие и непопулярные треки.
-          - Исправлено воспроизведение SoundCloud: progressive MP3 больше не форсируется как HLS, для HLS-only потоков есть автоповтор с APPLICATION_M3U8.
-          - Скачивание sc_* треков теперь запрашивает прямой progressive MP3-поток с SoundCloud (с фолбэком на YouTube)."
+          - Исправлено отображение обложек SoundCloud в полноэкранном плеере (upgradeCoverUrl больше не превращает -t500x500 в несуществующий -t1000x1000 для sndcdn.com).
+          - Включены все изменения из 1518 (ручной кастом плеера) и 1519 (поиск, воспроизведение и скачивание SoundCloud)."
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" rize.apk --clobber
