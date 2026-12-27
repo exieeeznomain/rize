@@ -91,6 +91,16 @@ fun AudioSettingsScreen(
                 )
             }
 
+            SettingsSectionLabel("Источники")
+            SettingsCard {
+                SettingsToggleRow(
+                    title = "Треки из SoundCloud",
+                    subtitle = "Показывать в поиске редкие и андеграундные треки из SoundCloud (воспроизведение и скачивание)",
+                    checked = prefs.includeSoundcloud,
+                    onChange = { v -> viewModel.updatePrefs { it.copy(includeSoundcloud = v) } },
+                )
+            }
+
             SettingsSectionLabel("Офлайн и экспорт")
             SettingsCard {
                 SettingsToggleRow(

@@ -115,7 +115,8 @@ class PlayerController(
     // какие треки уже играли, и не повторяем их, сколько бы раз ни нажимали кнопку.
     private var baseOrder: List<Track> = emptyList()
     private var shuffleOn: Boolean = false
-    private val playedIds = LinkedHashSet<String>()
+    private var playedIds = LinkedHashSet<String>()
+    private val scHlsRetriedIds = mutableSetOf<String>()
 
     // ---- Кроссфейд ----
     private var crossfadeEnabled: Boolean = false
@@ -156,6 +157,23 @@ class PlayerController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val currentTrack = _state.value.current
+            val c = controller
+            if (
+                currentTrack != null &&
+                c != null && c.isConnected &&
+                (currentTrack.id.startsWith("sc_") || currentTrack.id.contains("soundcloud.com", ignoreCase = true)) &&
+                app.votify.mobile.data.EmbeddedMusicSource.isTrackHlsOnly(currentTrack.id) &&
+                scHlsRetriedIds.add(currentTrack.id)
+            ) {
+                val idx = c.currentMediaItemIndex.coerceAtLeast(0)
+                val hlsItem = toMediaItem(currentTrack, forceHls = true)
+                app.votify.mobile.data.DiagnosticLogger.logPlay("retrying SoundCloud track ${currentTrack.id} with HLS MIME type")
+                c.replaceMediaItem(idx, hlsItem)
+                c.prepare()
+                c.play()
+                return
+            }
             app.votify.mobile.data.DiagnosticLogger.logPlay("onPlayerError: ${error.errorCodeName} (${error.message})")
             controller?.pause()
             val reason = when (error.errorCode) {
@@ -339,6 +357,7 @@ class PlayerController(
         // Новая очередь — история прослушанного начинается заново, иначе треки
         // из другого списка считались бы «уже игравшими».
         playedIds.clear()
+        scHlsRetriedIds.clear()
         val order = if (shuffleOn) {
             // При перемешивании начинаем с того, что выбрал пользователь,
             // а остальные идут в перемешанном порядке без повторов.
@@ -359,12 +378,12 @@ class PlayerController(
         _state.update { it.copy(error = null, isBuffering = true) }
         val c = controller
         if (c != null && c.isConnected) {
-            c.setMediaItems(order.map(::toMediaItem), index.coerceIn(0, order.lastIndex), 0L)
+            c.setMediaItems(order.map({ toMediaItem(it) }), index.coerceIn(0, order.lastIndex), 0L)
             c.prepare()
             c.play()
         } else {
             connect { connected ->
-                connected.setMediaItems(order.map(::toMediaItem), index.coerceIn(0, order.lastIndex), 0L)
+                connected.setMediaItems(order.map({ toMediaItem(it) }), index.coerceIn(0, order.lastIndex), 0L)
                 connected.prepare()
                 connected.play()
             }
@@ -421,7 +440,7 @@ class PlayerController(
             // Список дошёл до конца — продолжаем новым проходом без уже игравших треков.
             val reshuffled = reshuffleQueue()
             if (reshuffled.isNotEmpty()) {
-                c.setMediaItems(reshuffled.map(::toMediaItem), 0, 0L)
+                c.setMediaItems(reshuffled.map({ toMediaItem(it) }), 0, 0L)
                 c.prepare()
                 c.play()
             }
@@ -509,7 +528,7 @@ class PlayerController(
                 tail.forEach { playedIds.add(it.id) }
                 c.setMediaItems(
 
-                    newQueue.map(::toMediaItem),
+                    newQueue.map({ toMediaItem(it) }),
                     c.currentMediaItemIndex.coerceIn(0, newQueue.lastIndex),
                     c.currentPosition,
                 )
@@ -527,7 +546,7 @@ class PlayerController(
             if (newQueue.isNotEmpty()) {
                 queueTracks = newQueue
                 val idx = newQueue.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-                c.setMediaItems(newQueue.map(::toMediaItem), idx, c.currentPosition)
+                c.setMediaItems(newQueue.map({ toMediaItem(it) }), idx, c.currentPosition)
                 c.prepare()
                 c.play()
                 _state.update { it.copy(queue = newQueue) }
@@ -562,7 +581,7 @@ class PlayerController(
         // Базовый список тоже пополняем, иначе перемешивание про эти треки не знает
         // и они выпадают из очереди при переключении.
         baseOrder = baseOrder + fresh.filterNot { t -> baseOrder.any { it.id == t.id } }
-        c.addMediaItems(fresh.map(::toMediaItem))
+        c.addMediaItems(fresh.map({ toMediaItem(it) }))
         _state.update { it.copy(queue = queueTracks) }
     }
 
@@ -633,7 +652,7 @@ class PlayerController(
 
     // ---- internals ----
 
-    private fun toMediaItem(t: Track): MediaItem {
+    private fun toMediaItem(t: Track, forceHls: Boolean = false): MediaItem {
         app.votify.mobile.data.EmbeddedMusicSource.rememberTrackMeta(t)
         val rawUri = playbackUri(t.id)
 
@@ -651,8 +670,12 @@ class PlayerController(
         val uriStr = rawUri.toString().lowercase()
         val titleStr = t.title.lowercase()
         val idStr = t.id.lowercase()
-        if (idStr.startsWith("sc_") || idStr.contains("soundcloud.com") || uriStr.contains("soundcloud.com")) {
+        if (forceHls) {
             builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        } else if (idStr.startsWith("sc_") || idStr.contains("soundcloud.com") || uriStr.contains("soundcloud.com")) {
+            if (app.votify.mobile.data.EmbeddedMusicSource.isTrackHlsOnly(t.id)) {
+                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            }
         } else if (uriStr.endsWith(".flac") || titleStr.endsWith(".flac") || idStr.contains(".flac")) {
             builder.setMimeType(MimeTypes.AUDIO_FLAC)
         } else if (uriStr.endsWith(".mp3") || titleStr.endsWith(".mp3") || idStr.contains(".mp3")) {

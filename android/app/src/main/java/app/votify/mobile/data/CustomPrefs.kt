@@ -26,6 +26,8 @@ data class CustomPrefs(
     // ---- Аудио ----
     val audioEngine: String = "ytdlp", // ytdlp | audius
     val soundcloudEngine: String = "alt", // alt | direct | extractor
+    /** Показывать в поиске треки из SoundCloud (включая редкие/непопулярные). */
+    val includeSoundcloud: Boolean = false,
     val downloadFormat: String = "opus", // opus | ogg | mp3 | flac
     val exportToDownloads: Boolean = true,
     val caching: Boolean = false,

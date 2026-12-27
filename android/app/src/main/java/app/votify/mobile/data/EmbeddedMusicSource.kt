@@ -100,6 +100,10 @@ object EmbeddedMusicSource {
 
     private val streamCache = ConcurrentHashMap<String, CachedUrl>()
     private val deezerToYtCache = ConcurrentHashMap<String, String>()
+    /** true when a SoundCloud track only provides HLS (.m3u8) and no progressive MP3 stream. */
+    private val trackHlsHints = ConcurrentHashMap<String, Boolean>()
+
+    fun isTrackHlsOnly(trackId: String): Boolean = trackHlsHints[trackId] == true
 
 @Volatile
 private var trendingCache: Pair<Long, List<Track>>? = null
@@ -129,24 +133,30 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
      * metadata, songs only) with a regular YouTube video search: amateur releases that
      * never made it into the Music catalog (e.g. «Отчим» — KSB muzic) exist only as
      * plain uploads, so without the merge they are unfindable.
+     *
+     * When Settings → Аудио → «Треки из SoundCloud» is enabled, lesser-known and
+     * SoundCloud-only tracks are also fetched and merged into the results.
      */
     fun search(query: String, limit: Int = 24, music: Boolean = true): List<Track> {
         ensureInit()
         val clean = query.trim().replace(Regex("\\s+"), " ")
+        val scEnabled = runCatching { VotifyApp.instance.getCurrentCustomPrefs().includeSoundcloud }.getOrDefault(false)
         if (!music) {
             return runCatching { rawSearch(clean, music = false, limit) }
                 .getOrElse { throw IOException("Поиск не отвечает: ${it.message ?: "нет связи"}") }
         }
 
-        // Попытка №1: песни из каталога YouTube Music + обычные видео YouTube. Сбой отличается
-        // от «пусто»: если упали оба запроса, показываем подсказку про связь, а не молчаливое
-        // «ничего не найдено».
+        // Попытка №1: песни из каталога YouTube Music + обычные видео YouTube (+ SoundCloud, если включён).
+        // Сбой отличается от «пусто»: если упали все запросы, показываем подсказку про связь.
         val songs = runCatching { rawSearch(clean, music = true, limit) }.getOrNull()
         val videos = runCatching { rawSearch(clean, music = false, limit) }.getOrNull()
-        if (songs == null && videos == null) {
+        val scTracks = if (scEnabled) {
+            runCatching { searchSoundcloud(clean, limit = maxOf(limit / 2, 10)) }.getOrNull()
+        } else null
+        if (songs == null && videos == null && scTracks == null) {
             throw IOException("Поиск не отвечает: нет связи с YouTube")
         }
-        var found = mergeResults(songs.orEmpty(), videos.orEmpty(), clean, limit)
+        var found = mergeResults(songs.orEmpty(), videos.orEmpty(), clean, limit, scTracks.orEmpty())
         if (found.isNotEmpty()) return found
 
         // Попытка №2: по длинной фразе пусто — ищем по первым двум словам
@@ -156,7 +166,10 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             val short = words.take(2).joinToString(" ")
             val s2 = runCatching { rawSearch(short, music = true, limit) }.getOrDefault(emptyList())
             val v2 = runCatching { rawSearch(short, music = false, limit) }.getOrDefault(emptyList())
-            found = mergeResults(s2, v2, short, limit)
+            val sc2 = if (scEnabled) {
+                runCatching { searchSoundcloud(short, limit = maxOf(limit / 2, 10)) }.getOrDefault(emptyList())
+            } else emptyList()
+            found = mergeResults(s2, v2, short, limit, sc2)
             if (found.isNotEmpty()) return found
         }
 
@@ -166,27 +179,50 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             .getOrDefault(emptyList())
         val v3 = runCatching { rawSearch(clean, music = false, limit, strictDuration = false) }
             .getOrDefault(emptyList())
-        return mergeResults(s3, v3, clean, limit)
+        return mergeResults(s3, v3, clean, limit, scTracks.orEmpty())
     }
 
     /**
-     * Склейка «песни каталога + обычные видео» без дублей, отсортированная по совпадению
-     * с запросом: трек, у которого название и исполнитель совпадают со словами запроса,
-     * стоит выше. Иначе YouTube отдаёт вперёд что угодно — например, при запросе
-     * «любимая школа мейби бейби» первой шла «Аскорбинка», а не сама песня.
+     * Склейка «песни каталога + обычные видео (+ SoundCloud)» без дублей, отсортированная по
+     * совпадению с запросом. Если включён SoundCloud, часть мест резервируется под него, чтобы
+     * редкие/непопулярные загрузки не вытеснялись популярными треками YouTube.
      */
     private fun mergeResults(
         songs: List<Track>,
         videos: List<Track>,
         query: String,
         limit: Int,
+        soundcloud: List<Track> = emptyList(),
     ): List<Track> {
         val words = relevanceWords(query)
-        return (songs + videos)
+        val merged = (songs + videos + soundcloud)
             .distinctBy { it.id }
             .distinctBy { "${it.artist}|${it.title}".lowercase() }
             .sortedByDescending { searchScore(it, words) }
-            .take(limit)
+        if (soundcloud.isEmpty()) return merged.take(limit)
+
+        val top = merged.take(limit).toMutableList()
+        val scIds = soundcloud.map { it.id }.toSet()
+        val targetScCount = minOf((limit / 3).coerceAtLeast(4), soundcloud.size)
+        val currentScCount = top.count { it.id in scIds }
+        if (currentScCount >= targetScCount) return top
+
+        val topIds = top.map { it.id }.toMutableSet()
+        val extraSc = merged
+            .filter { it.id in scIds && it.id !in topIds }
+            .take(targetScCount - currentScCount)
+        if (extraSc.isEmpty()) return top
+
+        var replaceIdx = top.lastIndex
+        for (sc in extraSc) {
+            while (replaceIdx >= 0 && top[replaceIdx].id in scIds) replaceIdx--
+            if (replaceIdx >= 0) {
+                top[replaceIdx] = sc
+                topIds.add(sc.id)
+                replaceIdx--
+            }
+        }
+        return top.sortedByDescending { searchScore(it, words) }
     }
 
     /** Слова запроса от трёх букв. */
@@ -592,6 +628,16 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
             val source = try {
                 if (trackId.startsWith("am_")) {
                     resolveAppleSource(trackId, quality, rejectedRecordings, forDownload = true)
+                } else if (trackId.startsWith("sc_") || "soundcloud.com" in trackId) {
+                    val directSc = if (trackId.startsWith("sc_")) {
+                        resolveSoundcloudStreamDirect(trackId.removePrefix("sc_"), progressiveOnly = true)
+                    } else {
+                        resolveSoundcloudStreamByPageUrl(trackId, progressiveOnly = true)
+                    }
+                    val chosen = directSc?.takeUnless { isPlaylistStream(it) }
+                        ?: resolveTrackViaYoutubeFallback(trackId, quality)
+                        ?: throw IOException("Нет прямого аудиопотока для трека SoundCloud")
+                    CachedUrl(chosen, System.currentTimeMillis())
                 } else {
                     val resolved = resolveAudioUrl(trackId, quality)
                     val direct = if (isPlaylistStream(resolved)) {
@@ -1191,14 +1237,21 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
         if (trackId.startsWith("sc_")) {
             val scStream = resolveSoundcloudStreamDirect(trackId.removePrefix("sc_"))
-            if (scStream != null) {
+            if (scStream != null && !scStream.contains("preview") && !scStream.contains("/snippets/")) {
+                trackHlsHints[trackId] = isPlaylistStream(scStream)
                 streamCache[cacheKey] = CachedUrl(scStream, System.currentTimeMillis())
                 return scStream
             }
             val fallbackStream = resolveTrackViaYoutubeFallback(trackId, quality)
             if (fallbackStream != null) {
+                trackHlsHints[trackId] = isPlaylistStream(fallbackStream)
                 streamCache[cacheKey] = CachedUrl(fallbackStream, System.currentTimeMillis())
                 return fallbackStream
+            }
+            if (scStream != null) {
+                trackHlsHints[trackId] = isPlaylistStream(scStream)
+                streamCache[cacheKey] = CachedUrl(scStream, System.currentTimeMillis())
+                return scStream
             }
             throw IOException("Не удалось получить аудиопоток SoundCloud")
         }
@@ -1379,6 +1432,81 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
 
         // Never fallback to 30s previewUrl snippets per user requirement
         return null
+    }
+
+    /**
+     * Searches SoundCloud directly (API v2 with NewPipe fallback) so underground,
+     * rare, and SoundCloud-only tracks show up in search results with full metadata.
+     */
+    fun searchSoundcloud(query: String, limit: Int = 12): List<Track> {
+        val clean = query.trim()
+        if (clean.isEmpty()) return emptyList()
+
+        val clientId = getSoundcloudClientId()
+        if (!clientId.isNullOrBlank()) {
+            val apiLimit = (limit * 2).coerceIn(10, 40)
+            val url = "https://api-v2.soundcloud.com/search/tracks?q=${encode(clean)}&limit=$apiLimit&client_id=$clientId"
+            val body = runCatching { httpGetString(url) }.getOrNull()
+            if (!body.isNullOrBlank()) {
+                val collection = runCatching {
+                    json.parseToJsonElement(body).jsonObject["collection"]?.jsonArray
+                }.getOrNull().orEmpty()
+                val tracks = collection.mapNotNull { element ->
+                    val data = element as? JsonObject ?: return@mapNotNull null
+                    val policy = data["policy"]?.jsonPrimitive?.contentOrNull
+                    if (policy == "SNIP" || policy == "BLOCK") return@mapNotNull null
+                    val numericId = data["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val title = data["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val durationMs = data["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return@mapNotNull null
+                    if (durationMs !in (MIN_TRACK_SECONDS * 1000L)..(MAX_TRACK_SECONDS * 1000L)) return@mapNotNull null
+
+                    val transcodings = data["media"]?.jsonObject?.get("transcodings")?.jsonArray
+                    if (transcodings != null && transcodings.isEmpty()) return@mapNotNull null
+                    val hasProgressive = transcodings?.any { t ->
+                        val fmt = (t as? JsonObject)?.get("format") as? JsonObject
+                        val protocol = fmt?.get("protocol")?.jsonPrimitive?.contentOrNull
+                        val snipped = (t as? JsonObject)?.get("snipped")?.jsonPrimitive?.contentOrNull == "true"
+                        protocol == "progressive" && !snipped
+                    } ?: false
+
+                    val user = data["user"] as? JsonObject
+                    val publisher = data["publisher_metadata"] as? JsonObject
+                    val artist = publisher?.get("artist")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: user?.get("username")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: "SoundCloud"
+                    val rawCover = data["artwork_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: user?.get("avatar_url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val cover = rawCover.replace("-large.", "-t500x500.")
+                    val permalink = data["permalink_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+                    val trackId = "sc_$numericId"
+                    trackHlsHints[trackId] = transcodings != null && !hasProgressive
+                    Track(
+                        id = trackId,
+                        title = title,
+                        artist = artist,
+                        cover = cover,
+                        url = permalink,
+                        duration = (durationMs / 1000L).toInt(),
+                    ).also { rememberTrackMeta(it) }
+                }.distinctBy { it.id }.take(limit)
+                if (tracks.isNotEmpty()) return tracks
+            }
+        }
+
+        // Fallback to NewPipe SoundCloud extractor if API v2 returned nothing
+        return runCatching {
+            val service = ServiceList.SoundCloud
+            val handler = service.searchQHFactory.fromQuery(clean)
+            SearchInfo.getInfo(service, handler)
+                .relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .filter { it.duration in MIN_TRACK_SECONDS..MAX_TRACK_SECONDS }
+                .mapNotNull { it.toTrack() }
+                .distinctBy { it.id }
+                .onEach { rememberTrackMeta(it) }
+                .take(limit)
+        }.getOrDefault(emptyList())
     }
 
     /**
@@ -2433,18 +2561,18 @@ private const val TRENDING_TTL_MS = 30 * 60 * 1000L
         return ImportedTracks(name = title, tracks = tracksList)
     }
 
-    private fun resolveSoundcloudStreamDirect(numericId: String): String? {
+    private fun resolveSoundcloudStreamDirect(numericId: String, progressiveOnly: Boolean = false): String? {
         val clientId = getSoundcloudClientId() ?: return null
         val trackUrl = "https://api-v2.soundcloud.com/tracks/$numericId?client_id=$clientId"
         val data = httpGetString(trackUrl) ?: return null
-        return parseSoundcloudStreamFromTrackJson(data, clientId)
+        return parseSoundcloudStreamFromTrackJson(data, clientId, progressiveOnly = progressiveOnly)
     }
 
-    private fun resolveSoundcloudStreamByPageUrl(pageUrl: String): String? {
+    private fun resolveSoundcloudStreamByPageUrl(pageUrl: String, progressiveOnly: Boolean = false): String? {
         val clientId = getSoundcloudClientId() ?: return null
         val resolveUrl = "https://api-v2.soundcloud.com/resolve?url=" + encode(pageUrl) + "&client_id=" + clientId
         val data = httpGetString(resolveUrl) ?: return null
-        return parseSoundcloudStreamFromTrackJson(data, clientId)
+        return parseSoundcloudStreamFromTrackJson(data, clientId, progressiveOnly = progressiveOnly)
     }
 
     private fun parseSoundcloudStreamFromTrackJson(
